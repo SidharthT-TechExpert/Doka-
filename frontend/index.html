@@ -533,16 +533,29 @@
        VIEW 2: DEDICATED NOW PLAYING SCREEN (MATCHING IMAGE 7)
        ----------------------------------------- */
     #now-playing-view {
-      display: none;
+      display: flex;
       flex: 1;
       height: 100%;
       background: linear-gradient(180deg, #141414 0%, var(--bg-base) 100%);
       padding: 24px 32px;
       gap: 36px;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 10;
+      transition: opacity 0.25s ease, visibility 0.25s ease;
     }
 
     #now-playing-view.open {
-      display: flex;
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
+      position: relative;
     }
 
     /* Left / Center Area: Media Canvas */
@@ -624,11 +637,17 @@
       border-radius: 16px;
       overflow: hidden;
       box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
-      background: #181818;
+      background: #000;
       position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
+      transition: max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1), aspect-ratio 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .media-viewport.video-mode {
+      max-width: 780px;
+      aspect-ratio: 16 / 9;
     }
 
     .np-artwork-img {
@@ -655,6 +674,12 @@
       left: 0;
       z-index: 1;
       display: block;
+      border-radius: 16px;
+    }
+
+    .np-video-frame.active {
+      z-index: 5;
+      pointer-events: auto;
     }
 
     .np-meta-area {
@@ -1223,6 +1248,35 @@
       color: var(--doka-accent);
     }
 
+    .player-video-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-base);
+      padding: 4px 10px;
+      border-radius: 14px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s;
+    }
+
+    .player-video-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      transform: scale(1.04);
+    }
+
+    .player-video-toggle-btn.active {
+      background: #e50914;
+      border-color: #e50914;
+      color: #fff;
+      box-shadow: 0 0 10px rgba(229, 9, 20, 0.4);
+    }
+
     /* Right: Actions, Volume, View Toggle (Image 7 Layout) */
     .player-right-section {
       display: flex;
@@ -1569,11 +1623,11 @@
           </div>
 
           <!-- Media Viewport (Album Art or Embedded YouTube Video) -->
-          <div class="media-viewport">
+          <div class="media-viewport" id="media-viewport-container">
             <!-- Artwork image for Song Mode -->
             <img id="np-artwork" class="np-artwork-img" src="https://i.ytimg.com/vi/orfnBcxKvX8/hqdefault.jpg" alt="Artwork" />
             <!-- YouTube Video iframe for Video Mode -->
-            <iframe id="np-video" class="np-video-frame" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+            <iframe id="np-video" class="np-video-frame" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
           </div>
 
           <!-- Song Title, Artist, & Actions -->
@@ -1729,6 +1783,12 @@
         <i data-lucide="list-music" size="14"></i>
         <span id="player-next-text">Next: -</span>
       </div>
+
+      <!-- Watch Video Quick Switch -->
+      <button class="player-video-toggle-btn" id="player-bar-video-btn" onclick="togglePlayerVideoMode()" title="Watch Official Video">
+        <i data-lucide="video" size="13"></i>
+        <span>Video</span>
+      </button>
     </div>
 
     <!-- Right Section: Volume, Shuffle, Repeat, Expand -->
@@ -2080,14 +2140,23 @@
         })
         .catch(() => {});
 
-      // 3. Load & Stream Audio/Video with Direct Client Engine (Zero 502s)
+      // 3. Load & Stream Audio/Video with Direct Clean Parameters
       const frame = document.getElementById('np-video');
-      const targetSrc = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+      const targetSrc = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0&iv_load_policy=3&modestbranding=1`;
       
       if (!frame.src || !frame.src.includes(videoId)) {
         frame.src = targetSrc;
       } else {
         sendPlayerCommand('playVideo');
+      }
+
+      // If user was in video mode, ensure viewport is widescreen
+      if (currentMediaMode === 'video') {
+        const viewport = document.getElementById('media-viewport-container');
+        if (viewport) viewport.classList.add('video-mode');
+        frame.classList.add('active');
+        frame.style.zIndex = '5';
+        frame.style.pointerEvents = 'auto';
       }
 
       isPlaying = true;
@@ -2180,27 +2249,56 @@
     // ----------------------------------------------------
     // Song / Video Mode Switcher (YouTube Music Feature)
     // ----------------------------------------------------
+    function togglePlayerVideoMode() {
+      if (currentMediaMode === 'video') {
+        switchMediaMode('song');
+      } else {
+        switchMediaMode('video');
+        showNowPlayingView();
+      }
+    }
+
     function switchMediaMode(mode) {
       currentMediaMode = mode;
       const btnSong = document.getElementById('mode-btn-song');
       const btnVideo = document.getElementById('mode-btn-video');
       const artImg = document.getElementById('np-artwork');
       const videoFrame = document.getElementById('np-video');
+      const viewport = document.getElementById('media-viewport-container');
+      const barVideoBtn = document.getElementById('player-bar-video-btn');
 
       if (mode === 'song') {
         btnSong.classList.add('active');
         btnVideo.classList.remove('active');
+        if (barVideoBtn) barVideoBtn.classList.remove('active');
+        if (viewport) viewport.classList.remove('video-mode');
         artImg.style.display = 'block';
         artImg.style.opacity = '1';
+        videoFrame.classList.remove('active');
         videoFrame.style.zIndex = '1';
         videoFrame.style.pointerEvents = 'none';
       } else {
         btnVideo.classList.add('active');
         btnSong.classList.remove('active');
+        if (barVideoBtn) barVideoBtn.classList.add('active');
+        if (viewport) viewport.classList.add('video-mode');
         artImg.style.display = 'none';
         artImg.style.opacity = '0';
-        videoFrame.style.zIndex = '3';
+        videoFrame.classList.add('active');
+        videoFrame.style.zIndex = '5';
         videoFrame.style.pointerEvents = 'auto';
+
+        // Ensure the video is playing
+        const currentTrack = playbackQueue[currentIndex];
+        if (currentTrack) {
+          const videoId = currentTrack.youtubeId || currentTrack.id;
+          const targetSrc = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0&iv_load_policy=3&modestbranding=1`;
+          if (!videoFrame.src || !videoFrame.src.includes(videoId)) {
+            videoFrame.src = targetSrc;
+          } else {
+            sendPlayerCommand('playVideo');
+          }
+        }
       }
       lucide.createIcons();
     }
