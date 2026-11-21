@@ -27,6 +27,16 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://dokapi.sidhartht.online"
       }
+    },
+    "production-apk": {
+      "channel": "production",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://dokapi.sidhartht.online"
+      }
     }
   },
   "submit": {
