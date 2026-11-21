@@ -40,12 +40,14 @@ class AudioEngine {
       this.sound = null;
     }
 
-    // Try playing with webm extension hint for ExoPlayer
+    const extensionHint = audioUrl.includes('.webm') ? 'webm' : 'mp4';
+
+    // Try playing with appropriate extension hint for ExoPlayer
     try {
       const { sound } = await Audio.Sound.createAsync(
         {
           uri: audioUrl,
-          overrideFileExtensionAndroid: 'webm',
+          overrideFileExtensionAndroid: extensionHint,
         },
         { shouldPlay: true, progressUpdateIntervalMillis: 500 },
         this.onStatusUpdateCallback || undefined,
@@ -53,7 +55,7 @@ class AudioEngine {
       this.sound = sound;
       return;
     } catch (firstErr) {
-      console.warn('Webm playback attempt failed, trying raw URI:', firstErr);
+      console.warn('Playback with extension hint failed, trying raw URI:', firstErr);
     }
 
     // Fallback: raw URI without extension override
