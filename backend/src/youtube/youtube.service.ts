@@ -1,0 +1,501 @@
+import { Injectable, OnModuleInit, Logger, HttpException, HttpStatus } from '@nestjs/common';
+import * as vm from 'node:vm';
+import { Innertube, ClientType, Platform, Utils } from 'youtubei.js';
+import { Response, Request } from 'express';
+
+export interface AudioStreamResult {
+  url: string;
+  bitrate: number;
+  mimeType: string;
+  expiresAt: Date;
+  duration: number;
+  contentLength: number;
+}
+
+export interface ExtractedTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  duration: number;
+  durationFormatted: string;
+  thumbnailUrl: string;
+}
+
+export interface ExtractedPlaylist {
+  id: string;
+  title: string;
+  description: string;
+  coverUrl: string;
+  trackCount: number;
+  tracks: ExtractedTrack[];
+}
+
+@Injectable()
+export class YoutubeService implements OnModuleInit {
+  private readonly logger = new Logger(YoutubeService.name);
+  private yt: Innertube;
+  private ytVision: Innertube;
+
+  async onModuleInit() {
+    this.setupPlatformShim();
+    // Default client for playlists & catalog browsing
+    this.yt = await Innertube.create();
+    // VisionOS client for direct, unthrottled audio playback
+    this.ytVision = await Innertube.create({
+      client_type: ClientType.VISIONOS,
+    });
+    this.logger.log('YouTube catalog & streaming engines initialized successfully.');
+  }
+
+  private setupPlatformShim() {
+    Platform.shim.eval = async (data: any, env: any) => {
+      const context = {
+        ...env,
+        console,
+      };
+      vm.createContext(context);
+      const code = '(function() {\n' + data.output + '\n})()';
+      return vm.runInContext(code, context);
+    };
+  }
+
+  /**
+   * Resolves direct, ad-free audio stream URL for a YouTube video/music track.
+   */
+  async getAudioStream(videoId: string): Promise<AudioStreamResult> {
+    try {
+      const res = await this.ytVision.actions.execute('/player', {
+        videoId,
+        client: ClientType.VISIONOS,
+      });
+
+      const formats = (res.data as any)?.streamingData?.adaptiveFormats?.filter((f: any) =>
+        f.mimeType?.includes('audio'),
+      );
+
+      if (formats && formats.length > 0) {
+        formats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+        const best = formats[0];
+        const clen = parseInt(best.contentLength || new URL(best.url).searchParams.get('clen') || '4000000', 10);
+        const duration = parseInt((res.data as any)?.videoDetails?.lengthSeconds || '0', 10);
+
+        return {
+          url: best.url,
+          bitrate: best.bitrate || 128000,
+          mimeType: best.mimeType || 'audio/mp4',
+          duration,
+          contentLength: clen,
+          expiresAt: new Date(Date.now() + 5 * 60 * 60 * 1000),
+        };
+      }
+
+      throw new HttpException('No audio format found for track', HttpStatus.NOT_FOUND);
+    } catch (err: any) {
+      this.logger.error(`Error resolving stream for ${videoId}: ${err.message}`);
+      throw new HttpException(
+        err.message || 'Failed to extract audio stream',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
+   * High-performance audio streaming proxy supporting HTTP 206 Partial Content
+   * Streams chunk by chunk to prevent GoogleVideo throttling and allow instant seeking.
+   */
+  async proxyAudioStream(videoId: string, req: Request, res: Response) {
+    try {
+      const streamInfo = await this.getAudioStream(videoId);
+      const totalLength = streamInfo.contentLength;
+
+      let start = 0;
+      let end = totalLength - 1;
+
+      const rangeHeader = req.headers.range;
+      if (rangeHeader) {
+        const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
+        if (match) {
+          start = parseInt(match[1], 10);
+          if (match[2]) {
+            end = parseInt(match[2], 10);
+          }
+        }
+      }
+
+      // Chunk size: 1 MB per range response for fast streaming & smooth buffering
+      const CHUNK_SIZE = 1024 * 1024;
+      const chunkEnd = Math.min(start + CHUNK_SIZE - 1, end, totalLength - 1);
+      const contentLength = chunkEnd - start + 1;
+
+      const cpn = Utils.generateRandomString(16);
+      const chunkUrl = `${streamInfo.url}&cpn=${cpn}&range=${start}-${chunkEnd}`;
+
+      const upstream = await this.ytVision.session.http.fetch_function(chunkUrl, {
+        method: 'GET',
+        headers: {
+          accept: '*/*',
+          origin: 'https://www.youtube.com',
+          referer: 'https://www.youtube.com',
+          DNT: '?1',
+        },
+      });
+
+      if (!upstream.ok) {
+        this.logger.error(`Upstream error: ${upstream.status} ${upstream.statusText}`);
+        return res.status(upstream.status).json({ error: 'Upstream fetch failed' });
+      }
+
+      res.status(206);
+      res.setHeader('Content-Type', streamInfo.mimeType.split(';')[0] || 'audio/mp4');
+      res.setHeader('Content-Range', `bytes ${start}-${chunkEnd}/${totalLength}`);
+      res.setHeader('Content-Length', contentLength.toString());
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+
+      const arrayBuf = await upstream.arrayBuffer();
+      res.end(Buffer.from(arrayBuf));
+    } catch (err: any) {
+      this.logger.error(`Audio proxy error for ${videoId}: ${err.message}`);
+      res.status(HttpStatus.BAD_GATEWAY).json({ error: 'Stream proxy failed' });
+    }
+  }
+
+  /**
+   * Universal playlist parser supporting:
+   * 1. Standard playlists (PL...)
+   * 2. YouTube Radio / Mix playlists (RD...) e.g. RDz5y8Clp_TdE
+   * 3. Album playlists (OLAK5uy_...)
+   * 4. Single video links (generates instant auto-mix)
+   */
+  async getPlaylist(input: string): Promise<ExtractedPlaylist> {
+    try {
+      let listId = '';
+      let videoId = '';
+
+      // 1. Extract list parameter
+      const listMatch = input.match(/[?&]list=([^&]+)/);
+      if (listMatch) listId = listMatch[1];
+
+      // 2. Extract video parameter
+      const vMatch = input.match(/[?&]v=([^&]+)/);
+      if (vMatch) videoId = vMatch[1];
+
+      // 3. Extract shortlink
+      const shortMatch = input.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/);
+      if (shortMatch) videoId = shortMatch[1];
+
+      // 4. Fallback if input is already an ID
+      if (!listId && !videoId) {
+        if (input.startsWith('PL') || input.startsWith('RD') || input.startsWith('OLAK')) {
+          listId = input;
+        } else if (input.length === 11) {
+          videoId = input;
+        }
+      }
+
+      // CASE A: Radio / Mix (starts with RD) or single video URL
+      if (listId.startsWith('RD') || (!listId && videoId)) {
+        if (!videoId && listId.startsWith('RDAMVM')) videoId = listId.substring(6);
+        else if (!videoId && listId.startsWith('RD')) videoId = listId.substring(2);
+
+        const effectiveListId = listId || `RD${videoId}`;
+        const nextRes = await this.yt.actions.execute('/next', {
+          videoId,
+          playlistId: effectiveListId,
+        });
+
+        const playlistPanel =
+          (nextRes.data as any)?.contents?.twoColumnWatchNextResults?.playlist?.playlist ||
+          (nextRes.data as any)?.contents?.singleColumnWatchNextResults?.results?.results?.contents?.[0]
+            ?.itemSectionRenderer?.contents?.[0]?.playlistPanelRenderer;
+
+        const title = playlistPanel?.title || 'YouTube Mix';
+        const contents = playlistPanel?.contents || [];
+        const tracks: ExtractedTrack[] = [];
+
+        for (const c of contents) {
+          const item = c.playlistPanelVideoRenderer;
+          if (!item || !item.videoId) continue;
+          const itemTitle = item.title?.simpleText || item.title?.runs?.[0]?.text || 'Unknown Title';
+          const artist = item.shortBylineText?.runs?.[0]?.text || item.shortBylineText?.simpleText || 'Various Artists';
+          const rawThumb = item.thumbnail?.thumbnails?.slice(-1)[0]?.url;
+          let thumb = `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`;
+          if (rawThumb && rawThumb.includes('googleusercontent.com')) {
+            thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+          }
+          const durText = item.lengthText?.simpleText || item.lengthText?.runs?.[0]?.text || '3:30';
+
+          tracks.push({
+            id: item.videoId,
+            title: itemTitle,
+            artist,
+            thumbnailUrl: thumb,
+            duration: this.parseDurationText(durText),
+            durationFormatted: durText,
+          });
+        }
+
+        return {
+          id: effectiveListId,
+          title,
+          description: 'YouTube Radio Mix',
+          coverUrl: tracks[0]?.thumbnailUrl || '',
+          trackCount: tracks.length,
+          tracks,
+        };
+      }
+
+      // CASE B: Standard Playlists (PL...)
+      const playlist = await this.yt.getPlaylist(listId);
+      const title = playlist.info?.title || 'Imported Playlist';
+      const description = playlist.info?.description || '';
+      let coverUrl = '';
+
+      const tracks: ExtractedTrack[] = [];
+      const videos = playlist.videos || [];
+
+      for (const item of videos) {
+        const id = (item as any).content_id || item.id;
+        if (!id) continue;
+
+        let trackTitle = 'Unknown Title';
+        if (typeof (item as any).metadata?.title?.text === 'string') {
+          trackTitle = (item as any).metadata.title.text;
+        } else if (typeof item.title === 'string') {
+          trackTitle = item.title;
+        } else if (item.title && (item.title as any).text) {
+          trackTitle = (item.title as any).text;
+        }
+
+        let artist = 'Various Artists';
+        const metaRows = (item as any).metadata?.metadata?.metadata_rows;
+        if (metaRows && metaRows.length > 0 && metaRows[0]?.metadata_parts?.[0]?.text?.text) {
+          artist = metaRows[0].metadata_parts[0].text.text;
+        } else if (typeof item.author === 'string') {
+          artist = item.author;
+        } else if (item.author && (item.author as any).name) {
+          artist = (item.author as any).name;
+        }
+
+        let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+        const images = (item as any).content_image?.image;
+        if (images && images.length > 0) {
+          const rawUrl = images[0].url;
+          if (rawUrl && rawUrl.includes('googleusercontent.com')) {
+            thumb = rawUrl.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+          }
+        }
+
+        if (!coverUrl && thumb) {
+          coverUrl = thumb;
+        }
+
+        const durationSeconds = item.duration?.seconds || 0;
+        const durationFormatted = item.duration?.text || this.formatSeconds(durationSeconds);
+
+        tracks.push({
+          id,
+          title: trackTitle,
+          artist,
+          duration: durationSeconds,
+          durationFormatted,
+          thumbnailUrl: thumb,
+        });
+      }
+
+      return {
+        id: listId,
+        title,
+        description,
+        coverUrl,
+        trackCount: tracks.length,
+        tracks,
+      };
+    } catch (err: any) {
+      this.logger.error(`Error fetching playlist ${input}: ${err.message}`);
+      throw new HttpException(
+        `Failed to fetch playlist: ${err.message}`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+  }
+
+  /**
+   * Search YouTube Music strictly filtered to the Song category
+   * (Filters out TV shows, serial episodes, full movies, and non-music videos)
+   */
+  async search(query: string): Promise<ExtractedTrack[]> {
+    try {
+      const results: ExtractedTrack[] = [];
+
+      // 1. Primary Search: YouTube Music strictly with { type: 'song' }
+      const searchResults = await this.yt.music.search(query, { type: 'song' });
+      const shelf = (searchResults.contents || []).find((c: any) => c.type === 'MusicShelf');
+
+      if (shelf && shelf.contents) {
+        for (const item of shelf.contents) {
+          const id = item.id;
+          if (!id) continue;
+
+          const title =
+            typeof item.title === 'string'
+              ? item.title
+              : (item.title?.text || 'Unknown Song');
+
+          // Filter out non-songs (TV shows, full episodes, news, serials)
+          if (/(episode|ep\s*\d+|full\s*movie|serial|season\s*\d+|news|talk\s*show)/i.test(title)) {
+            continue;
+          }
+
+          // Extract Artist from flex column #2 (e.g. "Vijay Yesudas & Manjari • Ponmudipuzhayorathu • 4:32")
+          let artist = 'Various Artists';
+          const flexCol1 = item.flex_columns?.[1]?.title?.text;
+          if (flexCol1) {
+            const parts = flexCol1.split('•').map((p: string) => p.trim());
+            if (parts.length > 0 && parts[0]) {
+              artist = parts[0];
+            }
+          } else if (item.artists && item.artists.length > 0 && item.artists[0]?.name) {
+            artist = item.artists.map((a: any) => a.name).join(', ');
+          } else if (item.author?.name) {
+            artist = item.author.name;
+          }
+
+          // Strict Duration Check: Individual music tracks are rarely > 15 mins (900s)
+          const duration = item.duration?.seconds || 0;
+          if (duration > 900) continue; // Exclude 1-hour shows, movies, serials
+
+          // High-Resolution 1200x1200 Square Album Cover
+          let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+          const rawThumb = item.thumbnail?.contents?.[0]?.url;
+          if (rawThumb && rawThumb.includes('googleusercontent.com')) {
+            thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+          }
+
+          results.push({
+            id,
+            title,
+            artist,
+            album: item.album?.name,
+            duration,
+            durationFormatted: item.duration?.text || this.formatSeconds(duration),
+            thumbnailUrl: thumb,
+          });
+        }
+      }
+
+      // 2. Secondary fallback (only if 0 results found): YouTube Music { type: 'video' } with strict music duration & title filtering
+      if (results.length === 0) {
+        const videoSearch = await this.yt.music.search(query, { type: 'video' }).catch(() => null);
+        const videoShelf = (videoSearch?.contents || []).find((c: any) => c.type === 'MusicShelf');
+
+        if (videoShelf && videoShelf.contents) {
+          for (const item of videoShelf.contents) {
+            const id = item.id;
+            if (!id) continue;
+
+            const title =
+              typeof item.title === 'string'
+                ? item.title
+                : (item.title?.text || 'Unknown Music Video');
+
+            // Strictly filter out TV episodes and non-music content
+            if (/(episode|ep\s*\d+|full\s*movie|serial|season\s*\d+|news|talk\s*show)/i.test(title)) {
+              continue;
+            }
+
+            const duration = item.duration?.seconds || 0;
+            if (duration > 900 || duration < 30) continue; // Must be between 30s and 15 mins
+
+            let artist = 'Various Artists';
+            const flexCol1 = item.flex_columns?.[1]?.title?.text;
+            if (flexCol1) {
+              const parts = flexCol1.split('•').map((p: string) => p.trim());
+              if (parts.length > 0 && parts[0]) artist = parts[0];
+            }
+
+            let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+            const rawThumb = item.thumbnail?.contents?.[0]?.url;
+            if (rawThumb && rawThumb.includes('googleusercontent.com')) {
+              thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+            }
+
+            results.push({
+              id,
+              title,
+              artist,
+              album: item.album?.name,
+              duration,
+              durationFormatted: item.duration?.text || this.formatSeconds(duration),
+              thumbnailUrl: thumb,
+            });
+          }
+        }
+      }
+
+      return results;
+    } catch (err: any) {
+      this.logger.error(`Search error for "${query}": ${err.message}`);
+      return [];
+    }
+  }
+
+  /**
+   * Get lyrics if available for a track
+   */
+  async getLyrics(videoId: string) {
+    try {
+      const info = await this.yt.music.getInfo(videoId);
+      const lyrics = await info.getLyrics();
+      if (!lyrics) {
+        return { plainLyrics: null, syncedLyrics: [] };
+      }
+      return {
+        plainLyrics: lyrics.description?.text || null,
+        syncedLyrics: [],
+      };
+    } catch {
+      return { plainLyrics: null, syncedLyrics: [] };
+    }
+  }
+
+  /**
+   * Get official high-resolution album cover for a track
+   */
+  async getCover(videoId: string): Promise<{ coverUrl: string; width: number; height: number }> {
+    try {
+      const musicInfo = await this.yt.music.getInfo(videoId).catch(() => null);
+      if (musicInfo && musicInfo.basic_info?.thumbnail?.[0]?.url) {
+        let url = musicInfo.basic_info.thumbnail[0].url;
+        if (url.includes('googleusercontent.com')) {
+          url = url.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+        }
+        return { coverUrl: url, width: 1200, height: 1200 };
+      }
+    } catch (err: any) {
+      this.logger.warn(`Could not get music cover for ${videoId}: ${err.message}`);
+    }
+
+    return {
+      coverUrl: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+      width: 1920,
+      height: 1080,
+    };
+  }
+
+  private parseDurationText(text: string): number {
+    if (!text) return 210;
+    const parts = text.split(':').map((p) => parseInt(p, 10));
+    if (parts.length === 2) return (parts[0] || 0) * 60 + (parts[1] || 0);
+    if (parts.length === 3) return (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
+    return 210;
+  }
+
+  private formatSeconds(sec: number): string {
+    const mins = Math.floor(sec / 60);
+    const remainder = Math.floor(sec % 60);
+    return `${mins}:${remainder.toString().padStart(2, '0')}`;
+  }
+}
