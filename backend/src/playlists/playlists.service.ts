@@ -128,4 +128,22 @@ export class PlaylistsService {
     playlist.isFavorite = !playlist.isFavorite;
     return playlist.save();
   }
+
+  /**
+   * Delete playlist by Mongo ObjectId or YouTube Playlist ID
+   */
+  async deletePlaylist(idOrYtId: string): Promise<{ success: boolean; message: string }> {
+    let result = null;
+    if (Types.ObjectId.isValid(idOrYtId)) {
+      result = await this.playlistModel.findByIdAndDelete(idOrYtId).exec();
+    }
+    if (!result) {
+      result = await this.playlistModel.findOneAndDelete({ youtubePlaylistId: idOrYtId }).exec();
+    }
+    if (!result) {
+      throw new NotFoundException(`Playlist not found: ${idOrYtId}`);
+    }
+    this.logger.log(`Playlist deleted: ${idOrYtId}`);
+    return { success: true, message: 'Playlist deleted successfully' };
+  }
 }

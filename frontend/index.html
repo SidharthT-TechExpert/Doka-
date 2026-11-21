@@ -258,21 +258,51 @@
       align-items: center;
       gap: 10px;
       padding: 8px 10px;
-      border-radius: 6px;
+      border-radius: 8px;
       cursor: pointer;
-      transition: background 0.2s;
+      transition: all 0.2s ease;
+      position: relative;
     }
 
     .playlist-nav-item:hover, .playlist-nav-item.active {
       background: var(--bg-highlight);
     }
 
-    .playlist-nav-item img {
+    .playlist-nav-item.is-pinned {
+      border-left: 3px solid var(--doka-accent);
+      background: rgba(29, 185, 84, 0.05);
+    }
+
+    .playlist-nav-thumb-wrap {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+    }
+
+    .playlist-nav-thumb-wrap img {
       width: 38px;
       height: 38px;
       border-radius: 4px;
       object-fit: cover;
       background: #222;
+      display: block;
+    }
+
+    .pin-badge-icon {
+      position: absolute;
+      bottom: -3px;
+      right: -3px;
+      background: var(--doka-accent);
+      color: #000;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px solid var(--bg-surface);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.5);
     }
 
     .playlist-nav-info {
@@ -293,6 +323,91 @@
       font-size: 11px;
       color: var(--text-subdued);
       margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pinned-tag {
+      color: var(--doka-accent);
+      font-weight: 600;
+    }
+
+    /* Hover action buttons in sidebar item */
+    .playlist-item-actions {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .playlist-nav-item:hover .playlist-item-actions {
+      display: flex;
+    }
+
+    .playlist-action-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-subdued);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .playlist-action-btn:hover {
+      background: rgba(255, 255, 255, 0.25);
+      color: #fff;
+      transform: scale(1.1);
+    }
+
+    .playlist-action-btn.pin-btn.active {
+      color: var(--doka-accent);
+      background: rgba(29, 185, 84, 0.25);
+    }
+
+    .playlist-action-btn.delete-btn:hover {
+      background: rgba(239, 68, 68, 0.25);
+      color: #ef4444;
+    }
+
+    /* Header action buttons on playlist page */
+    .playlist-header-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-base);
+      padding: 9px 16px;
+      border-radius: 24px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .playlist-header-action-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      transform: scale(1.03);
+    }
+
+    .playlist-header-action-btn.active {
+      background: rgba(29, 185, 84, 0.2);
+      border-color: var(--doka-accent);
+      color: var(--doka-accent);
+    }
+
+    .playlist-header-action-btn.delete:hover {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: #ef4444;
+      color: #ef4444;
     }
 
     /* =========================================
@@ -1578,6 +1693,18 @@
             <span class="indicator-dot"></span>
             <span id="playlist-shuffle-text">Shuffle: OFF</span>
           </button>
+
+          <!-- Pin Locally to Top Button -->
+          <button class="playlist-header-action-btn" id="playlist-page-pin-btn" onclick="togglePinCurrentPlaylist()" title="Pin this playlist to top">
+            <i data-lucide="pin" size="15"></i>
+            <span id="playlist-page-pin-text">Pin to Top</span>
+          </button>
+
+          <!-- Remove Playlist Button -->
+          <button class="playlist-header-action-btn delete" onclick="deleteCurrentPlaylist()" title="Remove this playlist">
+            <i data-lucide="trash-2" size="15"></i>
+            <span>Remove Playlist</span>
+          </button>
         </div>
 
         <div class="tracks-table-container">
@@ -1857,35 +1984,175 @@
     }
 
     // ----------------------------------------------------
-    // API: Fetch Playlists
+    // API: Fetch Playlists & Local Pinning / Removal
     // ----------------------------------------------------
+    let allPlaylists = [];
+
+    function getPinnedPlaylistIds() {
+      try {
+        const raw = localStorage.getItem('doka_pinned_playlists');
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function setPinnedPlaylistIds(ids) {
+      try {
+        localStorage.setItem('doka_pinned_playlists', JSON.stringify(ids));
+      } catch (e) {}
+    }
+
+    function isPlaylistPinned(id) {
+      return getPinnedPlaylistIds().includes(id);
+    }
+
+    function togglePinPlaylist(id, e) {
+      if (e) e.stopPropagation();
+      let pinned = getPinnedPlaylistIds();
+      if (pinned.includes(id)) {
+        pinned = pinned.filter(pId => pId !== id);
+        showToast('Playlist unpinned');
+      } else {
+        pinned.unshift(id); // Place recently pinned at the top
+        showToast('Playlist pinned locally to top 📌');
+      }
+      setPinnedPlaylistIds(pinned);
+      renderPlaylistsList();
+      updatePlaylistHeaderButtons();
+    }
+
+    function togglePinCurrentPlaylist() {
+      if (!currentPlaylist) return;
+      togglePinPlaylist(currentPlaylist._id || currentPlaylist.id);
+    }
+
+    async function deletePlaylistPrompt(id, title, e) {
+      if (e) e.stopPropagation();
+      const confirmed = confirm(`Are you sure you want to remove the playlist "${title}"?`);
+      if (!confirmed) return;
+
+      try {
+        const res = await fetch('/api/playlists/' + id, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          throw new Error('Failed to delete playlist');
+        }
+
+        // Remove from local pinned list if present
+        let pinned = getPinnedPlaylistIds().filter(pId => pId !== id);
+        setPinnedPlaylistIds(pinned);
+
+        showToast(`Playlist removed successfully`);
+
+        // If currently viewing deleted playlist, clear it
+        if (currentPlaylist && (currentPlaylist._id === id || currentPlaylist.id === id)) {
+          currentPlaylist = null;
+        }
+
+        await fetchPlaylists();
+      } catch (err) {
+        console.error('Delete playlist error:', err);
+        alert('Failed to remove playlist: ' + err.message);
+      }
+    }
+
+    async function deleteCurrentPlaylist() {
+      if (!currentPlaylist) return;
+      const id = currentPlaylist._id || currentPlaylist.id;
+      const title = currentPlaylist.title;
+      await deletePlaylistPrompt(id, title);
+    }
+
+    function updatePlaylistHeaderButtons() {
+      if (!currentPlaylist) return;
+      const plId = currentPlaylist._id || currentPlaylist.id;
+      const isPinned = isPlaylistPinned(plId);
+      const pinBtn = document.getElementById('playlist-page-pin-btn');
+      const pinText = document.getElementById('playlist-page-pin-text');
+      if (pinBtn && pinText) {
+        pinBtn.classList.toggle('active', isPinned);
+        pinText.innerText = isPinned ? 'Pinned 📌' : 'Pin to Top';
+        pinBtn.title = isPinned ? 'Unpin this playlist from top' : 'Pin this playlist to top';
+      }
+    }
+
     async function fetchPlaylists() {
       try {
         const res = await fetch('/api/playlists');
-        const playlists = await res.json();
-        const container = document.getElementById('sidebar-playlist-items');
-        container.innerHTML = '';
+        allPlaylists = await res.json();
+        renderPlaylistsList();
 
-        playlists.forEach((pl) => {
-          const item = document.createElement('div');
-          item.className = 'playlist-nav-item';
-          item.onclick = () => loadPlaylist(pl._id);
-          item.innerHTML = `
-            <img src="${pl.coverUrl || 'https://i.ytimg.com/vi/orfnBcxKvX8/hqdefault.jpg'}" />
-            <div class="playlist-nav-info">
-              <div class="playlist-nav-name">${pl.title}</div>
-              <div class="playlist-nav-meta">Playlist • ${pl.trackCount || pl.tracks.length} songs</div>
-            </div>
-          `;
-          container.appendChild(item);
-        });
-
-        if (playlists.length > 0 && !currentPlaylist) {
-          loadPlaylist(playlists[0]._id);
+        if (allPlaylists.length > 0 && !currentPlaylist) {
+          const pinnedIds = getPinnedPlaylistIds();
+          const firstPl = allPlaylists.find(p => pinnedIds.includes(p._id)) || allPlaylists[0];
+          loadPlaylist(firstPl._id);
+        } else if (allPlaylists.length === 0) {
+          document.getElementById('playlist-heading').innerText = 'No Playlists';
+          document.getElementById('playlist-song-count').innerText = '0 songs';
+          document.getElementById('playlist-table-body').innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 40px; color:#888;">No playlists saved. Click "Import YouTube Playlist" above to add songs!</td></tr>';
         }
       } catch (err) {
         console.error('Failed to load playlists:', err);
       }
+    }
+
+    function renderPlaylistsList() {
+      const container = document.getElementById('sidebar-playlist-items');
+      container.innerHTML = '';
+
+      const pinnedIds = getPinnedPlaylistIds();
+      // Sort: pinned playlists at the top
+      const sorted = [...allPlaylists].sort((a, b) => {
+        const aId = a._id || a.id;
+        const bId = b._id || b.id;
+        const aPinned = pinnedIds.includes(aId);
+        const bPinned = pinnedIds.includes(bId);
+        if (aPinned && !bPinned) return -1;
+        if (!aPinned && bPinned) return 1;
+        if (aPinned && bPinned) {
+          return pinnedIds.indexOf(aId) - pinnedIds.indexOf(bId);
+        }
+        return 0;
+      });
+
+      sorted.forEach((pl) => {
+        const plId = pl._id || pl.id;
+        const isPinned = pinnedIds.includes(plId);
+        const isCurrent = currentPlaylist && (currentPlaylist._id === plId || currentPlaylist.id === plId);
+
+        const item = document.createElement('div');
+        item.className = `playlist-nav-item ${isCurrent ? 'active' : ''} ${isPinned ? 'is-pinned' : ''}`;
+        item.onclick = () => loadPlaylist(plId);
+
+        const cleanTitle = escapeHtml(pl.title);
+        const count = pl.trackCount || (pl.tracks ? pl.tracks.length : 0);
+
+        item.innerHTML = `
+          <div class="playlist-nav-thumb-wrap">
+            <img src="${pl.coverUrl || 'https://i.ytimg.com/vi/orfnBcxKvX8/hqdefault.jpg'}" alt="${cleanTitle}" />
+            ${isPinned ? '<div class="pin-badge-icon" title="Pinned locally to top"><i data-lucide="pin" size="9"></i></div>' : ''}
+          </div>
+          <div class="playlist-nav-info">
+            <div class="playlist-nav-name" title="${cleanTitle}">${cleanTitle}</div>
+            <div class="playlist-nav-meta">
+              ${isPinned ? '<span class="pinned-tag">📌 Pinned • </span>' : ''}Playlist • ${count} songs
+            </div>
+          </div>
+          <div class="playlist-item-actions">
+            <button class="playlist-action-btn pin-btn ${isPinned ? 'active' : ''}" onclick="togglePinPlaylist('${plId}', event)" title="${isPinned ? 'Unpin from top' : 'Pin locally to top'}">
+              <i data-lucide="pin" size="13"></i>
+            </button>
+            <button class="playlist-action-btn delete-btn" onclick="deletePlaylistPrompt('${plId}', '${cleanTitle.replace(/'/g, "\\'")}', event)" title="Remove playlist">
+              <i data-lucide="trash-2" size="13"></i>
+            </button>
+          </div>
+        `;
+        container.appendChild(item);
+      });
+
+      lucide.createIcons();
     }
 
     async function loadPlaylist(id) {
@@ -1910,6 +2177,11 @@
         renderPlaylistTable(originalTracks);
         renderUpNextQueue();
         updateNextTrackPreview();
+        updatePlaylistHeaderButtons();
+        // Update sidebar highlight
+        document.querySelectorAll('.playlist-nav-item').forEach(el => el.classList.remove('active'));
+        const activeNav = Array.from(document.querySelectorAll('.playlist-nav-item')).find(el => el.onclick && el.onclick.toString().includes(id));
+        if (activeNav) activeNav.classList.add('active');
       } catch (err) {
         console.error('Error loading playlist details:', err);
       }

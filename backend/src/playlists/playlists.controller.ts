@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Param } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { PlaylistsService } from './playlists.service';
@@ -77,5 +77,12 @@ export class PlaylistsController {
   @ApiParam({ name: 'id' })
   async toggleFavorite(@Param('id', ValidatePlaylistIdPipe) id: string) {
     return this.playlistsService.toggleFavorite(id);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a playlist by Mongo ID or YouTube Playlist ID' })
+  @ApiParam({ name: 'id' })
+  async delete(@Param('id', ValidatePlaylistIdPipe) id: string) {
+    return this.playlistsService.deletePlaylist(id);
   }
 }
