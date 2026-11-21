@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, Platform } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
@@ -9,10 +9,21 @@ import { LibraryScreen } from '../screens/LibraryScreen';
 import { PlaylistDetailScreen } from '../screens/PlaylistDetailScreen';
 import { MiniPlayer } from '../components/MiniPlayer';
 import { FullScreenPlayer } from '../components/FullScreenPlayer';
-import { Home, Search, Library } from 'lucide-react-native';
+import { Home, Search, Library, Compass } from 'lucide-react-native';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
+
+const dokaDarkTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    background: '#0a0a0a',
+    card: '#121212',
+    border: '#1e1e1e',
+    text: '#ffffff',
+  },
+};
 
 function TabNavigator() {
   return (
@@ -20,17 +31,20 @@ function TabNavigator() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: '#121212',
-          borderTopColor: '#282828',
-          height: 56,
-          paddingBottom: 6,
-          paddingTop: 6,
+          backgroundColor: '#0f0f0f',
+          borderTopColor: '#1e1e1e',
+          borderTopWidth: 1,
+          height: Platform.OS === 'ios' ? 84 : 62,
+          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
+          paddingTop: 8,
+          elevation: 12,
         },
-        tabBarActiveTintColor: '#FFFFFF',
-        tabBarInactiveTintColor: '#B3B3B3',
+        tabBarActiveTintColor: '#1DB954',
+        tabBarInactiveTintColor: '#8E8E93',
         tabBarLabelStyle: {
           fontSize: 11,
-          fontWeight: '600',
+          fontWeight: '700',
+          letterSpacing: 0.2,
         },
       }}
     >
@@ -38,21 +52,30 @@ function TabNavigator() {
         name="Home"
         component={HomeScreen}
         options={{
-          tabBarIcon: ({ color, size }) => <Home size={size} color={color} />,
+          tabBarLabel: 'Home',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Home size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
         }}
       />
       <Tab.Screen
         name="Search"
         component={SearchScreen}
         options={{
-          tabBarIcon: ({ color, size }) => <Search size={size} color={color} />,
+          tabBarLabel: 'Search',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Search size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
         }}
       />
       <Tab.Screen
         name="Your Library"
         component={LibraryScreen}
         options={{
-          tabBarIcon: ({ color, size }) => <Library size={size} color={color} />,
+          tabBarLabel: 'Library',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Library size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
         }}
       />
     </Tab.Navigator>
@@ -62,11 +85,11 @@ function TabNavigator() {
 export const AppNavigator: React.FC = () => {
   return (
     <View style={styles.container}>
-      <NavigationContainer theme={DarkTheme}>
+      <NavigationContainer theme={dokaDarkTheme}>
         <Stack.Navigator
           screenOptions={{
             headerShown: false,
-            contentStyle: { backgroundColor: '#121212' },
+            contentStyle: { backgroundColor: '#0a0a0a' },
           }}
         >
           <Stack.Screen name="MainTabs" component={TabNavigator} />
@@ -86,6 +109,6 @@ export const AppNavigator: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#121212',
+    backgroundColor: '#0a0a0a',
   },
 });

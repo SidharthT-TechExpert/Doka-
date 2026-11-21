@@ -8,20 +8,22 @@ import {
   StyleSheet,
   SafeAreaView,
   ActivityIndicator,
+  StatusBar,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
-import { Search, X } from 'lucide-react-native';
+import { Search, X, Sparkles } from 'lucide-react-native';
 
 const CATEGORIES = [
-  { name: 'Pop', color: '#8D67AB' },
-  { name: 'Hip-Hop', color: '#BA5D07' },
-  { name: 'Kollywood', color: '#E91429' },
-  { name: 'Bollywood', color: '#1E3264' },
-  { name: 'Chill & Relax', color: '#477D95' },
-  { name: 'Workout', color: '#777777' },
-  { name: 'Rock', color: '#E61E32' },
-  { name: 'Indie', color: '#608108' },
+  { name: 'Malayalam Hits', colors: ['#E91429', '#8a0a16'] },
+  { name: 'Indie & Pop', colors: ['#283c86', '#45a247'] },
+  { name: 'Bollywood', colors: ['#FF416C', '#FF4B2B'] },
+  { name: 'Hip-Hop', colors: ['#BA5D07', '#6c3202'] },
+  { name: 'Chill & Relax', colors: ['#1A2980', '#26D0CE'] },
+  { name: 'Workout & Bass', colors: ['#4776E6', '#8E54E9'] },
+  { name: 'Rock Classics', colors: ['#780206', '#061161'] },
+  { name: 'Focus & Study', colors: ['#0f2027', '#203a43'] },
 ];
 
 export const SearchScreen: React.FC = () => {
@@ -49,54 +51,70 @@ export const SearchScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" />
       <View style={styles.header}>
         <Text style={styles.title}>Search</Text>
 
-        {/* Search Bar */}
+        {/* Spotify-style Rounded Search Input */}
         <View style={styles.searchBar}>
-          <Search size={20} color="#000000" />
+          <Search size={20} color="#1DB954" strokeWidth={2.5} />
           <TextInput
             style={styles.searchInput}
-            placeholder="What do you want to listen to?"
-            placeholderTextColor="#666666"
+            placeholder="Search songs, artists on Doka..."
+            placeholderTextColor="#888888"
             value={query}
             onChangeText={handleSearch}
             returnKeyType="search"
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => handleSearch('')}>
-              <X size={18} color="#000000" />
+            <TouchableOpacity onPress={() => handleSearch('')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <X size={18} color="#888888" />
             </TouchableOpacity>
           )}
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {loading ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#1DB954" />
+            <Text style={styles.loadingText}>Searching ad-free songs...</Text>
           </View>
         ) : query.length > 0 ? (
           <View style={styles.resultsContainer}>
-            <Text style={styles.sectionTitle}>Songs</Text>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Top Results</Text>
+              <Text style={styles.resultCount}>{results.length} songs</Text>
+            </View>
             {results.map((track, i) => (
               <TrackItem key={track.youtubeId || (track as any).id || i} track={track} queue={results} />
             ))}
             {results.length === 0 && (
-              <Text style={styles.emptyText}>No results found for "{query}".</Text>
+              <Text style={styles.emptyText}>No songs found for "{query}".</Text>
             )}
           </View>
         ) : (
           <View style={styles.browseContainer}>
-            <Text style={styles.sectionTitle}>Browse all</Text>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Browse All Categories</Text>
+              <Sparkles size={18} color="#1DB954" />
+            </View>
             <View style={styles.categoriesGrid}>
               {CATEGORIES.map((cat) => (
                 <TouchableOpacity
                   key={cat.name}
-                  style={[styles.categoryTile, { backgroundColor: cat.color }]}
+                  style={styles.categoryCard}
+                  activeOpacity={0.85}
                   onPress={() => handleSearch(cat.name)}
                 >
-                  <Text style={styles.categoryText}>{cat.name}</Text>
+                  <LinearGradient
+                    colors={cat.colors as any}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.categoryGradient}
+                  >
+                    <Text style={styles.categoryText}>{cat.name}</Text>
+                  </LinearGradient>
                 </TouchableOpacity>
               ))}
             </View>
@@ -110,76 +128,101 @@ export const SearchScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#121212',
+    backgroundColor: '#0a0a0a',
   },
   header: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 12,
+    paddingBottom: 14,
   },
   title: {
     color: '#FFFFFF',
     fontSize: 28,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.5,
     marginBottom: 16,
   },
   searchBar: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
+    backgroundColor: '#1c1c1e',
+    borderRadius: 24,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    height: 46,
+    paddingHorizontal: 16,
+    height: 48,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   searchInput: {
     flex: 1,
-    marginLeft: 8,
+    marginLeft: 10,
     fontSize: 15,
-    color: '#000000',
-    fontWeight: '500',
+    color: '#FFFFFF',
+    fontWeight: '600',
   },
   scrollContent: {
-    paddingBottom: 120,
+    paddingBottom: 130,
   },
   loadingContainer: {
-    paddingTop: 40,
+    paddingTop: 60,
     alignItems: 'center',
+    gap: 12,
+  },
+  loadingText: {
+    color: '#888888',
+    fontSize: 14,
+    fontWeight: '500',
   },
   resultsContainer: {
-    marginTop: 10,
+    marginTop: 8,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    marginBottom: 14,
   },
   sectionTitle: {
     color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '700',
-    paddingHorizontal: 16,
-    marginBottom: 12,
+    fontSize: 19,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  resultCount: {
+    color: '#777777',
+    fontSize: 13,
+    fontWeight: '600',
   },
   emptyText: {
-    color: '#B3B3B3',
+    color: '#8E8E93',
     textAlign: 'center',
-    marginTop: 30,
+    marginTop: 40,
     fontSize: 15,
   },
   browseContainer: {
-    marginTop: 12,
-    paddingHorizontal: 16,
+    marginTop: 14,
   },
   categoriesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    paddingHorizontal: 16,
+    gap: 10,
   },
-  categoryTile: {
-    width: '48%',
-    height: 96,
-    borderRadius: 8,
-    padding: 12,
+  categoryCard: {
+    width: '48.5%',
+    height: 100,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  categoryGradient: {
+    flex: 1,
+    padding: 14,
     justifyContent: 'flex-start',
   },
   categoryText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
 });

@@ -8,11 +8,13 @@ import {
   StyleSheet,
   SafeAreaView,
   ActivityIndicator,
+  StatusBar,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
 import { usePlayerStore } from '../store/playerStore';
-import { ChevronLeft, Heart, Play, Shuffle, MoreVertical } from 'lucide-react-native';
+import { ChevronLeft, Heart, Play, Shuffle, MoreVertical, Music2 } from 'lucide-react-native';
 
 export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = ({
   route,
@@ -22,7 +24,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const [playlist, setPlaylist] = useState<PlaylistData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const { playTrack } = usePlayerStore();
+  const { playTrack, toggleShuffle } = usePlayerStore();
 
   useEffect(() => {
     loadPlaylist();
@@ -46,6 +48,14 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     }
   };
 
+  const handleShufflePlay = () => {
+    if (playlist && playlist.tracks && playlist.tracks.length > 0) {
+      const randomIndex = Math.floor(Math.random() * playlist.tracks.length);
+      toggleShuffle();
+      playTrack(playlist.tracks[randomIndex], playlist.tracks);
+    }
+  };
+
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, styles.center]}>
@@ -66,34 +76,46 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Navigation Bar */}
-        <View style={styles.navBar}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => navigation.goBack()}
-          >
-            <ChevronLeft size={28} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
+      <StatusBar barStyle="light-content" />
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {/* Ambient Hero Gradient */}
+        <LinearGradient
+          colors={['#134324', '#0d2216', '#0a0a0a']}
+          style={styles.heroGradient}
+        >
+          {/* Navigation Bar */}
+          <View style={styles.navBar}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => navigation.goBack()}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <ChevronLeft size={28} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
 
-        {/* Artwork Header */}
-        <View style={styles.header}>
-          {playlist.coverUrl ? (
-            <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
-          ) : (
-            <View style={[styles.cover, styles.coverFallback]} />
-          )}
+          {/* Artwork Header */}
+          <View style={styles.header}>
+            {playlist.coverUrl ? (
+              <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
+            ) : (
+              <View style={[styles.cover, styles.coverFallback]}>
+                <Music2 size={48} color="#888888" />
+              </View>
+            )}
 
-          <Text style={styles.title}>{playlist.title}</Text>
-          {playlist.description ? (
-            <Text style={styles.description}>{playlist.description}</Text>
-          ) : null}
+            <Text style={styles.title}>{playlist.title}</Text>
+            {playlist.description ? (
+              <Text style={styles.description} numberOfLines={2}>
+                {playlist.description}
+              </Text>
+            ) : null}
 
-          <Text style={styles.meta}>
-            Doka Stream • {tracks.length} songs
-          </Text>
-        </View>
+            <Text style={styles.meta}>
+              Doka Engine • {tracks.length} songs • 100% Ad-Free
+            </Text>
+          </View>
+        </LinearGradient>
 
         {/* Action Controls Bar */}
         <View style={styles.actionsBar}>
@@ -101,13 +123,20 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             <TouchableOpacity style={styles.actionIcon}>
               <Heart size={24} color="#B3B3B3" />
             </TouchableOpacity>
+            <TouchableOpacity style={styles.actionIcon} onPress={handleShufflePlay}>
+              <Shuffle size={22} color="#1DB954" />
+            </TouchableOpacity>
             <TouchableOpacity style={styles.actionIcon}>
-              <MoreVertical size={24} color="#B3B3B3" />
+              <MoreVertical size={22} color="#B3B3B3" />
             </TouchableOpacity>
           </View>
 
           <View style={styles.rightActions}>
-            <TouchableOpacity style={styles.playButton} onPress={handlePlayAll}>
+            <TouchableOpacity
+              style={styles.playButton}
+              onPress={handlePlayAll}
+              activeOpacity={0.88}
+            >
               <Play size={26} color="#000000" fill="#000000" style={{ marginLeft: 3 }} />
             </TouchableOpacity>
           </View>
@@ -132,68 +161,80 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#121212',
+    backgroundColor: '#0a0a0a',
   },
   center: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   scrollContent: {
-    paddingBottom: 120,
+    paddingBottom: 130,
+  },
+  heroGradient: {
+    paddingBottom: 16,
   },
   navBar: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
   backButton: {
-    padding: 4,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   header: {
     alignItems: 'center',
     paddingHorizontal: 24,
-    marginTop: 10,
+    marginTop: 6,
   },
   cover: {
-    width: 200,
-    height: 200,
-    borderRadius: 8,
+    width: 210,
+    height: 210,
+    borderRadius: 12,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.5,
-    shadowRadius: 10,
-    elevation: 8,
-    backgroundColor: '#282828',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.6,
+    shadowRadius: 18,
+    elevation: 12,
+    backgroundColor: '#1e1e1e',
   },
   coverFallback: {
-    backgroundColor: '#3E3E3E',
+    backgroundColor: '#282828',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     color: '#FFFFFF',
     fontSize: 24,
-    fontWeight: '700',
+    fontWeight: '800',
     textAlign: 'center',
     marginTop: 20,
+    letterSpacing: -0.4,
   },
   description: {
     color: '#B3B3B3',
     fontSize: 14,
     textAlign: 'center',
     marginTop: 6,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   meta: {
-    color: '#B3B3B3',
+    color: '#1DB954',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     marginTop: 8,
+    letterSpacing: 0.2,
   },
   actionsBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 20,
-    marginTop: 20,
-    marginBottom: 10,
+    marginTop: 16,
+    marginBottom: 12,
   },
   leftActions: {
     flexDirection: 'row',
@@ -208,20 +249,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   playButton: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     backgroundColor: '#1DB954',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
+    shadowColor: '#1DB954',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
-    elevation: 6,
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    elevation: 8,
   },
   trackList: {
-    marginTop: 8,
+    marginTop: 6,
   },
   errorText: {
     color: '#FFFFFF',
