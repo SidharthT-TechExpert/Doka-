@@ -11,6 +11,8 @@ build/
 .expo/
 .next/
 out/
+android/
+ios/
 
 # Environment files
 .env

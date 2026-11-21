@@ -10,15 +10,29 @@
       "backgroundColor": "#121212"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sidhartht.doka"
     },
     "android": {
+      "package": "com.sidhartht.doka",
       "adaptiveIcon": {
         "backgroundColor": "#121212"
       }
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "135d9cf8-fc6c-47d8-af4a-4e50680dcdce"
+      }
+    },
+    "owner": "sidhartht23",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/135d9cf8-fc6c-47d8-af4a-4e50680dcdce"
     }
   }
 }
