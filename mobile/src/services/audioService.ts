@@ -12,6 +12,7 @@ class AudioEngine {
         playsInSilentModeIOS: true,
         staysActiveInBackground: true,
         shouldDuckAndroid: true,
+        playThroughEarpieceAndroid: false,
       });
       this.isInitialized = true;
     } catch (err) {

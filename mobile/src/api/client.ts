@@ -55,6 +55,53 @@ export const MusicApi = {
     return `${BASE_URL}/api/youtube/proxy/${videoId}`;
   },
 
+  // Resolve direct unthrottled audio stream URL directly on client device
+  // (Bypasses datacenter bot blocks by streaming directly through client's residential/mobile network)
+  getDirectAudioUrl: async (videoId: string): Promise<string> => {
+    try {
+      const payload = {
+        context: {
+          client: {
+            clientName: 'IOS',
+            clientVersion: '20.11.6',
+            deviceModel: 'iPhone10,4',
+            osName: 'iOS',
+            osVersion: '16.7.7.20H330',
+            hl: 'en',
+            gl: 'US',
+          },
+        },
+        videoId,
+      };
+
+      const response = await axios.post(
+        'https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
+        payload,
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+          },
+          timeout: 10000,
+        },
+      );
+
+      const formats = response.data?.streamingData?.adaptiveFormats?.filter(
+        (f: any) => f.mimeType?.includes('audio') && f.url,
+      );
+
+      if (formats && formats.length > 0) {
+        formats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+        return formats[0].url;
+      }
+    } catch (err: any) {
+      console.warn('Direct stream resolution fallback:', err?.message);
+    }
+
+    // Fallback to proxy if direct resolution fails
+    return `${BASE_URL}/api/youtube/proxy/${videoId}`;
+  },
+
   // Import a YouTube / YouTube Music playlist into MongoDB
   importPlaylist: async (urlOrId: string): Promise<PlaylistData> => {
     const res = await api.post('/playlists/import', { urlOrId });

@@ -71,8 +71,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
 
       try {
-        // Stream directly through backend proxy for optimal buffering and CORS immunity
-        const audioUrl = MusicApi.getProxyStreamUrl(trackId);
+        // Stream directly on client device to prevent datacenter IP bot blocks and proxy 502 errors
+        const audioUrl = await MusicApi.getDirectAudioUrl(trackId);
         await AudioService.playStream(audioUrl);
 
         set({ isPlaying: true, isLoading: false });
