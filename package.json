@@ -1,0 +1,14 @@
+{
+  "name": "doka-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite frontend",
+    "build": "vite build frontend --outDir dist",
+    "preview": "vite preview frontend"
+  },
+  "devDependencies": {
+    "vite": "^5.4.21"
+  }
+}
