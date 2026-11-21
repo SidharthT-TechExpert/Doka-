@@ -44,16 +44,7 @@ async function bootstrap() {
     }),
   );
 
-  // 6. Serve Doka Web Player App from public/ (no-cache for index.html to ensure live updates)
-  app.useStaticAssets(join(__dirname, '..', 'public'), {
-    setHeaders: (res: any, path: string) => {
-      if (path.endsWith('.html')) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      }
-    },
-  });
-
-  // 7. Setup Swagger API Documentation
+  // 6. Setup Swagger API Documentation (Pure REST API Server)
   const config = new DocumentBuilder()
     .setTitle('Doka Music API (Ad-Free Streaming Engine)')
     .setDescription(

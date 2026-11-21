@@ -1,12 +1,12 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 
-// Public Tunnel URL or local machine URL
-// You can switch to TUNNEL_URL to connect from anywhere in the world!
-export const TUNNEL_URL = 'https://journals-session-faqs-customers.trycloudflare.com';
-export const LOCAL_URL = Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://localhost:4000';
+// Production Doka API or local development URL
+const PROD_API_URL = 'https://dokapi.sidhartht.online';
+const LOCAL_DEV_URL = Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://localhost:4000';
 
-export const BASE_URL = TUNNEL_URL || LOCAL_URL;
+// Configurable via EXPO_PUBLIC_API_URL or defaults to production API
+export const BASE_URL = process.env.EXPO_PUBLIC_API_URL || PROD_API_URL || LOCAL_DEV_URL;
 
 const api = axios.create({
   baseURL: `${BASE_URL}/api`,

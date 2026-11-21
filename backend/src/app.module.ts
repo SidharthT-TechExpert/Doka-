@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
+import { AppController } from './app.controller';
 import { YoutubeModule } from './youtube/youtube.module';
 import { TracksModule } from './tracks/tracks.module';
 import { PlaylistsModule } from './playlists/playlists.module';
@@ -35,6 +36,7 @@ import { SecuritySanitizerMiddleware } from './common/middleware/security-saniti
     PlaylistsModule,
     HistoryModule,
   ],
+  controllers: [AppController],
   providers: [
     // Apply ThrottlerGuard globally
     {
