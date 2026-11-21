@@ -71,16 +71,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
 
       try {
-        // Stream directly on client device to prevent datacenter IP bot blocks and proxy 502 errors
-        const audioUrl = await MusicApi.getDirectAudioUrl(trackId);
-        await AudioService.playStream(audioUrl);
+        // Strategy 1: High-speed proxy with HTTP 206 Partial Content Range streaming
+        const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
+        try {
+          await AudioService.playStream(proxyUrl);
+          set({ isPlaying: true, isLoading: false });
+          MusicApi.logPlay(trackId);
+          return;
+        } catch (proxyErr) {
+          console.warn('Proxy streaming failed, falling back to direct client stream:', proxyErr);
+        }
+
+        // Strategy 2: Direct client stream resolution
+        const directUrl = await MusicApi.getDirectAudioUrl(trackId);
+        await AudioService.playStream(directUrl);
 
         set({ isPlaying: true, isLoading: false });
 
         // Record play session in background
         MusicApi.logPlay(trackId);
-      } catch (err) {
-        console.error('Playback error:', err);
+      } catch (err: any) {
+        console.error('All playback strategies failed:', err?.message || err);
         set({ isLoading: false, isPlaying: false });
       }
     },

@@ -32,11 +32,31 @@ class AudioEngine {
 
     if (this.sound) {
       try {
+        await this.sound.stopAsync();
         await this.sound.unloadAsync();
-      } catch {}
+      } catch (e) {
+        // Ignore cleanup errors on previous sound
+      }
       this.sound = null;
     }
 
+    // Try playing with webm extension hint for ExoPlayer
+    try {
+      const { sound } = await Audio.Sound.createAsync(
+        {
+          uri: audioUrl,
+          overrideFileExtensionAndroid: 'webm',
+        },
+        { shouldPlay: true, progressUpdateIntervalMillis: 500 },
+        this.onStatusUpdateCallback || undefined,
+      );
+      this.sound = sound;
+      return;
+    } catch (firstErr) {
+      console.warn('Webm playback attempt failed, trying raw URI:', firstErr);
+    }
+
+    // Fallback: raw URI without extension override
     const { sound } = await Audio.Sound.createAsync(
       { uri: audioUrl },
       { shouldPlay: true, progressUpdateIntervalMillis: 500 },
@@ -65,8 +85,10 @@ class AudioEngine {
 
   async stop() {
     if (this.sound) {
-      await this.sound.stopAsync();
-      await this.sound.unloadAsync();
+      try {
+        await this.sound.stopAsync();
+        await this.sound.unloadAsync();
+      } catch {}
       this.sound = null;
     }
   }
