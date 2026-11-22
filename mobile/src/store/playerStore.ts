@@ -32,6 +32,9 @@ interface PlayerState {
   updatePlaybackStatus: (position: number, duration: number, isPlaying: boolean, didJustFinish?: boolean) => void;
 }
 
+// Global request sequence to cancel stale playback requests during rapid track switching
+let activePlaybackRequestId = 0;
+
 export const usePlayerStore = create<PlayerState>((set, get) => {
   // Hook up AudioService playback listener
   AudioService.setOnStatusUpdate((status) => {
@@ -59,6 +62,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     likedTrackIds: [],
 
     playTrack: async (track: TrackData, newQueue?: TrackData[]) => {
+      const requestId = ++activePlaybackRequestId;
       const state = get();
       const queue = newQueue || (state.queue.length > 0 ? state.queue : [track]);
       const trackId = track.youtubeId || (track.id && track.id.length === 11 ? track.id : '') || (track as any).id || (track as any)._id;
@@ -81,8 +85,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Tier 0: Direct offline local storage playback (zero latency, offline support)
         const localUri = DownloadService.getLocalUri(trackId);
         if (localUri) {
+          if (requestId !== activePlaybackRequestId) return;
           console.log('[Player] Playing from offline local storage:', localUri);
           await AudioService.playStream(localUri);
+          if (requestId !== activePlaybackRequestId) return;
           set({ isPlaying: true, isLoading: false });
           NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
@@ -93,8 +99,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         try {
           const streamInfo = await MusicApi.getStreamUrl(trackId);
           if (streamInfo?.url) {
+            if (requestId !== activePlaybackRequestId) return;
             console.log('[Player] Playing verified backend CDN stream:', streamInfo.url);
             await AudioService.playStream(streamInfo.url);
+            if (requestId !== activePlaybackRequestId) return;
             set({ isPlaying: true, isLoading: false });
             NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
@@ -106,10 +114,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
         // Tier 2: Client Direct Resolution (100% authentic YouTube audio directly on device, zero bot block on mobile IP)
         try {
+          if (requestId !== activePlaybackRequestId) return;
           const directUrl = await MusicApi.getDirectAudioUrl(trackId);
           if (directUrl && !directUrl.includes('/proxy/')) {
+            if (requestId !== activePlaybackRequestId) return;
             console.log('[Player] Playing authentic client direct stream:', directUrl);
             await AudioService.playStream(directUrl);
+            if (requestId !== activePlaybackRequestId) return;
             set({ isPlaying: true, isLoading: false });
             NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
@@ -121,9 +132,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
         // Tier 3: High-speed authentic stream proxy
         try {
+          if (requestId !== activePlaybackRequestId) return;
           const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
           console.log('[Player] Playing via proxy stream:', proxyUrl);
           await AudioService.playStream(proxyUrl);
+          if (requestId !== activePlaybackRequestId) return;
           set({ isPlaying: true, isLoading: false });
           NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
@@ -133,6 +146,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           throw proxyErr;
         }
       } catch (err: any) {
+        if (requestId !== activePlaybackRequestId) return;
         console.error('All playback strategies failed:', err?.message || err);
         set({ isLoading: false, isPlaying: false });
         NotificationService.updateNotification(null, false);

@@ -89,20 +89,38 @@ export class YoutubeService implements OnModuleInit {
       .trim();
   }
 
+  private cleanArtistText(str: string): string {
+    return (str || '')
+      .toLowerCase()
+      .replace(/- topic|topic|vevo|records|music|company|series|films|entertainment|official|release/gi, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   private isStrictMatch(candidateTitle: string, candidateSingers: string, targetTitle: string, targetArtist: string): boolean {
     const normCandTitle = this.normalizeSongText(candidateTitle);
     const normTargetTitle = this.normalizeSongText(targetTitle);
     const normCandSingers = this.normalizeSongText(candidateSingers);
-    const normTargetArtist = this.normalizeSongText(targetArtist);
+    const normTargetArtist = this.cleanArtistText(targetArtist);
 
     if (!normTargetTitle || !normCandTitle) return false;
 
+    const isExactTitle = normCandTitle === normTargetTitle;
+    const isSubstringTitle = normCandTitle.includes(normTargetTitle) || normTargetTitle.includes(normCandTitle);
+
+    // If candidate has no singers metadata on Saavn, trust exact title match
+    if (!normCandSingers && (isExactTitle || isSubstringTitle)) {
+      return true;
+    }
+
     // Exact or substring containment
-    if (normCandTitle === normTargetTitle || normCandTitle.includes(normTargetTitle) || normTargetTitle.includes(normCandTitle)) {
-      if (normTargetArtist) {
+    if (isExactTitle || isSubstringTitle) {
+      if (normTargetArtist && normCandSingers) {
         const artistWords = normTargetArtist.split(' ').filter((w) => w.length > 2);
+        if (artistWords.length === 0) return true;
         const hasArtistOverlap = artistWords.some((w) => normCandSingers.includes(w));
-        return hasArtistOverlap || artistWords.length === 0;
+        return hasArtistOverlap;
       }
       return true;
     }
@@ -116,8 +134,9 @@ export class YoutubeService implements OnModuleInit {
     const ratio = overlap.length / targetTokens.length;
 
     if (ratio >= 0.6) {
-      if (normTargetArtist) {
+      if (normTargetArtist && normCandSingers) {
         const artistWords = normTargetArtist.split(' ').filter((w) => w.length > 2);
+        if (artistWords.length === 0) return true;
         const hasArtistOverlap = artistWords.some((w) => normCandSingers.includes(w));
         return hasArtistOverlap;
       }
@@ -131,7 +150,7 @@ export class YoutubeService implements OnModuleInit {
     const rawTitle = (cand.song || '').toLowerCase();
     const normCand = this.normalizeSongText(cand.song);
     const normTarget = this.normalizeSongText(targetTitle);
-    const normArtist = this.normalizeSongText(targetArtist);
+    const normArtist = this.cleanArtistText(targetArtist);
 
     if (normCand === normTarget) score += 50;
     else if (normCand.includes(normTarget)) score += 30;
@@ -140,7 +159,7 @@ export class YoutubeService implements OnModuleInit {
       score -= 20;
     }
 
-    const TAMIL_ARTISTS = ['anirudh', 'ar rahman', 'a r rahman', 'yuvan', 'harris jayaraj', 'ilaiyaraaja', 'santhosh narayanan', 'sid sriram', 'hiphop tamizha', 'd imman'];
+    const TAMIL_ARTISTS = ['anirudh', 'ar rahman', 'a r rahman', 'yuvan', 'harris jayaraj', 'ilaiyaraaja', 'santhosh narayanan', 'sid sriram', 'hiphop tamizha', 'd imman', 'thaman', 'silambarasan'];
     const isTamilArtist = TAMIL_ARTISTS.some((a) => normArtist.includes(a));
     if (isTamilArtist && cand.language === 'tamil') {
       score += 40;
@@ -165,50 +184,57 @@ export class YoutubeService implements OnModuleInit {
           .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|remastered)[^\]]*\]/gi, '')
           .replace(/\s+/g, ' ')
           .trim();
-        author = (oembedData.author_name || '').replace('- Topic', '').trim();
+        author = (oembedData.author_name || '').trim();
       }
 
       if (!title) return null;
 
       const cleanTitle = this.normalizeSongText(title);
-      const query = `${cleanTitle} ${author}`.trim();
+      const cleanArtist = this.cleanArtistText(author);
 
-      const saavnUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&n=10&p=1&q=${encodeURIComponent(query)}`;
-      const saavnRes = await fetch(saavnUrl, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          Accept: 'application/json, text/plain, */*',
-          Referer: 'https://www.jiosaavn.com/',
-        },
-      });
+      const queries = [
+        cleanArtist ? `${cleanTitle} ${cleanArtist}`.trim() : null,
+        cleanTitle,
+      ].filter(Boolean) as string[];
 
-      if (saavnRes.ok) {
-        const saavnData: any = await saavnRes.json();
-        if (saavnData.results && saavnData.results.length > 0) {
-          const valid: { item: any; score: number }[] = [];
-          for (const item of saavnData.results) {
-            const rawSong = (item.song || '').replace(/&quot;/g, '"');
-            if (this.isStrictMatch(rawSong, item.singers || '', title, author)) {
-              const score = this.rankCandidate(item, title, author);
-              valid.push({ item, score });
+      for (const query of queries) {
+        const saavnUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&n=10&p=1&q=${encodeURIComponent(query)}`;
+        const saavnRes = await fetch(saavnUrl, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Accept: 'application/json, text/plain, */*',
+            Referer: 'https://www.jiosaavn.com/',
+          },
+        });
+
+        if (saavnRes.ok) {
+          const saavnData: any = await saavnRes.json();
+          if (saavnData.results && saavnData.results.length > 0) {
+            const valid: { item: any; score: number }[] = [];
+            for (const item of saavnData.results) {
+              const rawSong = (item.song || '').replace(/&quot;/g, '"');
+              if (this.isStrictMatch(rawSong, item.singers || '', title, author)) {
+                const score = this.rankCandidate(item, title, author);
+                valid.push({ item, score });
+              }
             }
-          }
 
-          if (valid.length > 0) {
-            valid.sort((a, b) => b.score - a.score);
-            const winner = valid[0].item;
-            const directUrl = this.decryptSaavnMediaUrl(winner.encrypted_media_url);
-            if (directUrl) {
-              const duration = parseInt(winner.duration || '210', 10);
-              return {
-                url: directUrl,
-                bitrate: 320000,
-                mimeType: 'audio/mp4',
-                duration,
-                contentLength: 10000000,
-                expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-              };
+            if (valid.length > 0) {
+              valid.sort((a, b) => b.score - a.score);
+              const winner = valid[0].item;
+              const directUrl = this.decryptSaavnMediaUrl(winner.encrypted_media_url);
+              if (directUrl) {
+                const duration = parseInt(winner.duration || '210', 10);
+                return {
+                  url: directUrl,
+                  bitrate: 320000,
+                  mimeType: 'audio/mp4',
+                  duration,
+                  contentLength: 10000000,
+                  expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                };
+              }
             }
           }
         }

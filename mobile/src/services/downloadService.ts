@@ -98,19 +98,19 @@ class OfflineDownloadEngine {
     }
 
     try {
-      // 1. Resolve authentic audio stream URL directly on device
+      // 1. Resolve audio stream URL: prefer verified high-speed Akamai 320k stream first
       let streamUrl: string | null = null;
       try {
-        const directUrl = await MusicApi.getDirectAudioUrl(trackId);
-        if (directUrl && !directUrl.includes('/proxy/')) {
-          streamUrl = directUrl;
-        }
+        const info = await MusicApi.getStreamUrl(trackId);
+        if (info?.url) streamUrl = info.url;
       } catch {}
 
       if (!streamUrl) {
         try {
-          const info = await MusicApi.getStreamUrl(trackId);
-          if (info?.url) streamUrl = info.url;
+          const directUrl = await MusicApi.getDirectAudioUrl(trackId);
+          if (directUrl && !directUrl.includes('/proxy/')) {
+            streamUrl = directUrl;
+          }
         } catch {}
       }
 
@@ -122,16 +122,35 @@ class OfflineDownloadEngine {
         throw new Error('Unable to resolve audio stream for download');
       }
 
-      // 2. Download file to local persistent storage
+      // 2. Ensure download directory exists
+      if (!FileSystem.documentDirectory) {
+        throw new Error('FileSystem documentDirectory not available');
+      }
+      const dirInfo = await FileSystem.getInfoAsync(DOWNLOAD_DIR);
+      if (!dirInfo.exists) {
+        await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true });
+      }
+
+      // 3. Download file to local persistent storage with matching headers for GoogleVideo
       const sanitizedId = trackId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const targetUri = `${DOWNLOAD_DIR}${sanitizedId}.mp4`;
 
-      const downloadRes = await FileSystem.downloadAsync(streamUrl, targetUri);
+      const isGoogleVideo = streamUrl.includes('googlevideo.com');
+      const downloadOptions: FileSystem.DownloadOptions = isGoogleVideo
+        ? {
+            headers: {
+              'User-Agent':
+                'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+            },
+          }
+        : {};
+
+      const downloadRes = await FileSystem.downloadAsync(streamUrl, targetUri, downloadOptions);
       if (downloadRes.status !== 200) {
         throw new Error(`Download failed with HTTP status ${downloadRes.status}`);
       }
 
-      // 3. Save to local state and AsyncStorage
+      // 4. Save to local state and AsyncStorage
       const downloadedTrack: DownloadedTrack = {
         ...track,
         localAudioUri: downloadRes.uri,
