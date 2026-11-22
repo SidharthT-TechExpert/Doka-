@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 10 : 12,
     paddingBottom: 14,
     backgroundColor: colors.bgPrimary,
   },

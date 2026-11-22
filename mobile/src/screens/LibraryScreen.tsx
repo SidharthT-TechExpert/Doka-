@@ -9,6 +9,7 @@ import {
   SafeAreaView,
   RefreshControl,
   StatusBar,
+  Platform,
 } from 'react-native';
 import { MusicApi, PlaylistData } from '../api/client';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
@@ -250,7 +251,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 16,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 10 : 16,
     paddingBottom: 14,
   },
   headerLeft: {

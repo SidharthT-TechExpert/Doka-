@@ -17,7 +17,8 @@ import { TrackItem } from '../components/TrackItem';
 import { HomeSkeleton } from '../components/HomeSkeleton';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
-import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart } from 'lucide-react-native';
+import { DownloadService } from '../services/downloadService';
+import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart, Pin } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
@@ -29,10 +30,28 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [pinnedPlaylistIds, setPinnedPlaylistIds] = useState<string[]>(() => DownloadService.getPinnedPlaylistIds());
 
   // Selective store subscriptions to avoid full re-renders on every progress tick
   const playTrack = usePlayerStore((s) => s.playTrack);
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
+
+  useEffect(() => {
+    const unsubscribe = DownloadService.subscribe(() => {
+      setPinnedPlaylistIds(DownloadService.getPinnedPlaylistIds());
+    });
+    return unsubscribe;
+  }, []);
+
+  // Pinned playlists get 1st priority in shortcuts
+  const sortedPlaylists = useMemo(() => {
+    return [...playlists].sort((a, b) => {
+      const aPinned = DownloadService.isPinned(a._id) ? 1 : 0;
+      const bPinned = DownloadService.isPinned(b._id) ? 1 : 0;
+      if (aPinned !== bPinned) return bPinned - aPinned;
+      return 0;
+    });
+  }, [playlists, pinnedPlaylistIds]);
 
   const loadData = useCallback(async () => {
     try {
@@ -101,30 +120,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const renderHeader = useMemo(() => {
     return (
       <View>
-        {/* Brand & Greeting Top Bar */}
-        <View style={styles.header}>
-          <View>
-            <View style={styles.brandRow}>
-              <View style={styles.brandIconWrapper}>
-                <Radio size={20} color={colors.primary} strokeWidth={2.6} />
-              </View>
-              <Text style={styles.brandName}>Doga</Text>
-              <View style={styles.adFreeBadge}>
-                <Text style={styles.adFreeText}>100% AD-FREE</Text>
-              </View>
-            </View>
-            <Text style={styles.greeting}>{getGreeting()}</Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.importButton}
-            onPress={() => setShowImportModal(true)}
-            delayPressIn={0}
-            activeOpacity={0.8}
-          >
-            <PlusCircle size={18} color={colors.primary} />
-            <Text style={styles.importButtonText}>Import</Text>
-          </TouchableOpacity>
+        {/* Greeting Top Section */}
+        <View style={styles.greetingContainer}>
+          <Text style={styles.greeting}>{getGreeting()}</Text>
         </View>
 
         {/* Filter Pills */}
@@ -151,7 +149,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           })}
         </ScrollView>
 
-        {/* 2-Column Shortcut Cards */}
+        {/* 2-Column Shortcut Cards (PINNED PLAYLISTS GET FIRST PRIORITY) */}
         <View style={styles.gridContainer}>
           {/* Liked Songs Tile */}
           <TouchableOpacity
@@ -168,27 +166,32 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             </Text>
           </TouchableOpacity>
 
-          {/* User & Recent Playlists */}
-          {playlists.slice(0, 5).map((item) => (
-            <TouchableOpacity
-              key={item._id}
-              style={styles.gridItem}
-              delayPressIn={0}
-              activeOpacity={0.8}
-              onPress={() => navigation.navigate('PlaylistDetail', { playlistId: item._id })}
-            >
-              {item.coverUrl ? (
-                <Image source={{ uri: item.coverUrl, cache: 'force-cache' as const }} style={styles.gridImage} />
-              ) : (
-                <View style={[styles.gridImage, styles.gridFallback]}>
-                  <Music size={20} color={colors.textSecondary} />
+          {/* User & Recent Playlists (Sorted with Pinned Priority) */}
+          {sortedPlaylists.slice(0, 5).map((item) => {
+            const isPinned = DownloadService.isPinned(item._id);
+            return (
+              <TouchableOpacity
+                key={item._id}
+                style={styles.gridItem}
+                delayPressIn={0}
+                activeOpacity={0.8}
+                onPress={() => navigation.navigate('PlaylistDetail', { playlistId: item._id })}
+              >
+                {item.coverUrl ? (
+                  <Image source={{ uri: item.coverUrl, cache: 'force-cache' as const }} style={styles.gridImage} />
+                ) : (
+                  <View style={[styles.gridImage, styles.gridFallback]}>
+                    <Music size={20} color={colors.textSecondary} />
+                  </View>
+                )}
+                <View style={styles.gridTextContainer}>
+                  <Text style={styles.gridText} numberOfLines={2}>
+                    {isPinned ? '📌 ' : ''}{item.title}
+                  </Text>
                 </View>
-              )}
-              <Text style={styles.gridText} numberOfLines={2}>
-                {item.title}
-              </Text>
-            </TouchableOpacity>
-          ))}
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {/* Horizontal Carousel: Trending & Quick Picks */}
@@ -249,7 +252,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       </View>
     );
   }, [
-    playlists,
+    sortedPlaylists,
     likedTrackIds.length,
     selectedPill,
     topTracks,
@@ -261,6 +264,29 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
+
+      {/* STATIC TOP HEADER BAR (Always accessible, zero status bar conflict) */}
+      <View style={styles.staticHeader}>
+        <View style={styles.brandRow}>
+          <View style={styles.brandIconWrapper}>
+            <Radio size={20} color={colors.primary} strokeWidth={2.6} />
+          </View>
+          <Text style={styles.brandName}>Doga</Text>
+          <View style={styles.adFreeBadge}>
+            <Text style={styles.adFreeText}>100% AD-FREE</Text>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={styles.importButton}
+          onPress={() => setShowImportModal(true)}
+          delayPressIn={0}
+          activeOpacity={0.8}
+        >
+          <PlusCircle size={18} color={colors.primary} />
+          <Text style={styles.importButtonText}>Import</Text>
+        </TouchableOpacity>
+      </View>
 
       {loadingInitial && topTracks.length === 0 ? (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -311,13 +337,27 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: spacing.bottomInset,
   },
-  header: {
+  staticHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 14,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 10 : 14,
+    paddingBottom: 12,
+    backgroundColor: colors.bgPrimary,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    zIndex: 10,
+  },
+  greetingContainer: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 4,
+  },
+  gridTextContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingRight: 6,
   },
   brandRow: {
     flexDirection: 'row',

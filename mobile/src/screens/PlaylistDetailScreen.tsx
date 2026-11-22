@@ -346,7 +346,8 @@ const styles = StyleSheet.create({
   },
   navBar: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 12,
+    paddingBottom: 8,
   },
   backButton: {
     width: 38,
