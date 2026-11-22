@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Doka - Pure Music & Video</title>
+  <title>Doga - Pure Music & Video</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%231db954'><circle cx='12' cy='12' r='10'/><polygon points='10,8 16,12 10,16' fill='%23000'/></svg>" />
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -258,21 +258,51 @@
       align-items: center;
       gap: 10px;
       padding: 8px 10px;
-      border-radius: 6px;
+      border-radius: 8px;
       cursor: pointer;
-      transition: background 0.2s;
+      transition: all 0.2s ease;
+      position: relative;
     }
 
     .playlist-nav-item:hover, .playlist-nav-item.active {
       background: var(--bg-highlight);
     }
 
-    .playlist-nav-item img {
+    .playlist-nav-item.is-pinned {
+      border-left: 3px solid var(--doka-accent);
+      background: rgba(29, 185, 84, 0.05);
+    }
+
+    .playlist-nav-thumb-wrap {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+    }
+
+    .playlist-nav-thumb-wrap img {
       width: 38px;
       height: 38px;
       border-radius: 4px;
       object-fit: cover;
       background: #222;
+      display: block;
+    }
+
+    .pin-badge-icon {
+      position: absolute;
+      bottom: -3px;
+      right: -3px;
+      background: var(--doka-accent);
+      color: #000;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px solid var(--bg-surface);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.5);
     }
 
     .playlist-nav-info {
@@ -293,6 +323,91 @@
       font-size: 11px;
       color: var(--text-subdued);
       margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pinned-tag {
+      color: var(--doka-accent);
+      font-weight: 600;
+    }
+
+    /* Hover action buttons in sidebar item */
+    .playlist-item-actions {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .playlist-nav-item:hover .playlist-item-actions {
+      display: flex;
+    }
+
+    .playlist-action-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-subdued);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .playlist-action-btn:hover {
+      background: rgba(255, 255, 255, 0.25);
+      color: #fff;
+      transform: scale(1.1);
+    }
+
+    .playlist-action-btn.pin-btn.active {
+      color: var(--doka-accent);
+      background: rgba(29, 185, 84, 0.25);
+    }
+
+    .playlist-action-btn.delete-btn:hover {
+      background: rgba(239, 68, 68, 0.25);
+      color: #ef4444;
+    }
+
+    /* Header action buttons on playlist page */
+    .playlist-header-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-base);
+      padding: 9px 16px;
+      border-radius: 24px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .playlist-header-action-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      transform: scale(1.03);
+    }
+
+    .playlist-header-action-btn.active {
+      background: rgba(29, 185, 84, 0.2);
+      border-color: var(--doka-accent);
+      color: var(--doka-accent);
+    }
+
+    .playlist-header-action-btn.delete:hover {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: #ef4444;
+      color: #ef4444;
     }
 
     /* =========================================
@@ -533,16 +648,29 @@
        VIEW 2: DEDICATED NOW PLAYING SCREEN (MATCHING IMAGE 7)
        ----------------------------------------- */
     #now-playing-view {
-      display: none;
+      display: flex;
       flex: 1;
       height: 100%;
       background: linear-gradient(180deg, #141414 0%, var(--bg-base) 100%);
       padding: 24px 32px;
       gap: 36px;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 10;
+      transition: opacity 0.25s ease, visibility 0.25s ease;
     }
 
     #now-playing-view.open {
-      display: flex;
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
+      position: relative;
     }
 
     /* Left / Center Area: Media Canvas */
@@ -624,11 +752,17 @@
       border-radius: 16px;
       overflow: hidden;
       box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
-      background: #181818;
+      background: #000;
       position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
+      transition: max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1), aspect-ratio 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .media-viewport.video-mode {
+      max-width: 780px;
+      aspect-ratio: 16 / 9;
     }
 
     .np-artwork-img {
@@ -655,6 +789,12 @@
       left: 0;
       z-index: 1;
       display: block;
+      border-radius: 16px;
+    }
+
+    .np-video-frame.active {
+      z-index: 5;
+      pointer-events: auto;
     }
 
     .np-meta-area {
@@ -1223,6 +1363,35 @@
       color: var(--doka-accent);
     }
 
+    .player-video-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-base);
+      padding: 4px 10px;
+      border-radius: 14px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s;
+    }
+
+    .player-video-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      transform: scale(1.04);
+    }
+
+    .player-video-toggle-btn.active {
+      background: #e50914;
+      border-color: #e50914;
+      color: #fff;
+      box-shadow: 0 0 10px rgba(229, 9, 20, 0.4);
+    }
+
     /* Right: Actions, Volume, View Toggle (Image 7 Layout) */
     .player-right-section {
       display: flex;
@@ -1444,7 +1613,7 @@
     <div class="header-left">
       <div class="brand-logo" onclick="showPlaylistView()">
         <i data-lucide="radio" size="24"></i>
-        <span>Doka</span>
+        <span>Doga</span>
       </div>
       <span class="brand-tag">AD-FREE</span>
     </div>
@@ -1452,14 +1621,14 @@
     <div class="header-center">
       <div class="search-box-header">
         <i data-lucide="search" size="18" color="#a7a7a7"></i>
-        <input type="text" id="header-search-input" placeholder="Search songs, albums, artists on Doka..." onkeyup="onSearchInput(event)" />
+        <input type="text" id="header-search-input" placeholder="Search songs, albums, artists on Doga..." onkeyup="onSearchInput(event)" />
       </div>
     </div>
 
     <div class="header-right">
       <button class="btn-header-action" onclick="openImportModal()">
         <i data-lucide="plus-circle" size="16"></i>
-        <span>Import YouTube Playlist</span>
+        <span>Import Playlist / Song</span>
       </button>
 
       <button class="btn-view-toggle" id="header-view-toggle" onclick="toggleMainView()">
@@ -1509,7 +1678,7 @@
             <span class="hero-tag">Playlist</span>
             <h1 class="hero-title" id="playlist-heading">Favorite</h1>
             <div class="hero-meta">
-              <b>Doka Engine</b> • <span id="playlist-song-count">42 songs</span> • <span class="brand-tag">MongoDB Synced</span>
+              <b>Doga Engine</b> • <span id="playlist-song-count">42 songs</span> • <span class="brand-tag">MongoDB Synced</span>
             </div>
           </div>
         </div>
@@ -1523,6 +1692,18 @@
           <button class="shuffle-status-pill" id="playlist-shuffle-chip" onclick="toggleShuffle()">
             <span class="indicator-dot"></span>
             <span id="playlist-shuffle-text">Shuffle: OFF</span>
+          </button>
+
+          <!-- Pin Locally to Top Button -->
+          <button class="playlist-header-action-btn" id="playlist-page-pin-btn" onclick="togglePinCurrentPlaylist()" title="Pin this playlist to top">
+            <i data-lucide="pin" size="15"></i>
+            <span id="playlist-page-pin-text">Pin to Top</span>
+          </button>
+
+          <!-- Remove Playlist Button -->
+          <button class="playlist-header-action-btn delete" onclick="deleteCurrentPlaylist()" title="Remove this playlist">
+            <i data-lucide="trash-2" size="15"></i>
+            <span>Remove Playlist</span>
           </button>
         </div>
 
@@ -1569,18 +1750,18 @@
           </div>
 
           <!-- Media Viewport (Album Art or Embedded YouTube Video) -->
-          <div class="media-viewport">
+          <div class="media-viewport" id="media-viewport-container">
             <!-- Artwork image for Song Mode -->
             <img id="np-artwork" class="np-artwork-img" src="https://i.ytimg.com/vi/orfnBcxKvX8/hqdefault.jpg" alt="Artwork" />
             <!-- YouTube Video iframe for Video Mode -->
-            <iframe id="np-video" class="np-video-frame" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+            <iframe id="np-video" class="np-video-frame" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
           </div>
 
           <!-- Song Title, Artist, & Actions -->
           <div class="np-meta-area">
             <div class="np-song-info">
               <div class="np-title" id="np-song-title">Select a track to play</div>
-              <div class="np-artist-album" id="np-song-subtitle">Doka Pure Audio</div>
+              <div class="np-artist-album" id="np-song-subtitle">Doga Pure Audio</div>
             </div>
 
             <div class="np-actions">
@@ -1717,7 +1898,7 @@
       
       <div class="player-text-block" onclick="showNowPlayingView()" title="Expand Now Playing Screen">
         <div class="player-song-title" id="player-bar-title">Select a track to play</div>
-        <div class="player-song-artist" id="player-bar-artist">Doka Player</div>
+        <div class="player-song-artist" id="player-bar-artist">Doga Player</div>
       </div>
 
       <button class="control-icon-btn" id="player-bar-like" onclick="toggleLikeCurrent()" title="Save to Liked">
@@ -1729,6 +1910,12 @@
         <i data-lucide="list-music" size="14"></i>
         <span id="player-next-text">Next: -</span>
       </div>
+
+      <!-- Watch Video Quick Switch -->
+      <button class="player-video-toggle-btn" id="player-bar-video-btn" onclick="togglePlayerVideoMode()" title="Watch Official Video">
+        <i data-lucide="video" size="13"></i>
+        <span>Video</span>
+      </button>
     </div>
 
     <!-- Right Section: Volume, Shuffle, Repeat, Expand -->
@@ -1763,9 +1950,9 @@
   <!-- IMPORT PLAYLIST MODAL -->
   <div class="modal-backdrop" id="import-dialog">
     <div class="modal-dialog">
-      <h3>Import YouTube Playlist</h3>
-      <p>Paste any YouTube playlist, YouTube Music link, or Radio Mix (e.g. <code>list=RD...</code>, <code>list=PL...</code>, or <code>youtu.be/...</code>) to extract all songs ad-free into MongoDB.</p>
-      <input type="text" class="modal-text-input" id="import-url-field" placeholder="https://music.youtube.com/playlist?list=... or RD..." />
+      <h3>Import Playlist or Song</h3>
+      <p>Paste any <b>Spotify</b> or <b>YouTube</b> link (Spotify playlist, album, track, or YouTube Music mix) to extract all songs ad-free into Doga.</p>
+      <input type="text" class="modal-text-input" id="import-url-field" placeholder="Paste Spotify or YouTube link (e.g. open.spotify.com/playlist/... or track/...)" />
       <div class="modal-btn-row">
         <button class="btn-modal-cancel" onclick="closeImportModal()">Cancel</button>
         <button class="btn-modal-submit" id="btn-modal-submit-action" onclick="submitImportPlaylist()">Import Playlist</button>
@@ -1797,35 +1984,175 @@
     }
 
     // ----------------------------------------------------
-    // API: Fetch Playlists
+    // API: Fetch Playlists & Local Pinning / Removal
     // ----------------------------------------------------
+    let allPlaylists = [];
+
+    function getPinnedPlaylistIds() {
+      try {
+        const raw = localStorage.getItem('doga_pinned_playlists') || localStorage.getItem('doka_pinned_playlists');
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function setPinnedPlaylistIds(ids) {
+      try {
+        localStorage.setItem('doga_pinned_playlists', JSON.stringify(ids));
+      } catch (e) {}
+    }
+
+    function isPlaylistPinned(id) {
+      return getPinnedPlaylistIds().includes(id);
+    }
+
+    function togglePinPlaylist(id, e) {
+      if (e) e.stopPropagation();
+      let pinned = getPinnedPlaylistIds();
+      if (pinned.includes(id)) {
+        pinned = pinned.filter(pId => pId !== id);
+        showToast('Playlist unpinned');
+      } else {
+        pinned.unshift(id); // Place recently pinned at the top
+        showToast('Playlist pinned locally to top 📌');
+      }
+      setPinnedPlaylistIds(pinned);
+      renderPlaylistsList();
+      updatePlaylistHeaderButtons();
+    }
+
+    function togglePinCurrentPlaylist() {
+      if (!currentPlaylist) return;
+      togglePinPlaylist(currentPlaylist._id || currentPlaylist.id);
+    }
+
+    async function deletePlaylistPrompt(id, title, e) {
+      if (e) e.stopPropagation();
+      const confirmed = confirm(`Are you sure you want to remove the playlist "${title}"?`);
+      if (!confirmed) return;
+
+      try {
+        const res = await fetch('/api/playlists/' + id, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          throw new Error('Failed to delete playlist');
+        }
+
+        // Remove from local pinned list if present
+        let pinned = getPinnedPlaylistIds().filter(pId => pId !== id);
+        setPinnedPlaylistIds(pinned);
+
+        showToast(`Playlist removed successfully`);
+
+        // If currently viewing deleted playlist, clear it
+        if (currentPlaylist && (currentPlaylist._id === id || currentPlaylist.id === id)) {
+          currentPlaylist = null;
+        }
+
+        await fetchPlaylists();
+      } catch (err) {
+        console.error('Delete playlist error:', err);
+        alert('Failed to remove playlist: ' + err.message);
+      }
+    }
+
+    async function deleteCurrentPlaylist() {
+      if (!currentPlaylist) return;
+      const id = currentPlaylist._id || currentPlaylist.id;
+      const title = currentPlaylist.title;
+      await deletePlaylistPrompt(id, title);
+    }
+
+    function updatePlaylistHeaderButtons() {
+      if (!currentPlaylist) return;
+      const plId = currentPlaylist._id || currentPlaylist.id;
+      const isPinned = isPlaylistPinned(plId);
+      const pinBtn = document.getElementById('playlist-page-pin-btn');
+      const pinText = document.getElementById('playlist-page-pin-text');
+      if (pinBtn && pinText) {
+        pinBtn.classList.toggle('active', isPinned);
+        pinText.innerText = isPinned ? 'Pinned 📌' : 'Pin to Top';
+        pinBtn.title = isPinned ? 'Unpin this playlist from top' : 'Pin this playlist to top';
+      }
+    }
+
     async function fetchPlaylists() {
       try {
         const res = await fetch('/api/playlists');
-        const playlists = await res.json();
-        const container = document.getElementById('sidebar-playlist-items');
-        container.innerHTML = '';
+        allPlaylists = await res.json();
+        renderPlaylistsList();
 
-        playlists.forEach((pl) => {
-          const item = document.createElement('div');
-          item.className = 'playlist-nav-item';
-          item.onclick = () => loadPlaylist(pl._id);
-          item.innerHTML = `
-            <img src="${pl.coverUrl || 'https://i.ytimg.com/vi/orfnBcxKvX8/hqdefault.jpg'}" />
-            <div class="playlist-nav-info">
-              <div class="playlist-nav-name">${pl.title}</div>
-              <div class="playlist-nav-meta">Playlist • ${pl.trackCount || pl.tracks.length} songs</div>
-            </div>
-          `;
-          container.appendChild(item);
-        });
-
-        if (playlists.length > 0 && !currentPlaylist) {
-          loadPlaylist(playlists[0]._id);
+        if (allPlaylists.length > 0 && !currentPlaylist) {
+          const pinnedIds = getPinnedPlaylistIds();
+          const firstPl = allPlaylists.find(p => pinnedIds.includes(p._id)) || allPlaylists[0];
+          loadPlaylist(firstPl._id);
+        } else if (allPlaylists.length === 0) {
+          document.getElementById('playlist-heading').innerText = 'No Playlists';
+          document.getElementById('playlist-song-count').innerText = '0 songs';
+          document.getElementById('playlist-table-body').innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 40px; color:#888;">No playlists saved. Click "Import YouTube Playlist" above to add songs!</td></tr>';
         }
       } catch (err) {
         console.error('Failed to load playlists:', err);
       }
+    }
+
+    function renderPlaylistsList() {
+      const container = document.getElementById('sidebar-playlist-items');
+      container.innerHTML = '';
+
+      const pinnedIds = getPinnedPlaylistIds();
+      // Sort: pinned playlists at the top
+      const sorted = [...allPlaylists].sort((a, b) => {
+        const aId = a._id || a.id;
+        const bId = b._id || b.id;
+        const aPinned = pinnedIds.includes(aId);
+        const bPinned = pinnedIds.includes(bId);
+        if (aPinned && !bPinned) return -1;
+        if (!aPinned && bPinned) return 1;
+        if (aPinned && bPinned) {
+          return pinnedIds.indexOf(aId) - pinnedIds.indexOf(bId);
+        }
+        return 0;
+      });
+
+      sorted.forEach((pl) => {
+        const plId = pl._id || pl.id;
+        const isPinned = pinnedIds.includes(plId);
+        const isCurrent = currentPlaylist && (currentPlaylist._id === plId || currentPlaylist.id === plId);
+
+        const item = document.createElement('div');
+        item.className = `playlist-nav-item ${isCurrent ? 'active' : ''} ${isPinned ? 'is-pinned' : ''}`;
+        item.onclick = () => loadPlaylist(plId);
+
+        const cleanTitle = escapeHtml(pl.title);
+        const count = pl.trackCount || (pl.tracks ? pl.tracks.length : 0);
+
+        item.innerHTML = `
+          <div class="playlist-nav-thumb-wrap">
+            <img src="${pl.coverUrl || 'https://i.ytimg.com/vi/orfnBcxKvX8/hqdefault.jpg'}" alt="${cleanTitle}" />
+            ${isPinned ? '<div class="pin-badge-icon" title="Pinned locally to top"><i data-lucide="pin" size="9"></i></div>' : ''}
+          </div>
+          <div class="playlist-nav-info">
+            <div class="playlist-nav-name" title="${cleanTitle}">${cleanTitle}</div>
+            <div class="playlist-nav-meta">
+              ${isPinned ? '<span class="pinned-tag">📌 Pinned • </span>' : ''}Playlist • ${count} songs
+            </div>
+          </div>
+          <div class="playlist-item-actions">
+            <button class="playlist-action-btn pin-btn ${isPinned ? 'active' : ''}" onclick="togglePinPlaylist('${plId}', event)" title="${isPinned ? 'Unpin from top' : 'Pin locally to top'}">
+              <i data-lucide="pin" size="13"></i>
+            </button>
+            <button class="playlist-action-btn delete-btn" onclick="deletePlaylistPrompt('${plId}', '${cleanTitle.replace(/'/g, "\\'")}', event)" title="Remove playlist">
+              <i data-lucide="trash-2" size="13"></i>
+            </button>
+          </div>
+        `;
+        container.appendChild(item);
+      });
+
+      lucide.createIcons();
     }
 
     async function loadPlaylist(id) {
@@ -1850,6 +2177,11 @@
         renderPlaylistTable(originalTracks);
         renderUpNextQueue();
         updateNextTrackPreview();
+        updatePlaylistHeaderButtons();
+        // Update sidebar highlight
+        document.querySelectorAll('.playlist-nav-item').forEach(el => el.classList.remove('active'));
+        const activeNav = Array.from(document.querySelectorAll('.playlist-nav-item')).find(el => el.onclick && el.onclick.toString().includes(id));
+        if (activeNav) activeNav.classList.add('active');
       } catch (err) {
         console.error('Error loading playlist details:', err);
       }
@@ -2080,14 +2412,23 @@
         })
         .catch(() => {});
 
-      // 3. Load & Stream Audio/Video with Direct Client Engine (Zero 502s)
+      // 3. Load & Stream Audio/Video with Direct Clean Parameters
       const frame = document.getElementById('np-video');
-      const targetSrc = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+      const targetSrc = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0&iv_load_policy=3&modestbranding=1`;
       
       if (!frame.src || !frame.src.includes(videoId)) {
         frame.src = targetSrc;
       } else {
         sendPlayerCommand('playVideo');
+      }
+
+      // If user was in video mode, ensure viewport is widescreen
+      if (currentMediaMode === 'video') {
+        const viewport = document.getElementById('media-viewport-container');
+        if (viewport) viewport.classList.add('video-mode');
+        frame.classList.add('active');
+        frame.style.zIndex = '5';
+        frame.style.pointerEvents = 'auto';
       }
 
       isPlaying = true;
@@ -2180,27 +2521,56 @@
     // ----------------------------------------------------
     // Song / Video Mode Switcher (YouTube Music Feature)
     // ----------------------------------------------------
+    function togglePlayerVideoMode() {
+      if (currentMediaMode === 'video') {
+        switchMediaMode('song');
+      } else {
+        switchMediaMode('video');
+        showNowPlayingView();
+      }
+    }
+
     function switchMediaMode(mode) {
       currentMediaMode = mode;
       const btnSong = document.getElementById('mode-btn-song');
       const btnVideo = document.getElementById('mode-btn-video');
       const artImg = document.getElementById('np-artwork');
       const videoFrame = document.getElementById('np-video');
+      const viewport = document.getElementById('media-viewport-container');
+      const barVideoBtn = document.getElementById('player-bar-video-btn');
 
       if (mode === 'song') {
         btnSong.classList.add('active');
         btnVideo.classList.remove('active');
+        if (barVideoBtn) barVideoBtn.classList.remove('active');
+        if (viewport) viewport.classList.remove('video-mode');
         artImg.style.display = 'block';
         artImg.style.opacity = '1';
+        videoFrame.classList.remove('active');
         videoFrame.style.zIndex = '1';
         videoFrame.style.pointerEvents = 'none';
       } else {
         btnVideo.classList.add('active');
         btnSong.classList.remove('active');
+        if (barVideoBtn) barVideoBtn.classList.add('active');
+        if (viewport) viewport.classList.add('video-mode');
         artImg.style.display = 'none';
         artImg.style.opacity = '0';
-        videoFrame.style.zIndex = '3';
+        videoFrame.classList.add('active');
+        videoFrame.style.zIndex = '5';
         videoFrame.style.pointerEvents = 'auto';
+
+        // Ensure the video is playing
+        const currentTrack = playbackQueue[currentIndex];
+        if (currentTrack) {
+          const videoId = currentTrack.youtubeId || currentTrack.id;
+          const targetSrc = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0&iv_load_policy=3&modestbranding=1`;
+          if (!videoFrame.src || !videoFrame.src.includes(videoId)) {
+            videoFrame.src = targetSrc;
+          } else {
+            sendPlayerCommand('playVideo');
+          }
+        }
       }
       lucide.createIcons();
     }
@@ -2540,7 +2910,7 @@
       const input = document.getElementById('import-url-field');
       const val = input.value.trim();
       if (!val) {
-        alert('Please enter a YouTube playlist or video link');
+        alert('Please enter a Spotify or YouTube playlist/track link');
         return;
       }
 

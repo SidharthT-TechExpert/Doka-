@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   scrollContent: {
-    paddingBottom: 130,
+    paddingBottom: 24,
   },
   loadingContainer: {
     paddingTop: 60,

@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
     padding: 6,
   },
   scrollContent: {
-    paddingBottom: 120,
+    paddingBottom: 24,
     paddingHorizontal: 16,
   },
   playlistRow: {

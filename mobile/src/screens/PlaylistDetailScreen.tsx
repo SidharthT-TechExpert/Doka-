@@ -13,6 +13,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
+import { MiniPlayer } from '../components/MiniPlayer';
 import { usePlayerStore } from '../store/playerStore';
 import { ChevronLeft, Heart, Play, Shuffle, MoreVertical, Music2 } from 'lucide-react-native';
 
@@ -154,6 +155,9 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           ))}
         </View>
       </ScrollView>
+
+      {/* Docked MiniPlayer when on Playlist Detail */}
+      <MiniPlayer />
     </SafeAreaView>
   );
 };
@@ -168,7 +172,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scrollContent: {
-    paddingBottom: 130,
+    paddingBottom: 24,
   },
   heroGradient: {
     paddingBottom: 16,

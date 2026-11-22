@@ -1,6 +1,10 @@
 import React from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import {
+  createBottomTabNavigator,
+  BottomTabBar,
+  BottomTabBarProps,
+} from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -25,9 +29,19 @@ const dokaDarkTheme = {
   },
 };
 
+function CustomTabBar(props: BottomTabBarProps) {
+  return (
+    <View style={styles.staticBottomDock}>
+      <MiniPlayer />
+      <BottomTabBar {...props} />
+    </View>
+  );
+}
+
 function TabNavigator() {
   return (
     <Tab.Navigator
+      tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
@@ -96,9 +110,6 @@ export const AppNavigator: React.FC = () => {
           <Stack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
         </Stack.Navigator>
 
-        {/* Global Floating Mini-Player */}
-        <MiniPlayer />
-
         {/* Full-Screen Modal Player */}
         <FullScreenPlayer />
       </NavigationContainer>
@@ -110,5 +121,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0a0a0a',
+  },
+  staticBottomDock: {
+    backgroundColor: '#0f0f0f',
   },
 });

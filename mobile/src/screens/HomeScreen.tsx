@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0a0a0a',
   },
   scrollContent: {
-    paddingBottom: 130,
+    paddingBottom: 24,
   },
   header: {
     flexDirection: 'row',

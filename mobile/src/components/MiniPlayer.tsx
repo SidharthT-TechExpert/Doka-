@@ -89,40 +89,31 @@ export const MiniPlayer: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 88 : 66, // Floating cleanly above bottom tabs
-    left: 8,
-    right: 8,
-    backgroundColor: '#1c1c1e',
-    borderRadius: 10,
+    width: '100%',
+    backgroundColor: '#161616',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 10,
-    elevation: 10,
   },
   progressBarBackground: {
-    height: 2.5,
+    height: 2,
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
     width: '100%',
   },
   progressBarFill: {
-    height: 2.5,
+    height: 2,
     backgroundColor: '#1DB954',
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
   },
   thumbnail: {
-    width: 44,
-    height: 44,
-    borderRadius: 6,
+    width: 42,
+    height: 42,
+    borderRadius: 5,
     backgroundColor: '#282828',
   },
   textContainer: {
