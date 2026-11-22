@@ -13,10 +13,12 @@ import { LibraryScreen } from '../screens/LibraryScreen';
 import { PlaylistDetailScreen } from '../screens/PlaylistDetailScreen';
 import { MiniPlayer } from '../components/MiniPlayer';
 import { FullScreenPlayer } from '../components/FullScreenPlayer';
-import { Home, Search, Library, Compass } from 'lucide-react-native';
+import { Home, Search, Library } from 'lucide-react-native';
 
 const Tab = createBottomTabNavigator();
-const Stack = createNativeStackNavigator();
+const HomeStack = createNativeStackNavigator();
+const SearchStack = createNativeStackNavigator();
+const LibraryStack = createNativeStackNavigator();
 
 const dokaDarkTheme = {
   ...DarkTheme,
@@ -28,6 +30,48 @@ const dokaDarkTheme = {
     text: '#ffffff',
   },
 };
+
+function HomeStackNavigator() {
+  return (
+    <HomeStack.Navigator
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: '#0a0a0a' },
+      }}
+    >
+      <HomeStack.Screen name="HomeScreen" component={HomeScreen} />
+      <HomeStack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
+    </HomeStack.Navigator>
+  );
+}
+
+function SearchStackNavigator() {
+  return (
+    <SearchStack.Navigator
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: '#0a0a0a' },
+      }}
+    >
+      <SearchStack.Screen name="SearchScreen" component={SearchScreen} />
+      <SearchStack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
+    </SearchStack.Navigator>
+  );
+}
+
+function LibraryStackNavigator() {
+  return (
+    <LibraryStack.Navigator
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: '#0a0a0a' },
+      }}
+    >
+      <LibraryStack.Screen name="LibraryScreen" component={LibraryScreen} />
+      <LibraryStack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
+    </LibraryStack.Navigator>
+  );
+}
 
 function CustomTabBar(props: BottomTabBarProps) {
   return (
@@ -64,30 +108,30 @@ function TabNavigator() {
     >
       <Tab.Screen
         name="Home"
-        component={HomeScreen}
+        component={HomeStackNavigator}
         options={{
           tabBarLabel: 'Home',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <Home size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
         }}
       />
       <Tab.Screen
         name="Search"
-        component={SearchScreen}
+        component={SearchStackNavigator}
         options={{
           tabBarLabel: 'Search',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <Search size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
         }}
       />
       <Tab.Screen
         name="Your Library"
-        component={LibraryScreen}
+        component={LibraryStackNavigator}
         options={{
           tabBarLabel: 'Library',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <Library size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
         }}
@@ -100,16 +144,7 @@ export const AppNavigator: React.FC = () => {
   return (
     <View style={styles.container}>
       <NavigationContainer theme={dokaDarkTheme}>
-        <Stack.Navigator
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: '#0a0a0a' },
-          }}
-        >
-          <Stack.Screen name="MainTabs" component={TabNavigator} />
-          <Stack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
-        </Stack.Navigator>
-
+        <TabNavigator />
         {/* Full-Screen Modal Player */}
         <FullScreenPlayer />
       </NavigationContainer>
