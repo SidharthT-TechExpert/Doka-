@@ -17,7 +17,13 @@
       "package": "com.sidhartht.doka",
       "adaptiveIcon": {
         "backgroundColor": "#121212"
-      }
+      },
+      "permissions": [
+        "WAKE_LOCK",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -37,7 +43,14 @@
       "fallbackToCacheTimeout": 5000
     },
     "plugins": [
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#1DB954"
+        }
+      ]
     ]
   }
 }

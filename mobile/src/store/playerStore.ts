@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { TrackData, MusicApi } from '../api/client';
 import { AudioService } from '../services/audioService';
+import { NotificationService } from '../services/notificationService';
 
 interface PlayerState {
   currentTrack: TrackData | null;
@@ -80,6 +81,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             console.log('[Player] Playing direct CDN stream:', streamInfo.url);
             await AudioService.playStream(streamInfo.url);
             set({ isPlaying: true, isLoading: false });
+            NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
             return;
           }
@@ -93,6 +95,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           console.log('[Player] Playing via proxy stream:', proxyUrl);
           await AudioService.playStream(proxyUrl);
           set({ isPlaying: true, isLoading: false });
+          NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
           return;
         } catch (proxyErr) {
@@ -105,12 +108,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await AudioService.playStream(directUrl);
 
         set({ isPlaying: true, isLoading: false });
+        NotificationService.updateNotification(track, true);
 
         // Record play session in background
         MusicApi.logPlay(trackId);
       } catch (err: any) {
         console.error('All playback strategies failed:', err?.message || err);
         set({ isLoading: false, isPlaying: false });
+        NotificationService.updateNotification(null, false);
       }
     },
 
@@ -121,9 +126,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (isPlaying) {
         await AudioService.pause();
         set({ isPlaying: false });
+        NotificationService.updateNotification(currentTrack, false);
       } else {
         await AudioService.resume();
         set({ isPlaying: true });
+        NotificationService.updateNotification(currentTrack, true);
       }
     },
 
