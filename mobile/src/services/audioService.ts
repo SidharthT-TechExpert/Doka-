@@ -51,19 +51,35 @@ class AudioEngine {
       });
 
       TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, (e) => {
+        const pos = typeof e.position === 'number' && !isNaN(e.position) ? Math.round(e.position * 1000) : 0;
+        const dur = typeof e.duration === 'number' && !isNaN(e.duration) ? Math.round(e.duration * 1000) : 0;
         this.onStatusUpdateCallback?.({
           isLoaded: true,
-          positionMillis: Math.round((e.position || 0) * 1000),
-          durationMillis: Math.round((e.duration || 0) * 1000),
+          positionMillis: Math.max(0, pos),
+          durationMillis: Math.max(0, dur),
           isPlaying: this.isPlaying,
           didJustFinish: false,
         });
       });
 
-      TrackPlayer.addEventListener(Event.PlaybackState, ({ state }) => {
+      TrackPlayer.addEventListener(Event.PlaybackState, async ({ state }) => {
         this.isPlaying = state === State.Playing;
+        let pos = 0;
+        let dur = 0;
+        try {
+          const progress = await TrackPlayer.getProgress();
+          if (progress && typeof progress.position === 'number' && !isNaN(progress.position)) {
+            pos = Math.round(progress.position * 1000);
+          }
+          if (progress && typeof progress.duration === 'number' && !isNaN(progress.duration)) {
+            dur = Math.round(progress.duration * 1000);
+          }
+        } catch {}
+
         this.onStatusUpdateCallback?.({
           isLoaded: true,
+          positionMillis: Math.max(0, pos),
+          durationMillis: Math.max(0, dur),
           isPlaying: this.isPlaying,
           didJustFinish: state === State.Ended,
         });

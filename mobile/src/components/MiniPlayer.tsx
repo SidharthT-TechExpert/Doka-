@@ -22,7 +22,10 @@ export const MiniPlayer: React.FC = () => {
 
   const trackId = currentTrack.youtubeId || (currentTrack as any).id;
   const isLiked = likedTrackIds.includes(trackId);
-  const progressPercent = durationMs > 0 ? (positionMs / durationMs) * 100 : 0;
+
+  const safePos = typeof positionMs === 'number' && !isNaN(positionMs) && isFinite(positionMs) ? Math.max(0, positionMs) : 0;
+  const safeDur = typeof durationMs === 'number' && !isNaN(durationMs) && isFinite(durationMs) ? Math.max(0, durationMs) : 0;
+  const progressPercent = safeDur > 0 ? (safePos / safeDur) * 100 : 0;
 
   return (
     <View style={styles.container}>

@@ -187,14 +187,20 @@ export const FullScreenPlayer: React.FC = () => {
 
   if (!currentTrack) return null;
 
-  const formatTime = (ms: number): string => {
-    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const formatTime = (ms: number | null | undefined): string => {
+    if (typeof ms !== 'number' || isNaN(ms) || !isFinite(ms) || ms < 0) {
+      return '0:00';
+    }
+    const totalSeconds = Math.floor(ms / 1000);
     const mins = Math.floor(totalSeconds / 60);
     const secs = totalSeconds % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const displayPosition = isDragging ? dragValue : positionMs;
+  const rawPosition = isDragging ? dragValue : positionMs;
+  const displayPosition = typeof rawPosition === 'number' && !isNaN(rawPosition) && isFinite(rawPosition)
+    ? Math.max(0, rawPosition)
+    : 0;
 
   // Calculate upcoming playlist queue items
   const curIdx = currentIndex >= 0 ? currentIndex : queue.findIndex((t) => {
@@ -357,7 +363,7 @@ export const FullScreenPlayer: React.FC = () => {
                   style={styles.slider}
                   value={displayPosition}
                   minimumValue={0}
-                  maximumValue={durationMs > 0 ? durationMs : 1}
+                  maximumValue={durationMs > 0 && !isNaN(durationMs) && isFinite(durationMs) ? durationMs : 1}
                   minimumTrackTintColor={colors.primary}
                   maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
                   thumbTintColor={colors.textPrimary}

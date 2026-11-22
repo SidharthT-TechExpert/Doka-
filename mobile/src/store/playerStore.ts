@@ -282,20 +282,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     seekTo: async (ms: number) => {
-      const bounded = Math.max(0, ms);
-      set({ positionMs: bounded });
-      await AudioService.seekTo(bounded);
+      const safeMs = typeof ms === 'number' && !isNaN(ms) && isFinite(ms) ? Math.max(0, ms) : 0;
+      set({ positionMs: safeMs });
+      await AudioService.seekTo(safeMs);
     },
 
     seekForward: async (seconds: number = 10) => {
       const { positionMs, durationMs, seekTo } = get();
-      const target = durationMs > 0 ? Math.min(positionMs + seconds * 1000, durationMs) : positionMs + seconds * 1000;
+      const currentPos = typeof positionMs === 'number' && !isNaN(positionMs) && isFinite(positionMs) ? positionMs : 0;
+      const currentDur = typeof durationMs === 'number' && !isNaN(durationMs) && isFinite(durationMs) ? durationMs : 0;
+      const target = currentDur > 0 ? Math.min(currentPos + seconds * 1000, currentDur) : currentPos + seconds * 1000;
       await seekTo(target);
     },
 
     seekBackward: async (seconds: number = 10) => {
       const { positionMs, seekTo } = get();
-      const target = Math.max(0, positionMs - seconds * 1000);
+      const currentPos = typeof positionMs === 'number' && !isNaN(positionMs) && isFinite(positionMs) ? positionMs : 0;
+      const target = Math.max(0, currentPos - seconds * 1000);
       await seekTo(target);
     },
 
@@ -436,10 +439,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     updatePlaybackStatus: (position: number, duration: number, isPlaying: boolean, didJustFinish?: boolean) => {
+      const currentPos = get().positionMs || 0;
+      const validPosition = (typeof position === 'number' && !isNaN(position) && isFinite(position))
+        ? Math.max(0, position)
+        : currentPos;
+
+      const currentDur = get().durationMs || 0;
+      const validDuration = (typeof duration === 'number' && !isNaN(duration) && isFinite(duration) && duration > 0)
+        ? duration
+        : currentDur;
+
       set({
-        positionMs: position,
-        durationMs: duration || get().durationMs,
-        isPlaying,
+        positionMs: validPosition,
+        durationMs: validDuration,
+        isPlaying: typeof isPlaying === 'boolean' ? isPlaying : get().isPlaying,
       });
 
       if (didJustFinish) {
