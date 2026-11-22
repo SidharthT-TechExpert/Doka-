@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import axios from 'axios';
 import { Playlist, PlaylistDocument } from './schemas/playlist.schema';
 import { TracksService } from '../tracks/tracks.service';
 import { YoutubeService } from '../youtube/youtube.service';
@@ -16,9 +17,13 @@ export class PlaylistsService {
   ) {}
 
   /**
-   * Import YouTube playlist by link or ID, save tracks to MongoDB, and store playlist.
+   * Import YouTube or Spotify playlist/track by link or ID, save tracks to MongoDB, and store playlist.
    */
   async importFromYouTube(urlOrId: string): Promise<PlaylistDocument> {
+    if (urlOrId.includes('spotify.com') || urlOrId.toLowerCase().startsWith('spotify:')) {
+      return this.importFromSpotify(urlOrId);
+    }
+
     const data = await this.youtubeService.getPlaylist(urlOrId);
 
     // Upsert tracks to MongoDB
@@ -44,6 +49,175 @@ export class PlaylistsService {
       description: data.description,
       coverUrl: data.coverUrl,
       youtubePlaylistId: data.id,
+      tracks: trackIds,
+      trackCount: trackIds.length,
+      isFavorite: false,
+    });
+
+    return playlist;
+  }
+
+  /**
+   * Import Spotify playlist, album, or track by URL or URI, resolve songs on YouTube,
+   * save to MongoDB, and store the playlist.
+   */
+  async importFromSpotify(urlOrId: string): Promise<PlaylistDocument> {
+    this.logger.log(`Importing from Spotify: ${urlOrId}`);
+
+    // 1. Detect type and entity ID
+    let type: 'playlist' | 'album' | 'track' = 'playlist';
+    let id = '';
+
+    const spotifyUriMatch = urlOrId.match(/spotify:(playlist|album|track):([a-zA-Z0-9]+)/i);
+    const spotifyUrlMatch = urlOrId.match(/open\.spotify\.com\/(playlist|album|track)\/([a-zA-Z0-9]+)/i);
+
+    if (spotifyUriMatch) {
+      type = spotifyUriMatch[1].toLowerCase() as any;
+      id = spotifyUriMatch[2];
+    } else if (spotifyUrlMatch) {
+      type = spotifyUrlMatch[1].toLowerCase() as any;
+      id = spotifyUrlMatch[2];
+    } else {
+      throw new BadRequestException('Invalid Spotify URL or URI');
+    }
+
+    // 2. Fetch public Spotify embed page
+    const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
+    let entity: any = null;
+
+    try {
+      const response = await axios.get(embedUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        timeout: 12000,
+      });
+
+      const html = response.data;
+      const idx = typeof html === 'string' ? html.indexOf('__NEXT_DATA__') : -1;
+      if (idx !== -1) {
+        const start = html.indexOf('>', idx) + 1;
+        const end = html.indexOf('</script>', start);
+        const json = JSON.parse(html.slice(start, end));
+        entity = json.props?.pageProps?.state?.data?.entity;
+      }
+    } catch (err: any) {
+      this.logger.error(`Spotify fetch error: ${err.message}`);
+      throw new BadRequestException(`Could not fetch Spotify ${type}: ${err.message}`);
+    }
+
+    if (!entity) {
+      throw new NotFoundException(`Could not extract Spotify ${type} data for ID: ${id}`);
+    }
+
+    // 3. Extract metadata & raw tracks
+    let title = entity.title || 'Spotify Playlist';
+    let description =
+      entity.attributes?.find((a: any) => a.key === 'episode_description')?.value ||
+      entity.subtitle ||
+      'Imported from Spotify';
+    let coverUrl =
+      entity.visualIdentity?.image?.[2]?.url ||
+      entity.visualIdentity?.image?.[1]?.url ||
+      entity.visualIdentity?.image?.[0]?.url ||
+      'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500';
+
+    let spotifyTracks: Array<{ title: string; artist: string; duration: number }> = [];
+
+    if (type === 'track') {
+      title = entity.title || 'Spotify Song';
+      spotifyTracks = [
+        {
+          title: entity.title,
+          artist: entity.subtitle || entity.artists?.[0]?.name || 'Spotify Artist',
+          duration: Math.round((entity.duration || 180000) / 1000),
+        },
+      ];
+    } else {
+      const rawList = entity.trackList || [];
+      spotifyTracks = rawList.map((t: any) => ({
+        title: t.title,
+        artist: t.subtitle || '',
+        duration: Math.round((t.duration || 180000) / 1000),
+      }));
+    }
+
+    if (spotifyTracks.length === 0) {
+      throw new BadRequestException('No tracks found in the Spotify playlist');
+    }
+
+    // 4. Resolve tracks on YouTube in concurrent chunks (5 at a time)
+    const resolvedTracks: Array<{
+      id: string;
+      title: string;
+      artist: string;
+      duration: number;
+      durationFormatted: string;
+      thumbnailUrl: string;
+    }> = [];
+
+    const CHUNK_SIZE = 5;
+    for (let i = 0; i < spotifyTracks.length; i += CHUNK_SIZE) {
+      const chunk = spotifyTracks.slice(i, i + CHUNK_SIZE);
+      const chunkPromises = chunk.map(async (st) => {
+        try {
+          const query = `${st.title} ${st.artist}`.trim();
+          const searchResults = await this.youtubeService.search(query);
+          if (searchResults && searchResults.length > 0) {
+            const best = searchResults[0];
+            return {
+              id: best.id,
+              title: st.title || best.title,
+              artist: st.artist || best.artist,
+              duration: best.duration || st.duration,
+              durationFormatted: best.durationFormatted,
+              thumbnailUrl: best.thumbnailUrl,
+            };
+          }
+        } catch (e: any) {
+          this.logger.warn(`Failed to resolve YouTube track for "${st.title}": ${e.message}`);
+        }
+        return null;
+      });
+
+      const chunkResults = await Promise.all(chunkPromises);
+      for (const res of chunkResults) {
+        if (res) resolvedTracks.push(res);
+      }
+    }
+
+    if (resolvedTracks.length === 0) {
+      throw new BadRequestException('Could not resolve audio tracks for this Spotify playlist');
+    }
+
+    // 5. Upsert tracks to MongoDB
+    const trackDocs = await this.tracksService.upsertMany(resolvedTracks);
+    const trackIds = trackDocs.map((doc) => doc._id as Types.ObjectId);
+
+    const spotifyPlaylistId = `spotify:${type}:${id}`;
+
+    // 6. Check if already imported
+    let playlist = await this.playlistModel
+      .findOne({ youtubePlaylistId: spotifyPlaylistId })
+      .exec();
+
+    if (playlist) {
+      playlist.title = title;
+      playlist.description = description;
+      playlist.coverUrl = coverUrl;
+      playlist.tracks = trackIds;
+      playlist.trackCount = trackIds.length;
+      return playlist.save();
+    }
+
+    playlist = await this.playlistModel.create({
+      title,
+      description,
+      coverUrl,
+      youtubePlaylistId: spotifyPlaylistId,
       tracks: trackIds,
       trackCount: trackIds.length,
       isFavorite: false,

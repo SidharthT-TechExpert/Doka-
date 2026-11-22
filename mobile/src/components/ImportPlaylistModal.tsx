@@ -28,7 +28,7 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
 
   const handleImport = async () => {
     if (!url.trim()) {
-      Alert.alert('Empty Input', 'Please paste a YouTube or YouTube Music playlist link or ID.');
+      Alert.alert('Empty Input', 'Please paste a Spotify or YouTube link (Playlist, Album, or Track).');
       return;
     }
 
@@ -58,19 +58,19 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
       <View style={styles.overlay}>
         <View style={styles.modalContent}>
           <View style={styles.header}>
-            <Text style={styles.title}>Import YouTube Playlist</Text>
+            <Text style={styles.title}>Import Playlist or Song</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeButton}>
               <X size={22} color="#B3B3B3" />
             </TouchableOpacity>
           </View>
 
           <Text style={styles.subtitle}>
-            Paste a YouTube or YouTube Music playlist link to extract all songs ad-free and save to MongoDB.
+            Paste any Spotify or YouTube link (Playlist, Album, Song, or Mix) to import all tracks ad-free into Doga.
           </Text>
 
           <TextInput
             style={styles.input}
-            placeholder="e.g. https://music.youtube.com/...&list=PLJaGUvJk-Zpg"
+            placeholder="Paste Spotify or YouTube link..."
             placeholderTextColor="#777"
             value={url}
             onChangeText={setUrl}

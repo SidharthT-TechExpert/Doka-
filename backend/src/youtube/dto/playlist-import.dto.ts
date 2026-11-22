@@ -20,7 +20,12 @@ export class IsSafeYouTubeUrlOrId implements ValidatorConstraintInterface {
       return true;
     }
 
-    // 2. URL validation: Must parse as valid URL and belong exclusively to YouTube / YouTube Music
+    // Direct Spotify URI (e.g. spotify:playlist:..., spotify:album:..., spotify:track:...)
+    if (/^spotify:(playlist|album|track):[a-zA-Z0-9]+$/i.test(trimmed)) {
+      return true;
+    }
+
+    // 2. URL validation: Must parse as valid URL and belong exclusively to YouTube / YouTube Music / Spotify
     try {
       const parsed = new URL(trimmed);
 
@@ -44,13 +49,16 @@ export class IsSafeYouTubeUrlOrId implements ValidatorConstraintInterface {
         return false;
       }
 
-      // Allowed YouTube hosts
+      // Allowed YouTube & Spotify hosts
       const allowedHosts = [
         'youtube.com',
         'www.youtube.com',
         'music.youtube.com',
         'm.youtube.com',
         'youtu.be',
+        'spotify.com',
+        'open.spotify.com',
+        'spotify.link',
       ];
 
       const isAllowed = allowedHosts.some(
@@ -68,7 +76,7 @@ export class IsSafeYouTubeUrlOrId implements ValidatorConstraintInterface {
   }
 
   defaultMessage(args: ValidationArguments) {
-    return 'URL or ID must be a valid YouTube, YouTube Music link (e.g. music.youtube.com, youtube.com, youtu.be) or a valid playlist ID.';
+    return 'URL or ID must be a valid Spotify link (playlist, album, track) or YouTube, YouTube Music link (e.g. open.spotify.com, music.youtube.com, youtu.be).';
   }
 }
 

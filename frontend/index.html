@@ -1628,7 +1628,7 @@
     <div class="header-right">
       <button class="btn-header-action" onclick="openImportModal()">
         <i data-lucide="plus-circle" size="16"></i>
-        <span>Import YouTube Playlist</span>
+        <span>Import Playlist / Song</span>
       </button>
 
       <button class="btn-view-toggle" id="header-view-toggle" onclick="toggleMainView()">
@@ -1950,9 +1950,9 @@
   <!-- IMPORT PLAYLIST MODAL -->
   <div class="modal-backdrop" id="import-dialog">
     <div class="modal-dialog">
-      <h3>Import YouTube Playlist</h3>
-      <p>Paste any YouTube playlist, YouTube Music link, or Radio Mix (e.g. <code>list=RD...</code>, <code>list=PL...</code>, or <code>youtu.be/...</code>) to extract all songs ad-free into MongoDB.</p>
-      <input type="text" class="modal-text-input" id="import-url-field" placeholder="https://music.youtube.com/playlist?list=... or RD..." />
+      <h3>Import Playlist or Song</h3>
+      <p>Paste any <b>Spotify</b> or <b>YouTube</b> link (Spotify playlist, album, track, or YouTube Music mix) to extract all songs ad-free into Doga.</p>
+      <input type="text" class="modal-text-input" id="import-url-field" placeholder="Paste Spotify or YouTube link (e.g. open.spotify.com/playlist/... or track/...)" />
       <div class="modal-btn-row">
         <button class="btn-modal-cancel" onclick="closeImportModal()">Cancel</button>
         <button class="btn-modal-submit" id="btn-modal-submit-action" onclick="submitImportPlaylist()">Import Playlist</button>
@@ -2910,7 +2910,7 @@
       const input = document.getElementById('import-url-field');
       const val = input.value.trim();
       if (!val) {
-        alert('Please enter a YouTube playlist or video link');
+        alert('Please enter a Spotify or YouTube playlist/track link');
         return;
       }
 
