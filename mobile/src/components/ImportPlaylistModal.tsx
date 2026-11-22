@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { MusicApi, PlaylistData } from '../api/client';
 import { X, DownloadCloud } from 'lucide-react-native';
+import { colors, radii, typography } from '../theme/theme';
 
 interface ImportPlaylistModalProps {
   visible: boolean;
@@ -58,20 +59,20 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
       <View style={styles.overlay}>
         <View style={styles.modalContent}>
           <View style={styles.header}>
-            <Text style={styles.title}>Import Playlist or Song</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <X size={22} color="#B3B3B3" />
+            <Text style={styles.title}>Import Music</Text>
+            <TouchableOpacity onPress={onClose} style={styles.closeButton} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+              <X size={20} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
           <Text style={styles.subtitle}>
-            Paste any Spotify or YouTube link (Playlist, Album, Song, or Mix) to import all tracks ad-free into Doga.
+            Paste any Spotify or YouTube link (Playlist, Album, Track, or Mix) to stream ad-free in high fidelity.
           </Text>
 
           <TextInput
             style={styles.input}
             placeholder="Paste Spotify or YouTube link..."
-            placeholderTextColor="#777"
+            placeholderTextColor={colors.textMuted}
             value={url}
             onChangeText={setUrl}
             autoCapitalize="none"
@@ -82,12 +83,13 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
             style={[styles.importButton, loading && styles.disabledButton]}
             onPress={handleImport}
             disabled={loading}
+            activeOpacity={0.88}
           >
             {loading ? (
-              <ActivityIndicator color="#000000" />
+              <ActivityIndicator color={colors.textDark} />
             ) : (
               <>
-                <DownloadCloud size={20} color="#000000" style={{ marginRight: 8 }} />
+                <DownloadCloud size={19} color={colors.textDark} style={{ marginRight: 8 }} />
                 <Text style={styles.importButtonText}>Import & Stream</Text>
               </>
             )}
@@ -101,21 +103,23 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 24,
   },
   modalContent: {
     width: '100%',
-    backgroundColor: '#282828',
-    borderRadius: 16,
+    backgroundColor: colors.bgElevated,
+    borderRadius: radii.xl,
     padding: 24,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.5,
+    shadowRadius: 16,
+    elevation: 12,
   },
   header: {
     flexDirection: 'row',
@@ -123,45 +127,52 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
-    color: '#FFFFFF',
+    color: colors.textPrimary,
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   closeButton: {
     padding: 4,
   },
   subtitle: {
-    color: '#B3B3B3',
+    color: colors.textSecondary,
     fontSize: 13,
     lineHeight: 18,
     marginTop: 8,
-    marginBottom: 20,
+    marginBottom: 18,
   },
   input: {
-    backgroundColor: '#181818',
-    color: '#FFFFFF',
-    borderRadius: 8,
+    backgroundColor: colors.bgSecondary,
+    color: colors.textPrimary,
+    borderRadius: radii.md,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 13,
     fontSize: 14,
     borderWidth: 1,
-    borderColor: '#3E3E3E',
+    borderColor: colors.borderSubtle,
     marginBottom: 20,
   },
   importButton: {
-    backgroundColor: '#1DB954',
-    borderRadius: 24,
-    paddingVertical: 14,
+    backgroundColor: colors.primary,
+    borderRadius: radii.full,
+    paddingVertical: 13,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
   },
   disabledButton: {
     opacity: 0.6,
   },
   importButtonText: {
-    color: '#000000',
-    fontSize: 15,
-    fontWeight: '700',
+    color: colors.textDark,
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
 });

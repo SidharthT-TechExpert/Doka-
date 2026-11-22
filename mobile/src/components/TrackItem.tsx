@@ -3,7 +3,8 @@ import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator } fr
 import { TrackData } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
-import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2 } from 'lucide-react-native';
+import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
+import { colors, radii, spacing, typography } from '../theme/theme';
 
 interface TrackItemProps {
   track: TrackData;
@@ -51,11 +52,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
 
   const handleItemPress = () => {
     if (isCurrent) {
-      if (isLoading) {
-        // Already loading this track, ignore rapid duplicate taps
-        return;
-      }
-      // Toggle play/pause if already active
+      if (isLoading) return;
       togglePlayPause();
       return;
     }
@@ -65,9 +62,13 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
   return (
     <TouchableOpacity
       style={[styles.container, isCurrent && styles.activeContainer]}
-      activeOpacity={0.7}
+      activeOpacity={0.75}
       onPress={handleItemPress}
     >
+      {/* Active Track Subtle Left Indicator */}
+      {isCurrent && <View style={styles.activeBar} />}
+
+      {/* Album Artwork or Index */}
       <View style={styles.artworkWrapper}>
         {track.thumbnailUrl ? (
           <Image source={{ uri: track.thumbnailUrl }} style={styles.thumbnail} />
@@ -77,18 +78,28 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
               {index + 1}
             </Text>
           </View>
-        ) : null}
+        ) : (
+          <View style={styles.fallbackBox}>
+            <Music size={20} color={colors.textMuted} />
+          </View>
+        )}
 
-        {isCurrent && isPlaying && (
+        {/* Live Audio Waves / Playing Overlay */}
+        {isCurrent && (
           <View style={styles.playingOverlay}>
-            <Volume2 size={18} color="#1DB954" strokeWidth={2.5} />
+            {isLoading ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : isPlaying ? (
+              <Volume2 size={16} color={colors.primary} strokeWidth={2.8} />
+            ) : null}
           </View>
         )}
       </View>
 
+      {/* Track Metadata Info */}
       <View style={styles.infoContainer}>
         <Text
-          style={[styles.title, isCurrent && styles.activeText]}
+          style={[styles.title, isCurrent && styles.activeTitle]}
           numberOfLines={1}
         >
           {track.title}
@@ -96,7 +107,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
         <View style={styles.metaRow}>
           {isDownloaded && (
             <View style={styles.offlineBadge}>
-              <CheckCircle2 size={11} color="#1DB954" />
+              <CheckCircle2 size={10} color={colors.primary} />
               <Text style={styles.offlineBadgeText}>Offline</Text>
             </View>
           )}
@@ -109,39 +120,41 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
         </View>
       </View>
 
-      {/* Offline Download Button */}
-      <TouchableOpacity
-        style={styles.actionButton}
-        onPress={handleToggleDownload}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      >
-        {isDownloading ? (
-          <ActivityIndicator size="small" color="#1DB954" style={{ transform: [{ scale: 0.8 }] }} />
-        ) : isDownloaded ? (
-          <CheckCircle2 size={18} color="#1DB954" />
-        ) : (
-          <ArrowDownToLine size={18} color="#555555" />
-        )}
-      </TouchableOpacity>
+      {/* Actions: Download, Favorite, More */}
+      <View style={styles.actionsRow}>
+        <TouchableOpacity
+          style={styles.actionButton}
+          onPress={handleToggleDownload}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+        >
+          {isDownloading ? (
+            <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
+          ) : isDownloaded ? (
+            <CheckCircle2 size={17} color={colors.primary} />
+          ) : (
+            <ArrowDownToLine size={17} color={colors.textMuted} />
+          )}
+        </TouchableOpacity>
 
-      <TouchableOpacity
-        style={styles.actionButton}
-        onPress={() => toggleLike(trackId)}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      >
-        <Heart
-          size={18}
-          color={isLiked ? '#1DB954' : '#4E4E4E'}
-          fill={isLiked ? '#1DB954' : 'transparent'}
-        />
-      </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.actionButton}
+          onPress={() => toggleLike(trackId)}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+        >
+          <Heart
+            size={17}
+            color={isLiked ? colors.primary : colors.textMuted}
+            fill={isLiked ? colors.primary : 'transparent'}
+          />
+        </TouchableOpacity>
 
-      <TouchableOpacity
-        style={styles.actionButton}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      >
-        <MoreVertical size={18} color="#777777" />
-      </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.actionButton}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+        >
+          <MoreVertical size={17} color={colors.textMuted} />
+        </TouchableOpacity>
+      </View>
     </TouchableOpacity>
   );
 });
@@ -150,90 +163,122 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: radii.md,
     marginHorizontal: 8,
-    marginVertical: 2,
+    marginVertical: 1.5,
+    backgroundColor: 'transparent',
+    position: 'relative',
   },
   activeContainer: {
-    backgroundColor: 'rgba(29, 185, 84, 0.08)',
+    backgroundColor: colors.primaryMuted,
+  },
+  activeBar: {
+    position: 'absolute',
+    left: 4,
+    top: 10,
+    bottom: 10,
+    width: 3,
+    borderRadius: radii.full,
+    backgroundColor: colors.primary,
   },
   artworkWrapper: {
     position: 'relative',
     width: 48,
     height: 48,
+    borderRadius: radii.sm + 2,
+    overflow: 'hidden',
+    backgroundColor: colors.bgElevated,
   },
   thumbnail: {
     width: 48,
     height: 48,
-    borderRadius: 6,
-    backgroundColor: '#1e1e1e',
+    borderRadius: radii.sm + 2,
+    backgroundColor: colors.bgElevated,
+  },
+  fallbackBox: {
+    width: 48,
+    height: 48,
+    borderRadius: radii.sm + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.bgElevated,
   },
   playingOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    borderRadius: 6,
+    backgroundColor: 'rgba(8, 10, 9, 0.65)',
+    borderRadius: radii.sm + 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   indexBox: {
-    width: 32,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
   indexText: {
-    color: '#8E8E93',
+    color: colors.textSecondary,
     fontSize: 14,
     fontWeight: '600',
   },
   infoContainer: {
     flex: 1,
     marginLeft: 14,
+    marginRight: 8,
     justifyContent: 'center',
   },
   title: {
-    color: '#FFFFFF',
+    color: colors.textPrimary,
     fontSize: 15,
     fontWeight: '600',
     letterSpacing: -0.2,
+    marginBottom: 3,
+  },
+  activeTitle: {
+    color: colors.primary,
+    fontWeight: '700',
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 3,
     gap: 4,
   },
   offlineBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(29, 185, 84, 0.12)',
+    backgroundColor: colors.primaryGlow,
     paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 4,
+    borderRadius: radii.xs,
   },
   offlineBadgeText: {
-    color: '#1DB954',
+    color: colors.primary,
     fontSize: 10,
     fontWeight: '700',
   },
   artist: {
-    color: '#9E9E9E',
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '400',
-    maxWidth: '70%',
+    maxWidth: '72%',
   },
   duration: {
-    color: '#666666',
+    color: colors.textMuted,
     fontSize: 12,
   },
   activeText: {
-    color: '#1DB954',
+    color: colors.primary,
     fontWeight: '700',
   },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
   actionButton: {
-    padding: 6,
-    marginLeft: 2,
+    padding: 7,
   },
 });

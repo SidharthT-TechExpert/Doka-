@@ -29,11 +29,11 @@ import {
   Repeat1,
   FileText,
   Music2,
-  Share2,
   RotateCcw,
   RotateCw,
   Sparkles,
 } from 'lucide-react-native';
+import { colors, radii, spacing, typography } from '../theme/theme';
 
 const { width } = Dimensions.get('window');
 const ARTWORK_SIZE = Math.min(width - 56, 360);
@@ -65,14 +65,14 @@ export const FullScreenPlayer: React.FC = () => {
   const [lyrics, setLyrics] = useState<string | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
 
-  // Local drag state for smooth, unhindered scrubber dragging
+  // Local drag state for smooth unhindered scrubber dragging
   const [isDragging, setIsDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
 
   const trackId = currentTrack ? (currentTrack.youtubeId || (currentTrack as any).id || (currentTrack as any)._id) : '';
   const isLiked = likedTrackIds.includes(trackId);
 
-  // Fetch lyrics when track changes
+  // Fetch lyrics when track changes and lyrics tab is selected
   useEffect(() => {
     if (trackId && activeTab === 'lyrics') {
       setLoadingLyrics(true);
@@ -107,7 +107,7 @@ export const FullScreenPlayer: React.FC = () => {
     >
       <StatusBar barStyle="light-content" />
       <LinearGradient
-        colors={['#0e3820', '#102219', '#080c09', '#060606']}
+        colors={colors.playerGradient}
         style={styles.gradientContainer}
       >
         <SafeAreaView style={styles.safeArea}>
@@ -116,19 +116,19 @@ export const FullScreenPlayer: React.FC = () => {
             <TouchableOpacity
               style={styles.headerButton}
               onPress={() => setFullScreen(false)}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             >
-              <ChevronDown size={28} color="#FFFFFF" />
+              <ChevronDown size={28} color={colors.textPrimary} />
             </TouchableOpacity>
 
-            {/* YouTube Music Style Pill Switcher */}
+            {/* Segmented Pill Switcher */}
             <View style={styles.tabSwitcher}>
               <TouchableOpacity
                 style={[styles.tabButton, activeTab === 'song' && styles.tabButtonActive]}
                 onPress={() => setActiveTab('song')}
                 activeOpacity={0.8}
               >
-                <Music2 size={14} color={activeTab === 'song' ? '#FFFFFF' : '#888888'} />
+                <Music2 size={14} color={activeTab === 'song' ? colors.textDark : colors.textSecondary} />
                 <Text style={[styles.tabButtonText, activeTab === 'song' && styles.tabButtonTextActive]}>
                   Song
                 </Text>
@@ -138,7 +138,7 @@ export const FullScreenPlayer: React.FC = () => {
                 onPress={() => setActiveTab('lyrics')}
                 activeOpacity={0.8}
               >
-                <FileText size={14} color={activeTab === 'lyrics' ? '#FFFFFF' : '#888888'} />
+                <FileText size={14} color={activeTab === 'lyrics' ? colors.textDark : colors.textSecondary} />
                 <Text style={[styles.tabButtonText, activeTab === 'lyrics' && styles.tabButtonTextActive]}>
                   Lyrics
                 </Text>
@@ -147,9 +147,9 @@ export const FullScreenPlayer: React.FC = () => {
 
             <TouchableOpacity
               style={styles.headerButton}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             >
-              <MoreVertical size={24} color="#FFFFFF" />
+              <MoreVertical size={22} color={colors.textPrimary} />
             </TouchableOpacity>
           </View>
 
@@ -175,7 +175,7 @@ export const FullScreenPlayer: React.FC = () => {
                   </Text>
                   <View style={styles.artistRow}>
                     <Text style={styles.artist} numberOfLines={1}>
-                      {currentTrack.artist || 'Doga Pure Music'}
+                      {currentTrack.artist || 'Doga Pure Audio'}
                     </Text>
                     <View style={styles.qualityBadge}>
                       <Text style={styles.qualityText}>320K HQ</Text>
@@ -186,12 +186,12 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={() => toggleLike(trackId)}
                   style={styles.heartButton}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   <Heart
                     size={26}
-                    color={isLiked ? '#1DB954' : '#B3B3B3'}
-                    fill={isLiked ? '#1DB954' : 'transparent'}
+                    color={isLiked ? colors.primary : colors.textSecondary}
+                    fill={isLiked ? colors.primary : 'transparent'}
                   />
                 </TouchableOpacity>
               </View>
@@ -203,8 +203,8 @@ export const FullScreenPlayer: React.FC = () => {
                   value={displayPosition}
                   minimumValue={0}
                   maximumValue={durationMs > 0 ? durationMs : 1}
-                  minimumTrackTintColor="#1DB954"
-                  maximumTrackTintColor="rgba(255, 255, 255, 0.2)"
+                  minimumTrackTintColor={colors.primary}
+                  maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
                   thumbTintColor="#FFFFFF"
                   onSlidingStart={() => {
                     setIsDragging(true);
@@ -230,35 +230,35 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={previousTrack}
                   style={styles.skipButton}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                   activeOpacity={0.8}
                 >
-                  <SkipBack size={28} color="#FFFFFF" fill="#FFFFFF" />
+                  <SkipBack size={26} color="#FFFFFF" fill="#FFFFFF" />
                 </TouchableOpacity>
 
                 {/* Rewind 10 Seconds */}
                 <TouchableOpacity
                   onPress={() => seekBackward(10)}
                   style={styles.seekButton}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                   activeOpacity={0.7}
                 >
-                  <RotateCcw size={28} color="#FFFFFF" strokeWidth={2.2} />
+                  <RotateCcw size={26} color="#FFFFFF" strokeWidth={2.2} />
                   <Text style={styles.seekButtonText}>10</Text>
                 </TouchableOpacity>
 
-                {/* Main Play / Pause Button */}
+                {/* Prominent Center Play / Pause Floating Circle */}
                 <TouchableOpacity
                   style={styles.playPauseButton}
                   onPress={togglePlayPause}
                   activeOpacity={0.88}
                 >
                   {isLoading ? (
-                    <ActivityIndicator size="small" color="#000000" />
+                    <ActivityIndicator size="small" color={colors.textDark} />
                   ) : isPlaying ? (
-                    <Pause size={32} color="#000000" fill="#000000" />
+                    <Pause size={30} color={colors.textDark} fill={colors.textDark} />
                   ) : (
-                    <Play size={32} color="#000000" fill="#000000" style={{ marginLeft: 3 }} />
+                    <Play size={30} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
                   )}
                 </TouchableOpacity>
 
@@ -266,10 +266,10 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={() => seekForward(10)}
                   style={styles.seekButton}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                   activeOpacity={0.7}
                 >
-                  <RotateCw size={28} color="#FFFFFF" strokeWidth={2.2} />
+                  <RotateCw size={26} color="#FFFFFF" strokeWidth={2.2} />
                   <Text style={styles.seekButtonText}>10</Text>
                 </TouchableOpacity>
 
@@ -277,35 +277,35 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={nextTrack}
                   style={styles.skipButton}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                   activeOpacity={0.8}
                 >
-                  <SkipForward size={28} color="#FFFFFF" fill="#FFFFFF" />
+                  <SkipForward size={26} color="#FFFFFF" fill="#FFFFFF" />
                 </TouchableOpacity>
               </View>
 
-              {/* Secondary Controls Row: Shuffle & Repeat */}
+              {/* Secondary Controls: Shuffle & Repeat */}
               <View style={styles.secondaryControlsContainer}>
                 <TouchableOpacity
                   onPress={toggleShuffle}
                   style={styles.secondaryButton}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                   activeOpacity={0.8}
                 >
-                  <Shuffle size={20} color={isShuffled ? '#1DB954' : '#8E8E93'} />
+                  <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
                   {isShuffled && <View style={styles.activeDot} />}
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={toggleRepeat}
                   style={styles.secondaryButton}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                   activeOpacity={0.8}
                 >
                   {repeatMode === 'one' ? (
-                    <Repeat1 size={20} color="#1DB954" />
+                    <Repeat1 size={20} color={colors.primary} />
                   ) : (
-                    <Repeat size={20} color={repeatMode === 'all' ? '#1DB954' : '#8E8E93'} />
+                    <Repeat size={20} color={repeatMode === 'all' ? colors.primary : colors.textMuted} />
                   )}
                   {repeatMode !== 'off' && <View style={styles.activeDot} />}
                 </TouchableOpacity>
@@ -319,7 +319,7 @@ export const FullScreenPlayer: React.FC = () => {
               >
                 <View style={styles.lyricsSnippetHeader}>
                   <View style={styles.lyricsSnippetTitleRow}>
-                    <Sparkles size={16} color="#1DB954" />
+                    <Sparkles size={16} color={colors.primary} />
                     <Text style={styles.lyricsSnippetTitle}>Lyrics</Text>
                   </View>
                   <Text style={styles.lyricsSnippetOpen}>Show Full</Text>
@@ -337,12 +337,12 @@ export const FullScreenPlayer: React.FC = () => {
             >
               {loadingLyrics ? (
                 <View style={styles.lyricsLoadingBox}>
-                  <ActivityIndicator size="large" color="#1DB954" />
+                  <ActivityIndicator size="large" color={colors.primary} />
                   <Text style={styles.lyricsLoadingText}>Loading lyrics...</Text>
                 </View>
               ) : (
                 <View style={styles.lyricsBox}>
-                  <Text style={styles.lyricsHeading}>Lyrics for {currentTrack.title}</Text>
+                  <Text style={styles.lyricsHeading}>{currentTrack.title}</Text>
                   <Text style={styles.lyricsBodyText}>{lyrics}</Text>
                 </View>
               )}
@@ -373,8 +373,8 @@ const styles = StyleSheet.create({
   },
   tabSwitcher: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: radii.full,
     padding: 3,
   },
   tabButton: {
@@ -383,18 +383,18 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 6,
     paddingHorizontal: 16,
-    borderRadius: 18,
+    borderRadius: radii.full,
   },
   tabButtonActive: {
-    backgroundColor: '#1DB954',
+    backgroundColor: colors.primary,
   },
   tabButtonText: {
-    color: '#8E8E93',
+    color: colors.textSecondary,
     fontSize: 12,
     fontWeight: '700',
   },
   tabButtonTextActive: {
-    color: '#000000',
+    color: colors.textDark,
   },
   scrollContent: {
     paddingHorizontal: 28,
@@ -405,14 +405,14 @@ const styles = StyleSheet.create({
     marginTop: 14,
     width: ARTWORK_SIZE,
     height: ARTWORK_SIZE,
-    borderRadius: 16,
+    borderRadius: radii.xl,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 16 },
     shadowOpacity: 0.65,
     shadowRadius: 24,
     elevation: 16,
-    backgroundColor: '#1e1e1e',
+    backgroundColor: colors.bgElevated,
   },
   artwork: {
     width: '100%',
@@ -430,7 +430,7 @@ const styles = StyleSheet.create({
     marginRight: 16,
   },
   title: {
-    color: '#FFFFFF',
+    color: colors.textPrimary,
     fontSize: 21,
     fontWeight: '800',
     letterSpacing: -0.4,
@@ -439,34 +439,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 4,
+    marginTop: 5,
   },
   artist: {
-    color: '#B3B3B3',
+    color: colors.textSecondary,
     fontSize: 15,
     fontWeight: '500',
     maxWidth: '75%',
   },
   qualityBadge: {
-    backgroundColor: 'rgba(29, 185, 84, 0.15)',
-    borderColor: '#1DB954',
+    backgroundColor: colors.primaryMuted,
     borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 5,
+    borderColor: colors.borderActive,
+    paddingHorizontal: 6,
     paddingVertical: 1,
+    borderRadius: radii.xs + 2,
   },
   qualityText: {
-    color: '#1DB954',
-    fontSize: 9,
+    color: colors.primary,
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 0.4,
   },
   heartButton: {
-    padding: 4,
+    padding: 6,
   },
   sliderContainer: {
     width: '100%',
-    marginTop: 16,
+    marginTop: 20,
   },
   slider: {
     width: '100%',
@@ -475,48 +474,48 @@ const styles = StyleSheet.create({
   timeLabels: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    paddingHorizontal: 4,
     marginTop: -8,
   },
   timeText: {
-    color: '#8E8E93',
+    color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   primaryControlsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
-    marginTop: 14,
-    paddingHorizontal: 8,
+    marginTop: 18,
+    paddingHorizontal: 6,
   },
   skipButton: {
-    padding: 8,
+    padding: 10,
   },
   seekButton: {
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 44,
-    height: 44,
+    padding: 10,
   },
   seekButtonText: {
     position: 'absolute',
-    fontSize: 8,
-    fontWeight: '900',
     color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
     top: 17,
   },
   playPauseButton: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: '#1DB954',
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1DB954',
+    shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
+    shadowOpacity: 0.35,
     shadowRadius: 12,
     elevation: 8,
   },
@@ -525,34 +524,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
-    marginTop: 14,
-    paddingHorizontal: 36,
+    marginTop: 24,
+    paddingHorizontal: 12,
   },
   secondaryButton: {
+    padding: 10,
+    position: 'relative',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 8,
   },
   activeDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#1DB954',
-    marginTop: 4,
+    backgroundColor: colors.primary,
+    position: 'absolute',
+    bottom: 2,
   },
   lyricsSnippetCard: {
     width: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 14,
-    padding: 16,
-    marginTop: 22,
+    backgroundColor: colors.bgElevated,
+    borderRadius: radii.lg,
+    padding: 18,
+    marginTop: 26,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: colors.borderSubtle,
   },
   lyricsSnippetHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
   },
   lyricsSnippetTitleRow: {
     flexDirection: 'row',
@@ -560,49 +561,48 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   lyricsSnippetTitle: {
-    color: '#FFFFFF',
+    color: colors.textPrimary,
     fontSize: 15,
     fontWeight: '700',
   },
   lyricsSnippetOpen: {
-    color: '#1DB954',
+    color: colors.primary,
     fontSize: 12,
     fontWeight: '700',
   },
   lyricsSnippetText: {
-    color: '#A0A0A0',
+    color: colors.textSecondary,
     fontSize: 13,
-    marginTop: 6,
     lineHeight: 18,
   },
   lyricsScrollContent: {
-    paddingHorizontal: 28,
+    paddingHorizontal: 24,
     paddingVertical: 20,
     paddingBottom: 60,
   },
   lyricsLoadingBox: {
+    paddingTop: 80,
     alignItems: 'center',
-    marginTop: 80,
     gap: 12,
   },
   lyricsLoadingText: {
-    color: '#A0A0A0',
+    color: colors.textSecondary,
     fontSize: 14,
   },
   lyricsBox: {
-    paddingTop: 10,
+    paddingVertical: 10,
   },
   lyricsHeading: {
-    color: '#1DB954',
-    fontSize: 18,
+    color: colors.textPrimary,
+    fontSize: 20,
     fontWeight: '800',
     marginBottom: 20,
   },
   lyricsBodyText: {
-    color: '#FFFFFF',
-    fontSize: 19,
-    lineHeight: 32,
+    color: colors.textPrimary,
+    fontSize: 18,
+    lineHeight: 30,
     fontWeight: '600',
-    letterSpacing: -0.2,
+    opacity: 0.88,
   },
 });

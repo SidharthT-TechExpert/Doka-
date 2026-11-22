@@ -18,6 +18,7 @@ import { HomeSkeleton } from '../components/HomeSkeleton';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
 import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart } from 'lucide-react-native';
+import { colors, radii, spacing, typography } from '../theme/theme';
 
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
 
@@ -29,7 +30,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [showImportModal, setShowImportModal] = useState(false);
 
-  // Selective store subscription to prevent full-screen re-renders on every playback tick
+  // Selective store subscriptions to avoid full re-renders on every progress tick
   const playTrack = usePlayerStore((s) => s.playTrack);
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
@@ -90,8 +91,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const getItemLayout = useCallback(
     (_: any, index: number) => ({
-      length: 64,
-      offset: 64 * index,
+      length: 66,
+      offset: 66 * index,
       index,
     }),
     [],
@@ -100,11 +101,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const renderHeader = useMemo(() => {
     return (
       <View>
-        {/* Brand & Greeting Bar */}
+        {/* Brand & Greeting Top Bar */}
         <View style={styles.header}>
           <View>
             <View style={styles.brandRow}>
-              <Radio size={22} color="#1DB954" strokeWidth={2.5} />
+              <View style={styles.brandIconWrapper}>
+                <Radio size={20} color={colors.primary} strokeWidth={2.6} />
+              </View>
               <Text style={styles.brandName}>Doga</Text>
               <View style={styles.adFreeBadge}>
                 <Text style={styles.adFreeText}>100% AD-FREE</Text>
@@ -118,12 +121,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             onPress={() => setShowImportModal(true)}
             activeOpacity={0.8}
           >
-            <PlusCircle size={20} color="#1DB954" />
+            <PlusCircle size={18} color={colors.primary} />
             <Text style={styles.importButtonText}>Import</Text>
           </TouchableOpacity>
         </View>
 
-        {/* YouTube Music Style Filter Pills */}
+        {/* Filter Pills */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -146,7 +149,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           })}
         </ScrollView>
 
-        {/* Spotify "Good Afternoon" 2x3 Grid */}
+        {/* 2-Column Shortcut Cards */}
         <View style={styles.gridContainer}>
           {/* Liked Songs Tile */}
           <TouchableOpacity
@@ -155,14 +158,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             onPress={() => navigation.navigate('Library')}
           >
             <View style={[styles.gridImage, styles.likedSongsBox]}>
-              <Heart size={22} color="#FFFFFF" fill="#FFFFFF" />
+              <Heart size={20} color="#FFFFFF" fill="#FFFFFF" />
             </View>
             <Text style={styles.gridText} numberOfLines={1}>
               Liked Songs ({likedTrackIds.length})
             </Text>
           </TouchableOpacity>
 
-          {/* User Playlists */}
+          {/* User & Recent Playlists */}
           {playlists.slice(0, 5).map((item) => (
             <TouchableOpacity
               key={item._id}
@@ -174,7 +177,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 <Image source={{ uri: item.coverUrl }} style={styles.gridImage} />
               ) : (
                 <View style={[styles.gridImage, styles.gridFallback]}>
-                  <Music size={22} color="#B3B3B3" />
+                  <Music size={20} color={colors.textSecondary} />
                 </View>
               )}
               <Text style={styles.gridText} numberOfLines={2}>
@@ -189,9 +192,10 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           <View style={styles.carouselSection}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleRow}>
-                <Flame size={20} color="#FF5E3A" />
+                <Flame size={19} color="#FF6B35" />
                 <Text style={styles.sectionTitle}>Trending & Quick Picks</Text>
               </View>
+              <Text style={styles.sectionSub}>Top Plays</Text>
             </View>
 
             <ScrollView
@@ -212,7 +216,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                       style={styles.cardImage}
                     />
                     <View style={styles.quickPlayOverlay}>
-                      <Play size={16} color="#000000" fill="#000000" style={{ marginLeft: 2 }} />
+                      <Play size={15} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 2 }} />
                     </View>
                   </View>
                   <Text style={styles.cardTitle} numberOfLines={1}>
@@ -227,12 +231,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </View>
         )}
 
-        {/* Featured / All Songs Section Header */}
+        {/* Featured / Filtered Songs Section Header */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
-            <Sparkles size={20} color="#1DB954" />
+            <Sparkles size={18} color={colors.primary} />
             <Text style={styles.sectionTitle}>
-              {selectedPill === 'All' ? 'All Songs' : `${selectedPill} Songs`}
+              {selectedPill === 'All' ? 'Discover & Play' : `${selectedPill} Songs`}
             </Text>
           </View>
           <Text style={styles.songCountBadge}>{filteredTracks.length} tracks</Text>
@@ -251,14 +255,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
+      <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
 
       {loadingInitial && topTracks.length === 0 ? (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
           <HomeSkeleton />
         </ScrollView>
       ) : (
-        /* High Performance Virtualized List */
         <FlatList
           data={filteredTracks}
           renderItem={renderTrackItem}
@@ -275,8 +278,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor="#1DB954"
-              colors={['#1DB954']}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
             />
           }
         />
@@ -298,10 +301,10 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: colors.bgPrimary,
   },
   scrollContent: {
-    paddingBottom: 24,
+    paddingBottom: spacing.bottomInset,
   },
   header: {
     flexDirection: 'row',
@@ -317,45 +320,47 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 4,
   },
+  brandIconWrapper: {
+    width: 28,
+    height: 28,
+    borderRadius: radii.sm,
+    backgroundColor: colors.primaryGlow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   brandName: {
-    color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '900',
-    letterSpacing: -0.5,
+    ...typography.brand,
   },
   adFreeBadge: {
-    backgroundColor: 'rgba(29, 185, 84, 0.15)',
-    borderColor: '#1DB954',
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderActive,
     borderWidth: 1,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 8,
+    borderRadius: radii.full,
   },
   adFreeText: {
-    color: '#1DB954',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    color: colors.primary,
+    ...typography.badge,
   },
   greeting: {
-    color: '#E0E0E0',
+    ...typography.h1,
     fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: -0.4,
+    marginTop: 2,
   },
   importButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#181818',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 20,
+    backgroundColor: colors.bgElevated,
+    paddingVertical: 7,
+    paddingHorizontal: 13,
+    borderRadius: radii.full,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.borderLight,
   },
   importButtonText: {
-    color: '#FFFFFF',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -367,22 +372,22 @@ const styles = StyleSheet.create({
   pill: {
     paddingVertical: 7,
     paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: '#1c1c1e',
+    borderRadius: radii.full,
+    backgroundColor: colors.bgElevated,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: colors.borderSubtle,
   },
   pillActive: {
-    backgroundColor: '#1DB954',
-    borderColor: '#1DB954',
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   pillText: {
-    color: '#A0A0A0',
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '600',
   },
   pillTextActive: {
-    color: '#000000',
+    color: colors.textDark,
     fontWeight: '800',
   },
   gridContainer: {
@@ -393,31 +398,31 @@ const styles = StyleSheet.create({
   },
   gridItem: {
     width: '48.5%',
-    backgroundColor: '#181818',
-    borderRadius: 6,
+    backgroundColor: colors.bgCard,
+    borderRadius: radii.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
     height: 56,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.04)',
+    borderColor: colors.borderSubtle,
   },
   gridImage: {
     width: 56,
     height: 56,
   },
   likedSongsBox: {
-    backgroundColor: '#4e148c',
+    backgroundColor: colors.likedPurple,
     alignItems: 'center',
     justifyContent: 'center',
   },
   gridFallback: {
-    backgroundColor: '#282828',
+    backgroundColor: colors.bgElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
   gridText: {
-    color: '#FFFFFF',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '700',
     flex: 1,
@@ -425,7 +430,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   carouselSection: {
-    marginTop: 24,
+    marginTop: 20,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -441,13 +446,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sectionTitle: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.3,
+    ...typography.h2,
+  },
+  sectionSub: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
   },
   songCountBadge: {
-    color: '#777777',
+    color: colors.textMuted,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -456,15 +463,15 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   carouselCard: {
-    width: 136,
+    width: 140,
   },
   cardImageWrapper: {
     position: 'relative',
-    width: 136,
-    height: 136,
-    borderRadius: 10,
+    width: 140,
+    height: 140,
+    borderRadius: radii.md,
     overflow: 'hidden',
-    backgroundColor: '#1e1e1e',
+    backgroundColor: colors.bgElevated,
   },
   cardImage: {
     width: '100%',
@@ -474,27 +481,27 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 8,
     right: 8,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#1DB954',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
+    shadowOpacity: 0.45,
     shadowRadius: 6,
     elevation: 4,
   },
   cardTitle: {
-    color: '#FFFFFF',
-    fontSize: 14,
+    color: colors.textPrimary,
+    fontSize: 13.5,
     fontWeight: '700',
     marginTop: 8,
     letterSpacing: -0.2,
   },
   cardArtist: {
-    color: '#8E8E93',
+    color: colors.textSecondary,
     fontSize: 12,
     marginTop: 2,
     fontWeight: '400',

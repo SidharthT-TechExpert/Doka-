@@ -9,7 +9,6 @@ import {
   SafeAreaView,
   ActivityIndicator,
   StatusBar,
-  Alert,
   Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,7 +18,6 @@ import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import {
   ChevronLeft,
-  Heart,
   Play,
   Shuffle,
   MoreVertical,
@@ -28,6 +26,7 @@ import {
   ArrowDownToLine,
   CheckCircle2,
 } from 'lucide-react-native';
+import { colors, radii, spacing, typography } from '../theme/theme';
 
 export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = ({
   route,
@@ -127,7 +126,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, styles.center]}>
-        <ActivityIndicator size="large" color="#1DB954" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </SafeAreaView>
     );
   }
@@ -144,89 +143,103 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     <>
       {/* Dynamic Gradient Top Section */}
       <LinearGradient
-        colors={['#1a3d24', '#0d1f12', '#0a0a0a']}
+        colors={colors.heroGradient}
         style={styles.heroGradient}
       >
-        {/* Top Bar with Back Button */}
+        {/* Navigation Bar */}
         <View style={styles.navBar}>
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => navigation.goBack()}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <ChevronLeft size={28} color="#FFFFFF" />
+            <ChevronLeft size={26} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
-        {/* Artwork Header */}
+        {/* Proportioned Artwork & Playlist Title Header */}
         <View style={styles.header}>
           {playlist?.coverUrl ? (
             <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
           ) : (
             <View style={[styles.cover, styles.coverFallback]}>
-              <Music2 size={48} color="#888888" />
+              <Music2 size={40} color={colors.textSecondary} />
             </View>
           )}
 
-          <Text style={styles.title}>{playlist?.title}</Text>
+          <Text style={styles.title} numberOfLines={2}>
+            {playlist?.title}
+          </Text>
+
           {playlist?.description ? (
             <Text style={styles.description} numberOfLines={2}>
               {playlist.description}
             </Text>
           ) : null}
 
-          <Text style={styles.meta}>
-            Doga Engine • {tracks.length} songs • 100% Ad-Free
-          </Text>
+          <View style={styles.metaBadgeRow}>
+            <Text style={styles.meta}>
+              Doga Pure • {tracks.length} songs • 100% Ad-Free
+            </Text>
+          </View>
         </View>
       </LinearGradient>
 
       {/* Action Controls Bar */}
       <View style={styles.actionsBar}>
         <View style={styles.leftActions}>
-          {/* Pin to Top Button */}
+          {/* Pin Button */}
           <TouchableOpacity
             style={[styles.actionIcon, isPinned && styles.actionIconPinned]}
             onPress={handleTogglePin}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Pin size={22} color={isPinned ? '#1DB954' : '#A0A0A0'} fill={isPinned ? '#1DB954' : 'transparent'} />
+            <Pin size={20} color={isPinned ? colors.primary : colors.textSecondary} fill={isPinned ? colors.primary : 'transparent'} />
           </TouchableOpacity>
 
           {/* Download Playlist Button */}
           <TouchableOpacity
             style={styles.actionIcon}
             onPress={handleDownloadPlaylist}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             {isDownloading ? (
               <View style={styles.downloadBadge}>
-                <ActivityIndicator size="small" color="#1DB954" style={{ transform: [{ scale: 0.8 }] }} />
+                <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
                 <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
               </View>
             ) : allDownloaded ? (
-              <CheckCircle2 size={24} color="#1DB954" />
+              <CheckCircle2 size={22} color={colors.primary} />
             ) : (
-              <ArrowDownToLine size={24} color="#A0A0A0" />
+              <ArrowDownToLine size={22} color={colors.textSecondary} />
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.actionIcon} onPress={handleShufflePlay}>
-            <Shuffle size={22} color="#1DB954" />
+          {/* Shuffle Button */}
+          <TouchableOpacity
+            style={styles.actionIcon}
+            onPress={handleShufflePlay}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Shuffle size={20} color={colors.primary} />
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.actionIcon}>
-            <MoreVertical size={22} color="#A0A0A0" />
+          <TouchableOpacity
+            style={styles.actionIcon}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <MoreVertical size={20} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
 
+        {/* Prominent Play Floating Button */}
         <View style={styles.rightActions}>
           <TouchableOpacity
             style={styles.playButton}
             onPress={handlePlayAll}
             activeOpacity={0.88}
           >
-            <Play size={26} color="#000000" fill="#000000" style={{ marginLeft: 3 }} />
+            <Play size={24} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 2 }} />
           </TouchableOpacity>
         </View>
       </View>
@@ -235,7 +248,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
+      <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
 
       <FlatList
         data={tracks}
@@ -262,125 +275,127 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: colors.bgPrimary,
   },
   center: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   scrollContent: {
-    paddingBottom: 24,
+    paddingBottom: spacing.bottomInset,
   },
   heroGradient: {
-    paddingBottom: 16,
+    paddingBottom: 14,
   },
   navBar: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   header: {
     alignItems: 'center',
     paddingHorizontal: 24,
-    marginTop: 6,
+    marginTop: 2,
   },
   cover: {
-    width: 210,
-    height: 210,
-    borderRadius: 12,
+    width: 170,
+    height: 170,
+    borderRadius: radii.md + 2,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.55,
     shadowRadius: 18,
-    elevation: 12,
-    backgroundColor: '#1e1e1e',
+    elevation: 10,
+    backgroundColor: colors.bgElevated,
   },
   coverFallback: {
-    backgroundColor: '#282828',
+    backgroundColor: colors.bgElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: {
-    color: '#FFFFFF',
-    fontSize: 24,
+    color: colors.textPrimary,
+    fontSize: 22,
     fontWeight: '800',
-    textAlign: 'center',
-    marginTop: 20,
     letterSpacing: -0.4,
+    textAlign: 'center',
+    marginTop: 14,
   },
   description: {
-    color: '#B3B3B3',
-    fontSize: 14,
+    color: colors.textSecondary,
+    fontSize: 13,
     textAlign: 'center',
+    marginTop: 5,
+    paddingHorizontal: 12,
+    lineHeight: 18,
+  },
+  metaBadgeRow: {
     marginTop: 6,
-    lineHeight: 19,
   },
   meta: {
-    color: '#1DB954',
+    color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '700',
-    marginTop: 8,
-    letterSpacing: 0.2,
+    fontWeight: '600',
   },
   actionsBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 20,
-    marginTop: 16,
-    marginBottom: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderSubtle,
+    marginBottom: 6,
   },
   leftActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 10,
   },
   actionIcon: {
-    padding: 6,
+    padding: 8,
+    borderRadius: radii.sm,
   },
   actionIconPinned: {
-    backgroundColor: 'rgba(29, 185, 84, 0.12)',
-    borderRadius: 18,
+    backgroundColor: colors.primaryMuted,
   },
   downloadBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    backgroundColor: colors.primaryGlow,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.full,
   },
   downloadBadgeText: {
-    color: '#1DB954',
-    fontSize: 12,
+    color: colors.primary,
+    fontSize: 11,
     fontWeight: '700',
   },
-  rightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
+  rightActions: {},
   playButton: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: '#1DB954',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1DB954',
+    shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.45,
-    shadowRadius: 10,
-    elevation: 8,
-  },
-  trackList: {
-    marginTop: 6,
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 6,
   },
   errorText: {
-    color: '#FFFFFF',
+    color: colors.textSecondary,
     fontSize: 16,
   },
 });

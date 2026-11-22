@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from 'react-native';
 import { usePlayerStore } from '../store/playerStore';
-import { Play, Pause, SkipForward, Heart } from 'lucide-react-native';
+import { Play, Pause, SkipForward, Heart, Music } from 'lucide-react-native';
+import { colors, radii, typography } from '../theme/theme';
 
 export const MiniPlayer: React.FC = () => {
   const {
@@ -25,7 +26,7 @@ export const MiniPlayer: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      {/* Top Micro Progress Bar */}
+      {/* Micro Progress Bar on Top */}
       <View style={styles.progressBarBackground}>
         <View style={[styles.progressBarFill, { width: `${Math.min(progressPercent, 100)}%` }]} />
       </View>
@@ -35,52 +36,63 @@ export const MiniPlayer: React.FC = () => {
         activeOpacity={0.92}
         onPress={() => setFullScreen(true)}
       >
-        <Image
-          source={{ uri: currentTrack.thumbnailUrl }}
-          style={styles.thumbnail}
-        />
+        {/* Album Artwork */}
+        {currentTrack.thumbnailUrl ? (
+          <Image
+            source={{ uri: currentTrack.thumbnailUrl }}
+            style={styles.thumbnail}
+          />
+        ) : (
+          <View style={styles.thumbnailFallback}>
+            <Music size={18} color={colors.textSecondary} />
+          </View>
+        )}
 
+        {/* Title & Artist */}
         <View style={styles.textContainer}>
           <Text style={styles.title} numberOfLines={1}>
             {currentTrack.title}
           </Text>
           <Text style={styles.artist} numberOfLines={1}>
-            {currentTrack.artist || 'Doga Pure Music'}
+            {currentTrack.artist || 'Doga Pure Audio'}
           </Text>
         </View>
 
+        {/* Favorite Heart Button */}
         <TouchableOpacity
           style={styles.iconButton}
           onPress={() => toggleLike(trackId)}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           <Heart
-            size={20}
-            color={isLiked ? '#1DB954' : '#888888'}
-            fill={isLiked ? '#1DB954' : 'transparent'}
+            size={19}
+            color={isLiked ? colors.primary : colors.textMuted}
+            fill={isLiked ? colors.primary : 'transparent'}
           />
         </TouchableOpacity>
 
+        {/* Play/Pause Button */}
         <TouchableOpacity
           style={styles.playButtonWrapper}
           onPress={togglePlayPause}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           {isLoading ? (
-            <ActivityIndicator size="small" color="#1DB954" />
+            <ActivityIndicator size="small" color={colors.primary} />
           ) : isPlaying ? (
-            <Pause size={20} color="#FFFFFF" fill="#FFFFFF" />
+            <Pause size={18} color="#FFFFFF" fill="#FFFFFF" />
           ) : (
-            <Play size={20} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+            <Play size={18} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
           )}
         </TouchableOpacity>
 
+        {/* Next Track Button */}
         <TouchableOpacity
           style={styles.iconButton}
           onPress={nextTrack}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
-          <SkipForward size={20} color="#B3B3B3" fill="#B3B3B3" />
+          <SkipForward size={19} color={colors.textSecondary} fill={colors.textSecondary} />
         </TouchableOpacity>
       </TouchableOpacity>
     </View>
@@ -90,31 +102,39 @@ export const MiniPlayer: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    backgroundColor: '#161616',
+    backgroundColor: colors.bgElevated,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    borderTopColor: colors.borderSubtle,
     overflow: 'hidden',
   },
   progressBarBackground: {
-    height: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    height: 2.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     width: '100%',
   },
   progressBarFill: {
-    height: 2,
-    backgroundColor: '#1DB954',
+    height: 2.5,
+    backgroundColor: colors.primary,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 7,
-    paddingHorizontal: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
   },
   thumbnail: {
-    width: 42,
-    height: 42,
-    borderRadius: 5,
-    backgroundColor: '#282828',
+    width: 44,
+    height: 44,
+    borderRadius: radii.sm,
+    backgroundColor: colors.bgSecondary,
+  },
+  thumbnailFallback: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.sm,
+    backgroundColor: colors.bgSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   textContainer: {
     flex: 1,
@@ -123,26 +143,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    color: '#FFFFFF',
-    fontSize: 13.5,
+    color: colors.textPrimary,
+    fontSize: 14,
     fontWeight: '700',
     letterSpacing: -0.2,
   },
   artist: {
-    color: '#9E9E9E',
+    color: colors.textSecondary,
     fontSize: 12,
     marginTop: 2,
     fontWeight: '400',
   },
   iconButton: {
-    padding: 6,
-    marginLeft: 2,
+    padding: 7,
   },
   playButtonWrapper: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
     alignItems: 'center',
     justifyContent: 'center',
     marginHorizontal: 4,

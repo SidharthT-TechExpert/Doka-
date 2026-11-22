@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Animated, Easing, Dimensions } from 'react-native';
-
-const { width } = Dimensions.get('window');
+import { colors, radii } from '../theme/theme';
 
 export const HomeSkeleton: React.FC = () => {
   const pulseAnim = useRef(new Animated.Value(0.3)).current;
@@ -43,11 +42,11 @@ export const HomeSkeleton: React.FC = () => {
 
       {/* Filter Pills */}
       <View style={styles.pillsRow}>
-        <Animated.View style={[styles.shimmerBox, { width: 50, height: 32, borderRadius: 16, opacity: pulseAnim }]} />
-        <Animated.View style={[styles.shimmerBox, { width: 70, height: 32, borderRadius: 16, opacity: pulseAnim }]} />
-        <Animated.View style={[styles.shimmerBox, { width: 65, height: 32, borderRadius: 16, opacity: pulseAnim }]} />
-        <Animated.View style={[styles.shimmerBox, { width: 75, height: 32, borderRadius: 16, opacity: pulseAnim }]} />
-        <Animated.View style={[styles.shimmerBox, { width: 80, height: 32, borderRadius: 16, opacity: pulseAnim }]} />
+        <Animated.View style={[styles.shimmerBox, { width: 50, height: 32, borderRadius: radii.full, opacity: pulseAnim }]} />
+        <Animated.View style={[styles.shimmerBox, { width: 70, height: 32, borderRadius: radii.full, opacity: pulseAnim }]} />
+        <Animated.View style={[styles.shimmerBox, { width: 65, height: 32, borderRadius: radii.full, opacity: pulseAnim }]} />
+        <Animated.View style={[styles.shimmerBox, { width: 75, height: 32, borderRadius: radii.full, opacity: pulseAnim }]} />
+        <Animated.View style={[styles.shimmerBox, { width: 80, height: 32, borderRadius: radii.full, opacity: pulseAnim }]} />
       </View>
 
       {/* 2x2 Grid Shortcuts */}
@@ -101,8 +100,8 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   shimmerBox: {
-    backgroundColor: '#262626',
-    borderRadius: 6,
+    backgroundColor: colors.bgElevated,
+    borderRadius: radii.sm,
   },
   header: {
     flexDirection: 'row',
@@ -137,8 +136,8 @@ const styles = StyleSheet.create({
   gridCard: {
     width: '48.5%',
     height: 56,
-    backgroundColor: '#161616',
-    borderRadius: 6,
+    backgroundColor: colors.bgCard,
+    borderRadius: radii.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
@@ -146,7 +145,7 @@ const styles = StyleSheet.create({
   gridThumb: {
     width: 56,
     height: 56,
-    backgroundColor: '#262626',
+    backgroundColor: colors.bgElevated,
   },
   gridTextContainer: {
     flex: 1,
@@ -163,13 +162,13 @@ const styles = StyleSheet.create({
     marginBottom: 28,
   },
   carouselCard: {
-    width: 136,
+    width: 140,
   },
   carouselThumb: {
-    width: 136,
-    height: 136,
-    borderRadius: 10,
-    backgroundColor: '#222222',
+    width: 140,
+    height: 140,
+    borderRadius: radii.md,
+    backgroundColor: colors.bgElevated,
   },
   songList: {
     paddingHorizontal: 16,
@@ -183,8 +182,8 @@ const styles = StyleSheet.create({
   songThumb: {
     width: 48,
     height: 48,
-    borderRadius: 6,
-    backgroundColor: '#222222',
+    borderRadius: radii.sm + 2,
+    backgroundColor: colors.bgElevated,
   },
   songTextContainer: {
     flex: 1,

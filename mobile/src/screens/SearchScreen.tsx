@@ -13,15 +13,16 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
-import { Search, X, Sparkles } from 'lucide-react-native';
+import { Search, X, Sparkles, Compass } from 'lucide-react-native';
+import { colors, radii, spacing, typography } from '../theme/theme';
 
 const CATEGORIES = [
   { name: 'Malayalam Hits', colors: ['#E91429', '#8a0a16'] },
-  { name: 'Indie & Pop', colors: ['#283c86', '#45a247'] },
+  { name: 'Indie & Pop', colors: ['#19C66A', '#0D7B40'] },
   { name: 'Bollywood', colors: ['#FF416C', '#FF4B2B'] },
-  { name: 'Hip-Hop', colors: ['#BA5D07', '#6c3202'] },
+  { name: 'Hip-Hop & Rap', colors: ['#BA5D07', '#6c3202'] },
   { name: 'Chill & Relax', colors: ['#1A2980', '#26D0CE'] },
-  { name: 'Workout & Bass', colors: ['#4776E6', '#8E54E9'] },
+  { name: 'Workout Bass', colors: ['#4776E6', '#8E54E9'] },
   { name: 'Rock Classics', colors: ['#780206', '#061161'] },
   { name: 'Focus & Study', colors: ['#0f2027', '#203a43'] },
 ];
@@ -51,24 +52,24 @@ export const SearchScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
       <View style={styles.header}>
         <Text style={styles.title}>Search</Text>
 
-        {/* Spotify-style Rounded Search Input */}
+        {/* Modern Pill Search Input */}
         <View style={styles.searchBar}>
-          <Search size={20} color="#1DB954" strokeWidth={2.5} />
+          <Search size={19} color={colors.primary} strokeWidth={2.4} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search songs, artists on Doga..."
-            placeholderTextColor="#888888"
+            placeholderTextColor={colors.textMuted}
             value={query}
             onChangeText={handleSearch}
             returnKeyType="search"
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => handleSearch('')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <X size={18} color="#888888" />
+            <TouchableOpacity onPress={() => handleSearch('')} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+              <X size={17} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
         </View>
@@ -77,7 +78,7 @@ export const SearchScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {loading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#1DB954" />
+            <ActivityIndicator size="large" color={colors.primary} />
             <Text style={styles.loadingText}>Searching ad-free songs...</Text>
           </View>
         ) : query.length > 0 ? (
@@ -90,14 +91,19 @@ export const SearchScreen: React.FC = () => {
               <TrackItem key={track.youtubeId || (track as any).id || i} track={track} queue={results} />
             ))}
             {results.length === 0 && (
-              <Text style={styles.emptyText}>No songs found for "{query}".</Text>
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyText}>No songs found for "{query}".</Text>
+                <Text style={styles.emptySubText}>Try searching for an artist, track title, or album.</Text>
+              </View>
             )}
           </View>
         ) : (
           <View style={styles.browseContainer}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Browse All Categories</Text>
-              <Sparkles size={18} color="#1DB954" />
+              <View style={styles.sectionTitleRow}>
+                <Compass size={18} color={colors.primary} />
+                <Text style={styles.sectionTitle}>Browse Categories</Text>
+              </View>
             </View>
             <View style={styles.categoriesGrid}>
               {CATEGORIES.map((cat) => (
@@ -128,7 +134,7 @@ export const SearchScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: colors.bgPrimary,
   },
   header: {
     paddingHorizontal: 20,
@@ -136,31 +142,29 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   title: {
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    marginBottom: 16,
+    ...typography.h1,
+    fontSize: 26,
+    marginBottom: 14,
   },
   searchBar: {
-    backgroundColor: '#1c1c1e',
-    borderRadius: 24,
+    backgroundColor: colors.bgElevated,
+    borderRadius: radii.full,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
     height: 48,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.borderLight,
   },
   searchInput: {
     flex: 1,
     marginLeft: 10,
-    fontSize: 15,
-    color: '#FFFFFF',
-    fontWeight: '600',
+    fontSize: 14.5,
+    color: colors.textPrimary,
+    fontWeight: '500',
   },
   scrollContent: {
-    paddingBottom: 24,
+    paddingBottom: spacing.bottomInset,
   },
   loadingContainer: {
     paddingTop: 60,
@@ -168,39 +172,52 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   loadingText: {
-    color: '#888888',
+    color: colors.textSecondary,
     fontSize: 14,
     fontWeight: '500',
   },
   resultsContainer: {
-    marginTop: 8,
+    marginTop: 6,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    marginBottom: 14,
+    marginBottom: 12,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   sectionTitle: {
-    color: '#FFFFFF',
-    fontSize: 19,
-    fontWeight: '800',
-    letterSpacing: -0.3,
+    ...typography.h3,
   },
   resultCount: {
-    color: '#777777',
-    fontSize: 13,
+    color: colors.textMuted,
+    fontSize: 12,
     fontWeight: '600',
   },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingTop: 50,
+    paddingHorizontal: 30,
+  },
   emptyText: {
-    color: '#8E8E93',
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
     textAlign: 'center',
-    marginTop: 40,
-    fontSize: 15,
+  },
+  emptySubText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    marginTop: 6,
+    textAlign: 'center',
   },
   browseContainer: {
-    marginTop: 14,
+    marginTop: 12,
   },
   categoriesGrid: {
     flexDirection: 'row',
@@ -210,8 +227,8 @@ const styles = StyleSheet.create({
   },
   categoryCard: {
     width: '48.5%',
-    height: 100,
-    borderRadius: 10,
+    height: 94,
+    borderRadius: radii.md,
     overflow: 'hidden',
   },
   categoryGradient: {
@@ -221,8 +238,8 @@ const styles = StyleSheet.create({
   },
   categoryText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
 });

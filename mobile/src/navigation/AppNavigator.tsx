@@ -16,7 +16,7 @@ import { FullScreenPlayer } from '../components/FullScreenPlayer';
 import { Home, Search, Library } from 'lucide-react-native';
 import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
-import { usePlayerStore } from '../store/playerStore';
+import { colors } from '../theme/theme';
 
 const Tab = createBottomTabNavigator();
 const HomeStack = createNativeStackNavigator();
@@ -27,10 +27,10 @@ const dokaDarkTheme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
-    background: '#0a0a0a',
-    card: '#121212',
-    border: '#1e1e1e',
-    text: '#ffffff',
+    background: colors.bgPrimary,
+    card: colors.bgSecondary,
+    border: colors.borderSubtle,
+    text: colors.textPrimary,
   },
 };
 
@@ -39,7 +39,7 @@ function HomeStackNavigator() {
     <HomeStack.Navigator
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: '#0a0a0a' },
+        contentStyle: { backgroundColor: colors.bgPrimary },
       }}
     >
       <HomeStack.Screen name="HomeScreen" component={HomeScreen} />
@@ -53,7 +53,7 @@ function SearchStackNavigator() {
     <SearchStack.Navigator
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: '#0a0a0a' },
+        contentStyle: { backgroundColor: colors.bgPrimary },
       }}
     >
       <SearchStack.Screen name="SearchScreen" component={SearchScreen} />
@@ -67,7 +67,7 @@ function LibraryStackNavigator() {
     <LibraryStack.Navigator
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: '#0a0a0a' },
+        contentStyle: { backgroundColor: colors.bgPrimary },
       }}
     >
       <LibraryStack.Screen name="LibraryScreen" component={LibraryScreen} />
@@ -92,20 +92,21 @@ function TabNavigator() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: '#0f0f0f',
-          borderTopColor: '#1e1e1e',
+          backgroundColor: '#0C100E',
+          borderTopColor: colors.borderSubtle,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 62,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
+          height: Platform.OS === 'ios' ? 84 : 64,
+          paddingBottom: Platform.OS === 'ios' ? 24 : 10,
           paddingTop: 8,
-          elevation: 12,
+          elevation: 16,
         },
-        tabBarActiveTintColor: '#1DB954',
-        tabBarInactiveTintColor: '#8E8E93',
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
           letterSpacing: 0.2,
+          marginTop: 2,
         },
       }}
     >
@@ -145,7 +146,7 @@ function TabNavigator() {
 
 export const AppNavigator: React.FC = () => {
   useEffect(() => {
-    // Initialize engines on app launch & dismiss legacy notifications
+    // Initialize Download service & wipe legacy notifications
     DownloadService.init();
     NotificationService.dismiss().catch(() => {});
   }, []);
@@ -164,9 +165,9 @@ export const AppNavigator: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: colors.bgPrimary,
   },
   staticBottomDock: {
-    backgroundColor: '#0f0f0f',
+    backgroundColor: '#0C100E',
   },
 });
