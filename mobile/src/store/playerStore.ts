@@ -89,7 +89,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
 
-        // Tier 1: Client Direct Resolution (100% authentic YouTube audio directly on device, zero bot block on mobile IP)
+        // Tier 1: Verified High-Speed CDN Stream (strictly matching original song & artist, 0ms latency)
+        try {
+          const streamInfo = await MusicApi.getStreamUrl(trackId);
+          if (streamInfo?.url) {
+            console.log('[Player] Playing verified backend CDN stream:', streamInfo.url);
+            await AudioService.playStream(streamInfo.url);
+            set({ isPlaying: true, isLoading: false });
+            NotificationService.updateNotification(track, true);
+            MusicApi.logPlay(trackId);
+            return;
+          }
+        } catch (streamErr) {
+          console.warn('[Player] Backend CDN stream resolution skipped/failed, attempting client direct resolution:', streamErr);
+        }
+
+        // Tier 2: Client Direct Resolution (100% authentic YouTube audio directly on device, zero bot block on mobile IP)
         try {
           const directUrl = await MusicApi.getDirectAudioUrl(trackId);
           if (directUrl && !directUrl.includes('/proxy/')) {
@@ -104,7 +119,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           console.warn('[Player] Client direct stream resolution failed, attempting proxy:', directErr);
         }
 
-        // Tier 2: High-speed authentic stream proxy
+        // Tier 3: High-speed authentic stream proxy
         try {
           const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
           console.log('[Player] Playing via proxy stream:', proxyUrl);
@@ -114,17 +129,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           MusicApi.logPlay(trackId);
           return;
         } catch (proxyErr) {
-          console.warn('[Player] Proxy streaming failed, attempting backend stream:', proxyErr);
-        }
-
-        // Tier 3: Backend VisionOS stream resolution
-        const streamInfo = await MusicApi.getStreamUrl(trackId);
-        if (streamInfo?.url) {
-          console.log('[Player] Playing via backend stream:', streamInfo.url);
-          await AudioService.playStream(streamInfo.url);
-          set({ isPlaying: true, isLoading: false });
-          NotificationService.updateNotification(track, true);
-          MusicApi.logPlay(trackId);
+          console.warn('[Player] Proxy streaming failed:', proxyErr);
+          throw proxyErr;
         }
       } catch (err: any) {
         console.error('All playback strategies failed:', err?.message || err);

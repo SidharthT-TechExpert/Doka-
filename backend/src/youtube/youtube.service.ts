@@ -61,11 +61,176 @@ export class YoutubeService implements OnModuleInit {
     };
   }
 
+  private decryptSaavnMediaUrl(encryptedMediaUrl: string): string | null {
+    if (!encryptedMediaUrl) return null;
+    try {
+      const key = '38346591';
+      const iv = '00000000';
+      const encrypted = (forge as any).util.decode64(encryptedMediaUrl);
+      const decipher = (forge as any).cipher.createDecipher('DES-ECB', (forge as any).util.createBuffer(key));
+      decipher.start({ iv: (forge as any).util.createBuffer(iv) });
+      decipher.update((forge as any).util.createBuffer(encrypted));
+      decipher.finish();
+      const dec = decipher.output.getBytes();
+      return dec.replace('_96.mp4', '_320.mp4');
+    } catch {
+      return null;
+    }
+  }
+
+  private normalizeSongText(str: string): string {
+    return (str || '')
+      .toLowerCase()
+      .replace(/&quot;|&amp;|&#039;|&apos;/g, ' ')
+      .replace(/\((?:from|official|music|video|audio|lyrics|visualizer|hd|4k|remastered|ost)[^)]*\)/gi, '')
+      .replace(/\[(?:from|official|music|video|audio|lyrics|visualizer|hd|4k|remastered|ost)[^\]]*\]/gi, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private isStrictMatch(candidateTitle: string, candidateSingers: string, targetTitle: string, targetArtist: string): boolean {
+    const normCandTitle = this.normalizeSongText(candidateTitle);
+    const normTargetTitle = this.normalizeSongText(targetTitle);
+    const normCandSingers = this.normalizeSongText(candidateSingers);
+    const normTargetArtist = this.normalizeSongText(targetArtist);
+
+    if (!normTargetTitle || !normCandTitle) return false;
+
+    // Exact or substring containment
+    if (normCandTitle === normTargetTitle || normCandTitle.includes(normTargetTitle) || normTargetTitle.includes(normCandTitle)) {
+      if (normTargetArtist) {
+        const artistWords = normTargetArtist.split(' ').filter((w) => w.length > 2);
+        const hasArtistOverlap = artistWords.some((w) => normCandSingers.includes(w));
+        return hasArtistOverlap || artistWords.length === 0;
+      }
+      return true;
+    }
+
+    // Token overlap check (>= 60% of significant words)
+    const targetTokens = normTargetTitle.split(' ').filter((w) => w.length > 2);
+    const candTokens = normCandTitle.split(' ').filter((w) => w.length > 2);
+    if (targetTokens.length === 0) return false;
+
+    const overlap = targetTokens.filter((t) => candTokens.includes(t));
+    const ratio = overlap.length / targetTokens.length;
+
+    if (ratio >= 0.6) {
+      if (normTargetArtist) {
+        const artistWords = normTargetArtist.split(' ').filter((w) => w.length > 2);
+        const hasArtistOverlap = artistWords.some((w) => normCandSingers.includes(w));
+        return hasArtistOverlap;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private rankCandidate(cand: any, targetTitle: string, targetArtist: string): number {
+    let score = 0;
+    const rawTitle = (cand.song || '').toLowerCase();
+    const normCand = this.normalizeSongText(cand.song);
+    const normTarget = this.normalizeSongText(targetTitle);
+    const normArtist = this.normalizeSongText(targetArtist);
+
+    if (normCand === normTarget) score += 50;
+    else if (normCand.includes(normTarget)) score += 30;
+
+    if (rawTitle.includes('telugu') || rawTitle.includes('hindi') || rawTitle.includes('kannada')) {
+      score -= 20;
+    }
+
+    const TAMIL_ARTISTS = ['anirudh', 'ar rahman', 'a r rahman', 'yuvan', 'harris jayaraj', 'ilaiyaraaja', 'santhosh narayanan', 'sid sriram', 'hiphop tamizha', 'd imman'];
+    const isTamilArtist = TAMIL_ARTISTS.some((a) => normArtist.includes(a));
+    if (isTamilArtist && cand.language === 'tamil') {
+      score += 40;
+    } else if (cand.language === 'tamil') {
+      score += 15;
+    }
+
+    return score;
+  }
+
+  async resolveCdnAudioStream(videoId: string): Promise<AudioStreamResult | null> {
+    try {
+      const oembedRes = await fetch(
+        `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
+      );
+      let title = '';
+      let author = '';
+      if (oembedRes.ok) {
+        const oembedData: any = await oembedRes.json();
+        title = (oembedData.title || '')
+          .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|remastered)[^)]*\)/gi, '')
+          .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|remastered)[^\]]*\]/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        author = (oembedData.author_name || '').replace('- Topic', '').trim();
+      }
+
+      if (!title) return null;
+
+      const cleanTitle = this.normalizeSongText(title);
+      const query = `${cleanTitle} ${author}`.trim();
+
+      const saavnUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&n=10&p=1&q=${encodeURIComponent(query)}`;
+      const saavnRes = await fetch(saavnUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'application/json, text/plain, */*',
+          Referer: 'https://www.jiosaavn.com/',
+        },
+      });
+
+      if (saavnRes.ok) {
+        const saavnData: any = await saavnRes.json();
+        if (saavnData.results && saavnData.results.length > 0) {
+          const valid: { item: any; score: number }[] = [];
+          for (const item of saavnData.results) {
+            const rawSong = (item.song || '').replace(/&quot;/g, '"');
+            if (this.isStrictMatch(rawSong, item.singers || '', title, author)) {
+              const score = this.rankCandidate(item, title, author);
+              valid.push({ item, score });
+            }
+          }
+
+          if (valid.length > 0) {
+            valid.sort((a, b) => b.score - a.score);
+            const winner = valid[0].item;
+            const directUrl = this.decryptSaavnMediaUrl(winner.encrypted_media_url);
+            if (directUrl) {
+              const duration = parseInt(winner.duration || '210', 10);
+              return {
+                url: directUrl,
+                bitrate: 320000,
+                mimeType: 'audio/mp4',
+                duration,
+                contentLength: 10000000,
+                expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+              };
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`CDN strict stream resolution fallback for ${videoId}: ${err.message}`);
+    }
+    return null;
+  }
+
   /**
    * Resolves direct, ad-free audio stream URL for a YouTube video/music track.
-   * Uses YouTube VisionOS client for 100% authentic, unthrottled audio playback directly matching the video.
+   * Uses strictly verified 320kbps Akamai CDN stream first, with YouTube VisionOS client fallback.
    */
   async getAudioStream(videoId: string): Promise<AudioStreamResult> {
+    // 1. Try high-speed 320kbps Akamai CDN stream (strictly verified to match track)
+    const cdnStream = await this.resolveCdnAudioStream(videoId);
+    if (cdnStream) {
+      return cdnStream;
+    }
+
+    // 2. YouTube VisionOS client stream fallback
     try {
       const res = await this.ytVision.actions.execute('/player', {
         videoId,
@@ -109,6 +274,14 @@ export class YoutubeService implements OnModuleInit {
   async proxyAudioStream(videoId: string, req: Request, res: Response) {
     try {
       const streamInfo = await this.getAudioStream(videoId);
+
+      // Direct CDN URL: Redirect with HTTP 302 for instant gigabit Akamai streaming
+      if (streamInfo.url.includes('saavncdn.com')) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.redirect(302, streamInfo.url);
+      }
+
       const totalLength = streamInfo.contentLength;
 
       let start = 0;

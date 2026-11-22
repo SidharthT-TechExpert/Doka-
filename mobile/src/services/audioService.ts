@@ -41,13 +41,18 @@ class AudioEngine {
     }
 
     const extensionHint = audioUrl.includes('.webm') ? 'webm' : 'mp4';
+    const isGoogleVideo = audioUrl.includes('googlevideo.com');
+    const headers = isGoogleVideo
+      ? { 'User-Agent': 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)' }
+      : undefined;
 
-    // Try playing with appropriate extension hint for ExoPlayer
+    // Try playing with appropriate extension hint and headers for ExoPlayer
     try {
       const { sound } = await Audio.Sound.createAsync(
         {
           uri: audioUrl,
           overrideFileExtensionAndroid: extensionHint,
+          headers,
         },
         { shouldPlay: true, progressUpdateIntervalMillis: 500 },
         this.onStatusUpdateCallback || undefined,
@@ -60,7 +65,7 @@ class AudioEngine {
 
     // Fallback: raw URI without extension override
     const { sound } = await Audio.Sound.createAsync(
-      { uri: audioUrl },
+      { uri: audioUrl, headers },
       { shouldPlay: true, progressUpdateIntervalMillis: 500 },
       this.onStatusUpdateCallback || undefined,
     );

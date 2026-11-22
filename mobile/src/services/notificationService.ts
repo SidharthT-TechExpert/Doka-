@@ -136,7 +136,6 @@ class MediaNotificationEngine {
             trackId: track.youtubeId || (track as any).id,
             action: 'OPEN_PLAYER',
           },
-          sound: false,
           color: '#1DB954',
           sticky: isPlaying, // Ongoing while music is playing
           autoDismiss: false,
