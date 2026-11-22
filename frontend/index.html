@@ -1595,9 +1595,154 @@
         max-width: 120px;
       }
     }
+
+    /* =========================================
+       PROPER BRANDED SPLASH LOADING PAGE
+       ========================================= */
+    .app-splash-screen {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: radial-gradient(circle at center, #181818 0%, #080808 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justifyContent: center;
+      z-index: 999999;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.45s ease-out, visibility 0.45s ease-out;
+    }
+    .app-splash-screen.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .splash-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 24px;
+    }
+    .splash-logo-box {
+      position: relative;
+      width: 110px;
+      height: 110px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+    .splash-ripple {
+      position: absolute;
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      border: 2px solid var(--doka-accent);
+      animation: splashPulseRing 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    .splash-icon-circle {
+      width: 84px;
+      height: 84px;
+      border-radius: 50%;
+      background: #141414;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--doka-accent);
+      border: 1.5px solid rgba(29, 185, 84, 0.35);
+      box-shadow: 0 0 25px rgba(29, 185, 84, 0.3);
+      animation: splashBreathing 2.4s ease-in-out infinite;
+    }
+    @keyframes splashPulseRing {
+      0% { transform: scale(0.85); opacity: 0.6; }
+      50% { opacity: 0.25; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+    @keyframes splashBreathing {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.07); }
+    }
+    .splash-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .splash-brand-text {
+      color: #ffffff;
+      font-size: 38px;
+      font-weight: 900;
+      letter-spacing: -0.5px;
+    }
+    .splash-pill {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--doka-accent);
+      background: var(--doka-dim);
+      border: 1px solid var(--doka-accent);
+      padding: 3px 9px;
+      border-radius: 12px;
+      letter-spacing: 0.5px;
+    }
+    .splash-tagline {
+      color: #888888;
+      font-size: 14px;
+      font-weight: 500;
+      margin-bottom: 30px;
+    }
+    .splash-progress-track {
+      width: 220px;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .splash-progress-bar {
+      width: 100%;
+      height: 100%;
+      background: var(--doka-accent);
+      border-radius: 2px;
+      animation: splashProgressIndeterminate 1.8s infinite ease-in-out;
+    }
+    @keyframes splashProgressIndeterminate {
+      0% { transform: translateX(-100%); }
+      50% { transform: translateX(0%); }
+      100% { transform: translateX(100%); }
+    }
+    .splash-status-text {
+      color: #737373;
+      font-size: 13px;
+      font-weight: 500;
+    }
   </style>
 </head>
 <body>
+
+  <!-- Fullscreen App Splash & Loading Page -->
+  <div id="app-splash-loader" class="app-splash-screen">
+    <div class="splash-inner">
+      <div class="splash-logo-box">
+        <div class="splash-ripple"></div>
+        <div class="splash-icon-circle">
+          <i data-lucide="radio" size="48"></i>
+        </div>
+      </div>
+      <div class="splash-title-row">
+        <span class="splash-brand-text">Doga</span>
+        <span class="splash-pill">100% AD-FREE</span>
+      </div>
+      <div class="splash-tagline">Pure High-Fidelity Audio Streaming</div>
+      <div class="splash-progress-track">
+        <div class="splash-progress-bar"></div>
+      </div>
+      <div class="splash-status-text" id="splash-status">Starting Doga Pure Music...</div>
+    </div>
+  </div>
 
   <!-- Hidden Native Audio Engine -->
   <audio id="audio-engine" preload="auto"></audio>
@@ -1976,10 +2121,24 @@
 
     const audio = document.getElementById('audio-engine');
 
+    function hideSplashLoader() {
+      const splash = document.getElementById('app-splash-loader');
+      if (splash) {
+        splash.classList.add('hidden');
+        setTimeout(() => {
+          splash.style.display = 'none';
+        }, 500);
+      }
+    }
+
     async function initApp() {
       lucide.createIcons();
       setupAudioEngine();
-      await fetchPlaylists();
+      try {
+        await fetchPlaylists();
+      } finally {
+        setTimeout(hideSplashLoader, 450);
+      }
       setupKeyboardControls();
     }
 

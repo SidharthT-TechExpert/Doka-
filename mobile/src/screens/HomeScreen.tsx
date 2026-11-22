@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
+import { HomeSkeleton } from '../components/HomeSkeleton';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
 import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart } from 'lucide-react-native';
@@ -25,6 +26,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [topTracks, setTopTracks] = useState<TrackData[]>([]);
   const [selectedPill, setSelectedPill] = useState('All');
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingInitial, setLoadingInitial] = useState(true);
   const [showImportModal, setShowImportModal] = useState(false);
 
   // Selective store subscription to prevent full-screen re-renders on every playback tick
@@ -41,6 +43,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setTopTracks(tracks);
     } catch (err) {
       console.warn('Load home error:', err);
+    } finally {
+      setLoadingInitial(false);
     }
   }, []);
 
@@ -249,28 +253,34 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
 
-      {/* High Performance Virtualized List */}
-      <FlatList
-        data={filteredTracks}
-        renderItem={renderTrackItem}
-        keyExtractor={keyExtractor}
-        ListHeaderComponent={renderHeader}
-        initialNumToRender={10}
-        maxToRenderPerBatch={10}
-        windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
-        getItemLayout={getItemLayout}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#1DB954"
-            colors={['#1DB954']}
-          />
-        }
-      />
+      {loadingInitial && topTracks.length === 0 ? (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          <HomeSkeleton />
+        </ScrollView>
+      ) : (
+        /* High Performance Virtualized List */
+        <FlatList
+          data={filteredTracks}
+          renderItem={renderTrackItem}
+          keyExtractor={keyExtractor}
+          ListHeaderComponent={renderHeader}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          getItemLayout={getItemLayout}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor="#1DB954"
+              colors={['#1DB954']}
+            />
+          }
+        />
+      )}
 
       {/* Import Modal */}
       <ImportPlaylistModal
