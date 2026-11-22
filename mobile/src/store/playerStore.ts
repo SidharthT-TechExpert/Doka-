@@ -71,6 +71,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return tId === trackId;
       });
 
+      // Stop existing audio immediately to prevent overlap and invalidate in-flight operations
+      await AudioService.stop();
+      if (requestId !== activePlaybackRequestId) return;
+
       set({
         currentTrack: track,
         queue,

@@ -4,6 +4,7 @@ class AudioEngine {
   private sound: Audio.Sound | null = null;
   private isInitialized: boolean = false;
   private onStatusUpdateCallback: ((status: AVPlaybackStatus) => void) | null = null;
+  private currentOperationId: number = 0;
 
   async init() {
     if (this.isInitialized) return;
@@ -28,23 +29,34 @@ class AudioEngine {
   }
 
   async playStream(audioUrl: string) {
+    const operationId = ++this.currentOperationId;
     await this.init();
+    if (operationId !== this.currentOperationId) return;
 
+    // Immediately stop and unload any previous sound instance
     if (this.sound) {
+      const prevSound = this.sound;
+      this.sound = null;
       try {
-        await this.sound.stopAsync();
-        await this.sound.unloadAsync();
+        await prevSound.stopAsync();
+        await prevSound.unloadAsync();
       } catch (e) {
         // Ignore cleanup errors on previous sound
       }
-      this.sound = null;
     }
+    if (operationId !== this.currentOperationId) return;
 
     const extensionHint = audioUrl.includes('.webm') ? 'webm' : 'mp4';
     const isGoogleVideo = audioUrl.includes('googlevideo.com');
     const headers = isGoogleVideo
       ? { 'User-Agent': 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)' }
       : undefined;
+
+    const safeStatusUpdate = (status: AVPlaybackStatus) => {
+      if (this.currentOperationId === operationId) {
+        this.onStatusUpdateCallback?.(status);
+      }
+    };
 
     // Try playing with appropriate extension hint and headers for ExoPlayer
     try {
@@ -55,21 +67,50 @@ class AudioEngine {
           headers,
         },
         { shouldPlay: true, progressUpdateIntervalMillis: 500 },
-        this.onStatusUpdateCallback || undefined,
+        safeStatusUpdate,
       );
+
+      // Verify no newer playback operation or stop was initiated while createAsync was awaiting
+      if (operationId !== this.currentOperationId) {
+        console.log('[AudioEngine] Aborting orphaned sound instance from stale operation:', operationId);
+        try {
+          await sound.stopAsync();
+          await sound.unloadAsync();
+        } catch {}
+        return;
+      }
+
       this.sound = sound;
       return;
     } catch (firstErr) {
+      if (operationId !== this.currentOperationId) return;
       console.warn('Playback with extension hint failed, trying raw URI:', firstErr);
     }
 
+    if (operationId !== this.currentOperationId) return;
+
     // Fallback: raw URI without extension override
-    const { sound } = await Audio.Sound.createAsync(
-      { uri: audioUrl, headers },
-      { shouldPlay: true, progressUpdateIntervalMillis: 500 },
-      this.onStatusUpdateCallback || undefined,
-    );
-    this.sound = sound;
+    try {
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: audioUrl, headers },
+        { shouldPlay: true, progressUpdateIntervalMillis: 500 },
+        safeStatusUpdate,
+      );
+
+      if (operationId !== this.currentOperationId) {
+        console.log('[AudioEngine] Aborting orphaned fallback sound instance from stale operation:', operationId);
+        try {
+          await sound.stopAsync();
+          await sound.unloadAsync();
+        } catch {}
+        return;
+      }
+
+      this.sound = sound;
+    } catch (fallbackErr) {
+      if (operationId !== this.currentOperationId) return;
+      throw fallbackErr;
+    }
   }
 
   async resume() {
@@ -91,12 +132,15 @@ class AudioEngine {
   }
 
   async stop() {
+    // Increment operation ID to cancel any in-flight createAsync attempts
+    this.currentOperationId++;
     if (this.sound) {
-      try {
-        await this.sound.stopAsync();
-        await this.sound.unloadAsync();
-      } catch {}
+      const prevSound = this.sound;
       this.sound = null;
+      try {
+        await prevSound.stopAsync();
+        await prevSound.unloadAsync();
+      } catch {}
     }
   }
 }

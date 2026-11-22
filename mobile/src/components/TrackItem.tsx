@@ -19,8 +19,10 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
     return curId === trackId;
   });
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isLoading = usePlayerStore((s) => s.isLoading);
   const isLiked = usePlayerStore((s) => s.likedTrackIds.includes(trackId));
   const playTrack = usePlayerStore((s) => s.playTrack);
+  const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const toggleLike = usePlayerStore((s) => s.toggleLike);
 
   const [isDownloaded, setIsDownloaded] = useState(() => DownloadService.isDownloaded(trackId));
@@ -47,11 +49,24 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
     }
   };
 
+  const handleItemPress = () => {
+    if (isCurrent) {
+      if (isLoading) {
+        // Already loading this track, ignore rapid duplicate taps
+        return;
+      }
+      // Toggle play/pause if already active
+      togglePlayPause();
+      return;
+    }
+    playTrack(track, queue);
+  };
+
   return (
     <TouchableOpacity
       style={[styles.container, isCurrent && styles.activeContainer]}
       activeOpacity={0.7}
-      onPress={() => playTrack(track, queue)}
+      onPress={handleItemPress}
     >
       <View style={styles.artworkWrapper}>
         {track.thumbnailUrl ? (
