@@ -145,16 +145,9 @@ function TabNavigator() {
 
 export const AppNavigator: React.FC = () => {
   useEffect(() => {
-    // Initialize Download and Notification engines on app launch
+    // Initialize engines on app launch & dismiss legacy notifications
     DownloadService.init();
-    NotificationService.init();
-
-    NotificationService.setHandlers({
-      onPlayPause: () => usePlayerStore.getState().togglePlayPause(),
-      onNext: () => usePlayerStore.getState().nextTrack(),
-      onPrevious: () => usePlayerStore.getState().previousTrack(),
-      onOpen: () => usePlayerStore.getState().setFullScreen(true),
-    });
+    NotificationService.dismiss().catch(() => {});
   }, []);
 
   return (

@@ -6,7 +6,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^1.23.1",
@@ -17,6 +18,7 @@
     "axios": "^1.7.9",
     "expo": "~52.0.0",
     "expo-asset": "~11.0.5",
+    "expo-audio": "~0.3.5",
     "expo-av": "~15.0.1",
     "expo-file-system": "~18.0.7",
     "expo-linear-gradient": "~14.0.1",
@@ -29,11 +31,13 @@
     "react-native-safe-area-context": "4.12.0",
     "react-native-screens": "~4.4.0",
     "react-native-svg": "15.8.0",
+    "react-native-track-player": "^4.1.2",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@types/react": "~18.3.12",
+    "patch-package": "^8.0.1",
     "typescript": "^5.3.3"
   },
   "private": true

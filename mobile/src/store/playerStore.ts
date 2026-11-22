@@ -56,6 +56,9 @@ const prefetchNextTrack = (queue: TrackData[], currentTrackId: string) => {
 };
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
+  // Dismiss any lingering legacy text notifications
+  NotificationService.dismiss().catch(() => {});
+
   // Hook up AudioService playback listener
   AudioService.setOnStatusUpdate((status) => {
     if (status.isLoaded) {
@@ -111,10 +114,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (localUri) {
           if (requestId !== activePlaybackRequestId) return;
           console.log('[Player] Playing from offline local storage:', localUri);
-          await AudioService.playStream(localUri);
+          await AudioService.playStream(localUri, track);
           if (requestId !== activePlaybackRequestId) return;
           set({ isPlaying: true, isLoading: false });
-          NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
           prefetchNextTrack(queue, trackId);
           return;
@@ -126,10 +128,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           if (streamInfo?.url) {
             if (requestId !== activePlaybackRequestId) return;
             console.log('[Player] Playing verified backend CDN stream:', streamInfo.url);
-            await AudioService.playStream(streamInfo.url);
+            await AudioService.playStream(streamInfo.url, track);
             if (requestId !== activePlaybackRequestId) return;
             set({ isPlaying: true, isLoading: false });
-            NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
             prefetchNextTrack(queue, trackId);
             return;
@@ -145,10 +146,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           if (directUrl) {
             if (requestId !== activePlaybackRequestId) return;
             console.log('[Player] Playing authentic client direct stream:', directUrl);
-            await AudioService.playStream(directUrl);
+            await AudioService.playStream(directUrl, track);
             if (requestId !== activePlaybackRequestId) return;
             set({ isPlaying: true, isLoading: false });
-            NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
             prefetchNextTrack(queue, trackId);
             return;
@@ -162,10 +162,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           if (requestId !== activePlaybackRequestId) return;
           const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
           console.log('[Player] Playing via proxy stream:', proxyUrl);
-          await AudioService.playStream(proxyUrl);
+          await AudioService.playStream(proxyUrl, track);
           if (requestId !== activePlaybackRequestId) return;
           set({ isPlaying: true, isLoading: false });
-          NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
           prefetchNextTrack(queue, trackId);
           return;
@@ -177,7 +176,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (requestId !== activePlaybackRequestId) return;
         console.error('All playback strategies failed:', err?.message || err);
         set({ isLoading: false, isPlaying: false });
-        NotificationService.updateNotification(null, false);
       }
     },
 
@@ -188,11 +186,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (isPlaying) {
         await AudioService.pause();
         set({ isPlaying: false });
-        NotificationService.updateNotification(currentTrack, false);
       } else {
         await AudioService.resume();
         set({ isPlaying: true });
-        NotificationService.updateNotification(currentTrack, true);
       }
     },
 

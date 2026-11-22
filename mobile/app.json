@@ -11,7 +11,12 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.sidhartht.doka"
+      "bundleIdentifier": "com.sidhartht.doka",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
     },
     "android": {
       "package": "com.sidhartht.doka",
@@ -43,14 +48,7 @@
       "fallbackToCacheTimeout": 5000
     },
     "plugins": [
-      "expo-asset",
-      [
-        "expo-notifications",
-        {
-          "icon": "./assets/icon.png",
-          "color": "#1DB954"
-        }
-      ]
+      "expo-asset"
     ]
   }
 }

@@ -158,6 +158,7 @@ class MediaNotificationEngine {
 
   async dismiss() {
     try {
+      await Notifications.dismissAllNotificationsAsync().catch(() => {});
       await Notifications.dismissNotificationAsync(NOTIFICATION_ID).catch(() => {});
     } catch {}
   }
