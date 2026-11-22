@@ -10,6 +10,8 @@ import {
   ActivityIndicator,
   StatusBar,
   Platform,
+  Alert,
+  Share,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData } from '../api/client';
@@ -120,6 +122,52 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     setDownloadProgress('');
   };
 
+  const handlePlaylistMore = () => {
+    if (!playlist || playlistId === 'downloaded-tracks') return;
+    Alert.alert(
+      playlist.title,
+      'Playlist options',
+      [
+        {
+          text: 'Share Playlist',
+          onPress: async () => {
+            try {
+              await Share.share({
+                message: `Check out "${playlist.title}" on Doga Music!`,
+              });
+            } catch {}
+          },
+        },
+        {
+          text: 'Delete Playlist',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Delete Playlist',
+              `Are you sure you want to delete "${playlist.title}"?`,
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete',
+                  style: 'destructive',
+                  onPress: async () => {
+                    try {
+                      await MusicApi.deletePlaylist(playlistId);
+                      navigation.goBack();
+                    } catch (e: any) {
+                      Alert.alert('Error', e.message || 'Could not delete playlist');
+                    }
+                  },
+                },
+              ],
+            );
+          },
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  };
+
   const tracks = playlist?.tracks || [];
   const allDownloaded = tracks.length > 0 && tracks.every((t) => DownloadService.isDownloaded(t.youtubeId || (t as any).id));
 
@@ -226,6 +274,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
           <TouchableOpacity
             style={styles.actionIcon}
+            onPress={handlePlaylistMore}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <MoreVertical size={20} color={colors.textSecondary} />
@@ -258,6 +307,8 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             track={item}
             index={index}
             queue={tracks}
+            playlistId={playlistId}
+            onTrackRemoved={loadPlaylist}
           />
         )}
         ListHeaderComponent={renderHeader}

@@ -138,6 +138,36 @@ export const MusicApi = {
     return res.data;
   },
 
+  // Create custom playlist
+  createPlaylist: async (title: string, description?: string, coverUrl?: string): Promise<PlaylistData> => {
+    const res = await api.post('/playlists', { title, description, coverUrl });
+    return res.data;
+  },
+
+  // Add track to playlist
+  addTrackToPlaylist: async (playlistId: string, youtubeId: string): Promise<PlaylistData> => {
+    const res = await api.post(`/playlists/${playlistId}/tracks`, { youtubeId });
+    return res.data;
+  },
+
+  // Remove track from playlist
+  removeTrackFromPlaylist: async (playlistId: string, trackIdOrYtId: string): Promise<PlaylistData> => {
+    const res = await api.delete(`/playlists/${playlistId}/tracks/${trackIdOrYtId}`);
+    return res.data;
+  },
+
+  // Delete playlist
+  deletePlaylist: async (playlistId: string): Promise<any> => {
+    const res = await api.delete(`/playlists/${playlistId}`);
+    return res.data;
+  },
+
+  // Toggle playlist favorite
+  togglePlaylistFavorite: async (playlistId: string): Promise<PlaylistData> => {
+    const res = await api.patch(`/playlists/${playlistId}/favorite`);
+    return res.data;
+  },
+
   // Get popular / top tracks from MongoDB
   getTopTracks: async (): Promise<TrackData[]> => {
     const res = await api.get('/tracks/top');

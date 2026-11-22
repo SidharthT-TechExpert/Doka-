@@ -17,6 +17,11 @@ interface PlayerState {
   repeatMode: 'off' | 'all' | 'one';
   likedTrackIds: string[];
 
+  // Sleep Timer
+  sleepTimerType: 'duration' | 'end_of_song' | null;
+  sleepTimerEndsAt: number | null;
+  sleepTimerRemainingSeconds: number | null;
+
   // Actions
   playTrack: (track: TrackData, newQueue?: TrackData[]) => Promise<void>;
   togglePlayPause: () => Promise<void>;
@@ -29,12 +34,20 @@ interface PlayerState {
   toggleLike: (youtubeId: string) => void;
   toggleShuffle: () => void;
   toggleRepeat: () => void;
+  setSleepTimer: (type: 'duration' | 'end_of_song', minutes?: number) => void;
+  clearSleepTimer: () => void;
+  playNext: (track: TrackData) => void;
+  addToQueue: (track: TrackData) => void;
+  removeFromQueue: (index: number) => void;
+  clearQueue: () => void;
+  startMix: (track: TrackData) => Promise<void>;
   updatePlaybackStatus: (position: number, duration: number, isPlaying: boolean, didJustFinish?: boolean) => void;
 }
 
 // Global request sequence to cancel stale playback requests during rapid track switching
 let activePlaybackRequestId = 0;
 let lastAutoAdvanceTime = 0;
+let sleepTimerInterval: any = null;
 
 export const getTrackIdentifier = (t: TrackData | null | undefined): string => {
   if (!t) return '';
@@ -102,6 +115,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isShuffled: false,
     repeatMode: 'off',
     likedTrackIds: [],
+    sleepTimerType: null,
+    sleepTimerEndsAt: null,
+    sleepTimerRemainingSeconds: null,
 
     playTrack: async (track: TrackData, newQueue?: TrackData[]) => {
       const requestId = ++activePlaybackRequestId;
@@ -307,6 +323,117 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
     },
 
+    setSleepTimer: (type: 'duration' | 'end_of_song', minutes?: number) => {
+      if (sleepTimerInterval) {
+        clearInterval(sleepTimerInterval);
+        sleepTimerInterval = null;
+      }
+
+      if (type === 'end_of_song') {
+        set({
+          sleepTimerType: 'end_of_song',
+          sleepTimerEndsAt: null,
+          sleepTimerRemainingSeconds: null,
+        });
+        return;
+      }
+
+      const durationMinutes = minutes || 15;
+      const endsAt = Date.now() + durationMinutes * 60 * 1000;
+      set({
+        sleepTimerType: 'duration',
+        sleepTimerEndsAt: endsAt,
+        sleepTimerRemainingSeconds: durationMinutes * 60,
+      });
+
+      sleepTimerInterval = setInterval(() => {
+        const remaining = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
+        if (remaining <= 0) {
+          if (sleepTimerInterval) {
+            clearInterval(sleepTimerInterval);
+            sleepTimerInterval = null;
+          }
+          AudioService.pause();
+          set({
+            isPlaying: false,
+            sleepTimerType: null,
+            sleepTimerEndsAt: null,
+            sleepTimerRemainingSeconds: null,
+          });
+        } else {
+          set({ sleepTimerRemainingSeconds: remaining });
+        }
+      }, 1000);
+    },
+
+    clearSleepTimer: () => {
+      if (sleepTimerInterval) {
+        clearInterval(sleepTimerInterval);
+        sleepTimerInterval = null;
+      }
+      set({
+        sleepTimerType: null,
+        sleepTimerEndsAt: null,
+        sleepTimerRemainingSeconds: null,
+      });
+    },
+
+    playNext: (track: TrackData) => {
+      const { queue, currentIndex, currentTrack } = get();
+      if (!currentTrack) {
+        get().playTrack(track);
+        return;
+      }
+      let curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) curIdx = currentIndex >= 0 ? currentIndex : 0;
+
+      const newQueue = [...queue];
+      newQueue.splice(curIdx + 1, 0, track);
+      set({ queue: newQueue });
+    },
+
+    addToQueue: (track: TrackData) => {
+      const { queue, currentTrack } = get();
+      if (!currentTrack) {
+        get().playTrack(track);
+        return;
+      }
+      set({ queue: [...queue, track] });
+    },
+
+    removeFromQueue: (index: number) => {
+      const { queue, currentIndex } = get();
+      if (index < 0 || index >= queue.length) return;
+      const newQueue = queue.filter((_, i) => i !== index);
+      let newIdx = currentIndex;
+      if (index < currentIndex) {
+        newIdx = Math.max(0, currentIndex - 1);
+      } else if (index === currentIndex && newQueue.length > 0) {
+        newIdx = Math.min(currentIndex, newQueue.length - 1);
+      }
+      set({ queue: newQueue, currentIndex: newIdx });
+    },
+
+    clearQueue: () => {
+      const { currentTrack } = get();
+      set({ queue: currentTrack ? [currentTrack] : [], currentIndex: 0 });
+    },
+
+    startMix: async (track: TrackData) => {
+      const trackId = getTrackIdentifier(track);
+      if (!trackId) return;
+      try {
+        set({ isLoading: true });
+        const related = await MusicApi.getRelatedTracks(trackId);
+        const filtered = related.filter((t) => getTrackIdentifier(t) !== trackId);
+        const mixQueue = [track, ...filtered];
+        await get().playTrack(track, mixQueue);
+      } catch (err) {
+        console.warn('Start mix fallback:', err);
+        await get().playTrack(track, [track]);
+      }
+    },
+
     updatePlaybackStatus: (position: number, duration: number, isPlaying: boolean, didJustFinish?: boolean) => {
       set({
         positionMs: position,
@@ -315,6 +442,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
 
       if (didJustFinish) {
+        // If end_of_song sleep timer is active, pause audio immediately and clear timer
+        if (get().sleepTimerType === 'end_of_song') {
+          get().clearSleepTimer();
+          AudioService.pause();
+          set({ isPlaying: false });
+          return;
+        }
+
         const now = Date.now();
         if (now - lastAutoAdvanceTime > 1500) {
           lastAutoAdvanceTime = now;

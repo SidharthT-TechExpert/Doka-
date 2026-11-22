@@ -5,14 +5,18 @@ import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
+import { TrackActionModal } from './TrackActionModal';
 
 interface TrackItemProps {
   track: TrackData;
   index?: number;
   queue?: TrackData[];
+  playlistId?: string;
+  onTrackRemoved?: (trackId: string) => void;
 }
 
-export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, queue }) => {
+export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, queue, playlistId, onTrackRemoved }) => {
+  const [showOptionsModal, setShowOptionsModal] = useState(false);
   const trackId = track.youtubeId || (track as any).id;
 
   const isCurrent = usePlayerStore((s) => {
@@ -164,11 +168,20 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
 
         <TouchableOpacity
           style={styles.actionButton}
+          onPress={() => setShowOptionsModal(true)}
           hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           <MoreVertical size={17} color={colors.textMuted} />
         </TouchableOpacity>
       </View>
+
+      <TrackActionModal
+        visible={showOptionsModal}
+        track={track}
+        playlistId={playlistId}
+        onClose={() => setShowOptionsModal(false)}
+        onTrackRemovedFromPlaylist={onTrackRemoved}
+      />
     </TouchableOpacity>
   );
 });

@@ -7,14 +7,14 @@ import {
   StyleSheet,
   Modal,
   SafeAreaView,
-  Dimensions,
-  ScrollView,
-  ActivityIndicator,
   StatusBar,
+  ScrollView,
+  Dimensions,
+  ActivityIndicator,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
-import { usePlayerStore } from '../store/playerStore';
+import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { MusicApi, TrackData } from '../api/client';
 import {
   ChevronDown,
@@ -35,23 +35,32 @@ import {
   ListMusic,
   Volume2,
   Radio,
+  Moon,
+  Plus,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
+import { TrackActionModal } from './TrackActionModal';
 
 const { width } = Dimensions.get('window');
 const ARTWORK_SIZE = Math.min(width - 56, 360);
 
-type PlayerTab = 'song' | 'queue' | 'lyrics';
+type PlayerTab = 'song' | 'queue' | 'similar' | 'lyrics';
 
 interface QueueTrackRowProps {
   track: TrackData;
   isActive?: boolean;
   onPress: () => void;
+  onMorePress?: () => void;
 }
 
-const QueueTrackRow: React.FC<QueueTrackRowProps> = ({ track, isActive = false, onPress }) => {
+const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
+  track,
+  isActive = false,
+  onPress,
+  onMorePress,
+}) => {
   const [imgErr, setImgErr] = useState(false);
-  const tId = track.youtubeId || (track as any).id || (track as any)._id || '';
+  const tId = getTrackIdentifier(track);
   const fallback = tId ? `https://i.ytimg.com/vi/${tId}/mqdefault.jpg` : null;
   const uri = imgErr && fallback ? fallback : (track.thumbnailUrl || fallback);
 
@@ -86,6 +95,15 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({ track, isActive = false, 
       <Text style={styles.queueDuration}>
         {track.durationFormatted || (track.duration ? `${Math.floor(track.duration / 60)}:${(track.duration % 60).toString().padStart(2, '0')}` : '')}
       </Text>
+      {onMorePress && (
+        <TouchableOpacity
+          style={styles.queueMoreBtn}
+          onPress={onMorePress}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+        >
+          <MoreVertical size={16} color={colors.textMuted} />
+        </TouchableOpacity>
+      )}
     </TouchableOpacity>
   );
 };
@@ -103,6 +121,8 @@ export const FullScreenPlayer: React.FC = () => {
     isShuffled,
     repeatMode,
     likedTrackIds,
+    sleepTimerType,
+    sleepTimerRemainingSeconds,
     setFullScreen,
     togglePlayPause,
     playTrack,
@@ -114,19 +134,26 @@ export const FullScreenPlayer: React.FC = () => {
     toggleLike,
     toggleShuffle,
     toggleRepeat,
+    startMix,
+    addToQueue,
   } = usePlayerStore();
 
   const [activeTab, setActiveTab] = useState<PlayerTab>('song');
+  const [inlineQueueTab, setInlineQueueTab] = useState<'up_next' | 'similar'>('up_next');
   const [lyrics, setLyrics] = useState<string | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [relatedTracks, setRelatedTracks] = useState<TrackData[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
 
+  // Track Action Modal State (YouTube Music three-dots & sleep timer)
+  const [selectedModalTrack, setSelectedModalTrack] = useState<TrackData | null>(null);
+  const [showTrackModal, setShowTrackModal] = useState(false);
+
   // Local drag state for smooth unhindered scrubber dragging
   const [isDragging, setIsDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
 
-  const trackId = currentTrack ? (currentTrack.youtubeId || (currentTrack as any).id || (currentTrack as any)._id) : '';
+  const trackId = currentTrack ? getTrackIdentifier(currentTrack) : '';
   const isLiked = likedTrackIds.includes(trackId);
 
   // Fetch lyrics when lyrics tab is selected
@@ -151,7 +178,7 @@ export const FullScreenPlayer: React.FC = () => {
       MusicApi.getRelatedTracks(trackId)
         .then((tracks) => {
           const filtered = tracks.filter((t) => {
-            const id = t.youtubeId || (t as any).id || (t as any)._id;
+            const id = getTrackIdentifier(t);
             return id !== trackId;
           });
           setRelatedTracks(filtered);
@@ -174,10 +201,19 @@ export const FullScreenPlayer: React.FC = () => {
 
   // Calculate upcoming playlist queue items
   const curIdx = currentIndex >= 0 ? currentIndex : queue.findIndex((t) => {
-    const tId = t.youtubeId || (t as any).id || (t as any)._id;
-    return tId === trackId;
+    return getTrackIdentifier(t) === trackId;
   });
   const upcomingQueueTracks = curIdx >= 0 ? queue.slice(curIdx + 1) : [];
+
+  const handleOpenTrackModal = (trackToManage: TrackData) => {
+    setSelectedModalTrack(trackToManage);
+    setShowTrackModal(true);
+  };
+
+  const handleAddAllSimilarToQueue = () => {
+    relatedTracks.forEach((t) => addToQueue(t));
+    setActiveTab('queue');
+  };
 
   return (
     <Modal
@@ -202,14 +238,14 @@ export const FullScreenPlayer: React.FC = () => {
               <ChevronDown size={28} color={colors.textPrimary} />
             </TouchableOpacity>
 
-            {/* Segmented Pill Switcher: Song | Up Next | Lyrics */}
+            {/* Segmented Pill Switcher: Song | Up Next | Similar | Lyrics */}
             <View style={styles.tabSwitcher}>
               <TouchableOpacity
                 style={[styles.tabButton, activeTab === 'song' && styles.tabButtonActive]}
                 onPress={() => setActiveTab('song')}
                 activeOpacity={0.8}
               >
-                <Music2 size={13} color={activeTab === 'song' ? colors.textDark : colors.textSecondary} />
+                <Music2 size={12} color={activeTab === 'song' ? colors.textDark : colors.textSecondary} />
                 <Text style={[styles.tabButtonText, activeTab === 'song' && styles.tabButtonTextActive]}>
                   Song
                 </Text>
@@ -220,9 +256,20 @@ export const FullScreenPlayer: React.FC = () => {
                 onPress={() => setActiveTab('queue')}
                 activeOpacity={0.8}
               >
-                <ListMusic size={13} color={activeTab === 'queue' ? colors.textDark : colors.textSecondary} />
+                <ListMusic size={12} color={activeTab === 'queue' ? colors.textDark : colors.textSecondary} />
                 <Text style={[styles.tabButtonText, activeTab === 'queue' && styles.tabButtonTextActive]}>
                   Up Next
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.tabButton, activeTab === 'similar' && styles.tabButtonActive]}
+                onPress={() => setActiveTab('similar')}
+                activeOpacity={0.8}
+              >
+                <Sparkles size={12} color={activeTab === 'similar' ? colors.textDark : colors.textSecondary} />
+                <Text style={[styles.tabButtonText, activeTab === 'similar' && styles.tabButtonTextActive]}>
+                  Similar
                 </Text>
               </TouchableOpacity>
 
@@ -231,21 +278,40 @@ export const FullScreenPlayer: React.FC = () => {
                 onPress={() => setActiveTab('lyrics')}
                 activeOpacity={0.8}
               >
-                <FileText size={13} color={activeTab === 'lyrics' ? colors.textDark : colors.textSecondary} />
+                <FileText size={12} color={activeTab === 'lyrics' ? colors.textDark : colors.textSecondary} />
                 <Text style={[styles.tabButtonText, activeTab === 'lyrics' && styles.tabButtonTextActive]}>
                   Lyrics
                 </Text>
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              style={styles.headerButton}
-              hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-            >
-              <MoreVertical size={22} color={colors.textPrimary} />
-            </TouchableOpacity>
+            {/* Right Top Actions (Sleep Timer indicator & Three dots) */}
+            <View style={styles.headerRightActions}>
+              {sleepTimerType && (
+                <TouchableOpacity
+                  style={styles.sleepActivePill}
+                  onPress={() => handleOpenTrackModal(currentTrack)}
+                >
+                  <Moon size={14} color={colors.primary} />
+                  {sleepTimerRemainingSeconds !== null && (
+                    <Text style={styles.sleepActiveText}>
+                      {Math.ceil(sleepTimerRemainingSeconds / 60)}m
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                style={styles.headerButton}
+                onPress={() => handleOpenTrackModal(currentTrack)}
+                hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+              >
+                <MoreVertical size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
           </View>
 
+          {/* TAB 1: MAIN SONG PLAYER VIEW */}
           {activeTab === 'song' ? (
             <ScrollView
               contentContainerStyle={styles.scrollContent}
@@ -298,92 +364,82 @@ export const FullScreenPlayer: React.FC = () => {
                   maximumValue={durationMs > 0 ? durationMs : 1}
                   minimumTrackTintColor={colors.primary}
                   maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
-                  thumbTintColor="#FFFFFF"
-                  onSlidingStart={() => {
-                    setIsDragging(true);
-                    setDragValue(positionMs);
-                  }}
-                  onValueChange={(val) => {
-                    setDragValue(val);
-                  }}
+                  thumbTintColor={colors.textPrimary}
+                  onSlidingStart={() => setIsDragging(true)}
+                  onValueChange={(val) => setDragValue(val)}
                   onSlidingComplete={async (val) => {
                     setIsDragging(false);
                     await seekTo(val);
                   }}
                 />
-                <View style={styles.timeLabels}>
+                <View style={styles.timeRow}>
                   <Text style={styles.timeText}>{formatTime(displayPosition)}</Text>
                   <Text style={styles.timeText}>{formatTime(durationMs)}</Text>
                 </View>
               </View>
 
-              {/* Primary Playback Controls Row: Prev, -10s, Play/Pause, +10s, Next */}
-              <View style={styles.primaryControlsContainer}>
+              {/* Playback Controls (|<<, -10s, Play/Pause, +10s, >>|) */}
+              <View style={styles.controlsContainer}>
                 {/* Previous Track */}
                 <TouchableOpacity
                   onPress={previousTrack}
-                  style={styles.skipButton}
+                  style={styles.secondaryControl}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                  activeOpacity={0.8}
                 >
-                  <SkipBack size={26} color="#FFFFFF" fill="#FFFFFF" />
+                  <SkipBack size={26} color={colors.textPrimary} />
                 </TouchableOpacity>
 
-                {/* Rewind 10 Seconds */}
+                {/* 10s Backward */}
                 <TouchableOpacity
                   onPress={() => seekBackward(10)}
-                  style={styles.seekButton}
+                  style={styles.secondaryControl}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                  activeOpacity={0.7}
                 >
-                  <RotateCcw size={26} color="#FFFFFF" strokeWidth={2.2} />
-                  <Text style={styles.seekButtonText}>10</Text>
+                  <RotateCcw size={22} color={colors.textSecondary} />
+                  <Text style={styles.seekSecondsText}>10</Text>
                 </TouchableOpacity>
 
-                {/* Prominent Center Play / Pause Floating Circle */}
+                {/* Main Play / Pause Button */}
                 <TouchableOpacity
-                  style={styles.playPauseButton}
                   onPress={togglePlayPause}
-                  activeOpacity={0.88}
+                  style={styles.playButton}
+                  activeOpacity={0.85}
                 >
                   {isLoading ? (
                     <ActivityIndicator size="small" color={colors.textDark} />
                   ) : isPlaying ? (
-                    <Pause size={30} color={colors.textDark} fill={colors.textDark} />
+                    <Pause size={32} color={colors.textDark} fill={colors.textDark} />
                   ) : (
-                    <Play size={30} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
+                    <Play size={32} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
                   )}
                 </TouchableOpacity>
 
-                {/* Forward 10 Seconds */}
+                {/* 10s Forward */}
                 <TouchableOpacity
                   onPress={() => seekForward(10)}
-                  style={styles.seekButton}
+                  style={styles.secondaryControl}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                  activeOpacity={0.7}
                 >
-                  <RotateCw size={26} color="#FFFFFF" strokeWidth={2.2} />
-                  <Text style={styles.seekButtonText}>10</Text>
+                  <RotateCw size={22} color={colors.textSecondary} />
+                  <Text style={styles.seekSecondsText}>10</Text>
                 </TouchableOpacity>
 
                 {/* Next Track */}
                 <TouchableOpacity
                   onPress={nextTrack}
-                  style={styles.skipButton}
+                  style={styles.secondaryControl}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                  activeOpacity={0.8}
                 >
-                  <SkipForward size={26} color="#FFFFFF" fill="#FFFFFF" />
+                  <SkipForward size={26} color={colors.textPrimary} />
                 </TouchableOpacity>
               </View>
 
-              {/* Secondary Controls: Shuffle & Repeat */}
-              <View style={styles.secondaryControlsContainer}>
+              {/* Shuffle & Repeat Toggles */}
+              <View style={styles.extraControlsContainer}>
                 <TouchableOpacity
                   onPress={toggleShuffle}
-                  style={styles.secondaryButton}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  activeOpacity={0.8}
+                  style={styles.extraControlBtn}
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
                   {isShuffled && <View style={styles.activeDot} />}
@@ -391,9 +447,8 @@ export const FullScreenPlayer: React.FC = () => {
 
                 <TouchableOpacity
                   onPress={toggleRepeat}
-                  style={styles.secondaryButton}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  activeOpacity={0.8}
+                  style={styles.extraControlBtn}
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   {repeatMode === 'one' ? (
                     <Repeat1 size={20} color={colors.primary} />
@@ -404,68 +459,122 @@ export const FullScreenPlayer: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* YouTube Music Style Up Next Queue & Related Songs Section */}
+              {/* YouTube Music Up Next & Similar Section (Inline) */}
               <View style={styles.queueContainer}>
+                {/* Segment Filter: Up Next vs Similar */}
                 <View style={styles.queueHeaderRow}>
-                  <View style={styles.queueHeaderTitleRow}>
-                    <ListMusic size={18} color={colors.primary} />
-                    <Text style={styles.queueSectionHeading}>Up Next</Text>
-                    <View style={styles.queueCountPill}>
-                      <Text style={styles.queueCountText}>
-                        {upcomingQueueTracks.length > 0 ? `${upcomingQueueTracks.length} in queue` : 'Auto-Mix'}
+                  <View style={styles.inlineTabPills}>
+                    <TouchableOpacity
+                      style={[
+                        styles.inlineTabPill,
+                        inlineQueueTab === 'up_next' && styles.inlineTabPillActive,
+                      ]}
+                      onPress={() => setInlineQueueTab('up_next')}
+                    >
+                      <ListMusic size={14} color={inlineQueueTab === 'up_next' ? colors.textDark : colors.textSecondary} />
+                      <Text style={[styles.inlineTabPillText, inlineQueueTab === 'up_next' && styles.inlineTabPillTextActive]}>
+                        Up Next {upcomingQueueTracks.length > 0 ? `(${upcomingQueueTracks.length})` : ''}
                       </Text>
-                    </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.inlineTabPill,
+                        inlineQueueTab === 'similar' && styles.inlineTabPillActive,
+                      ]}
+                      onPress={() => setInlineQueueTab('similar')}
+                    >
+                      <Sparkles size={14} color={inlineQueueTab === 'similar' ? colors.textDark : colors.textSecondary} />
+                      <Text style={[styles.inlineTabPillText, inlineQueueTab === 'similar' && styles.inlineTabPillTextActive]}>
+                        Similar {relatedTracks.length > 0 ? `(${relatedTracks.length})` : ''}
+                      </Text>
+                    </TouchableOpacity>
                   </View>
+
                   <TouchableOpacity
                     style={styles.queueFullButton}
-                    onPress={() => setActiveTab('queue')}
+                    onPress={() => setActiveTab(inlineQueueTab === 'similar' ? 'similar' : 'queue')}
                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
-                    <Text style={styles.queueFullButtonText}>Full Queue</Text>
+                    <Text style={styles.queueFullButtonText}>Full View</Text>
                   </TouchableOpacity>
                 </View>
 
-                {/* Playlist upcoming tracks */}
-                {upcomingQueueTracks.slice(0, 4).map((t, idx) => (
-                  <QueueTrackRow
-                    key={t.youtubeId || (t as any).id || (t as any)._id || idx}
-                    track={t}
-                    onPress={() => playTrack(t, queue)}
-                  />
-                ))}
-
-                {/* Related / Recommended Tracks like YouTube Music */}
-                {relatedTracks.length > 0 && (
+                {inlineQueueTab === 'up_next' ? (
                   <>
-                    <View style={styles.relatedSubHeader}>
-                      <Sparkles size={15} color={colors.primary} />
-                      <Text style={styles.relatedSubTitle}>Similar & Recommended Next</Text>
-                    </View>
+                    {upcomingQueueTracks.length > 0 ? (
+                      upcomingQueueTracks.slice(0, 4).map((t, idx) => (
+                        <QueueTrackRow
+                          key={getTrackIdentifier(t) || idx}
+                          track={t}
+                          onPress={() => playTrack(t, queue)}
+                          onMorePress={() => handleOpenTrackModal(t)}
+                        />
+                      ))
+                    ) : (
+                      <View style={styles.queueEmptyCard}>
+                        <Text style={styles.queueEmptyText}>End of playlist. Auto-mix will continue playing.</Text>
+                        <TouchableOpacity
+                          style={styles.switchSimilarBtn}
+                          onPress={() => setInlineQueueTab('similar')}
+                        >
+                          <Sparkles size={14} color={colors.primary} />
+                          <Text style={styles.switchSimilarBtnText}>View Similar Recommendations</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </>
+                ) : (
+                  <>
                     {relatedTracks.slice(0, 4).map((t, idx) => (
                       <QueueTrackRow
-                        key={`rel-${t.youtubeId || (t as any).id || idx}`}
+                        key={`inline-rel-${getTrackIdentifier(t) || idx}`}
                         track={t}
                         onPress={() => playTrack(t, [...queue, ...relatedTracks])}
+                        onMorePress={() => handleOpenTrackModal(t)}
                       />
                     ))}
-                  </>
-                )}
 
-                {loadingRelated && relatedTracks.length === 0 && (
-                  <View style={styles.queueLoadingBox}>
-                    <ActivityIndicator size="small" color={colors.primary} />
-                    <Text style={styles.queueLoadingText}>Loading related tracks...</Text>
-                  </View>
+                    {loadingRelated && relatedTracks.length === 0 && (
+                      <View style={styles.queueLoadingBox}>
+                        <ActivityIndicator size="small" color={colors.primary} />
+                        <Text style={styles.queueLoadingText}>Discovering similar songs...</Text>
+                      </View>
+                    )}
+                  </>
                 )}
               </View>
             </ScrollView>
           ) : activeTab === 'queue' ? (
-            /* Full Screen Queue Tab (YouTube Music Up Next Layout) */
+            /* TAB 2: FULL SCREEN UP NEXT QUEUE (YouTube Music Layout) */
             <ScrollView
               contentContainerStyle={styles.fullQueueScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* Now Playing Header Section */}
+              {/* Top View Selector: Up Next | Similar */}
+              <View style={styles.topQueueSegmentRow}>
+                <TouchableOpacity
+                  style={[styles.topSegmentPill, styles.topSegmentPillActive]}
+                  onPress={() => setActiveTab('queue')}
+                >
+                  <ListMusic size={15} color={colors.textDark} />
+                  <Text style={[styles.topSegmentPillText, styles.topSegmentPillTextActive]}>
+                    Up Next ({upcomingQueueTracks.length})
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.topSegmentPill}
+                  onPress={() => setActiveTab('similar')}
+                >
+                  <Sparkles size={15} color={colors.textSecondary} />
+                  <Text style={styles.topSegmentPillText}>
+                    Similar ({relatedTracks.length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Now Playing Section */}
               <View style={styles.queueGroupHeader}>
                 <Text style={styles.queueGroupTitle}>Now Playing</Text>
               </View>
@@ -473,73 +582,169 @@ export const FullScreenPlayer: React.FC = () => {
                 track={currentTrack}
                 isActive={true}
                 onPress={() => {}}
+                onMorePress={() => handleOpenTrackModal(currentTrack)}
               />
 
-              {/* Up Next in Current Playlist */}
+              {/* Up Next in Current Playlist / Queue */}
               <View style={styles.queueGroupHeader}>
                 <Text style={styles.queueGroupTitle}>
                   {upcomingQueueTracks.length > 0
-                    ? `Up Next in Playlist (${upcomingQueueTracks.length})`
+                    ? `Playing Next (${upcomingQueueTracks.length})`
                     : 'Up Next'}
                 </Text>
               </View>
+
               {upcomingQueueTracks.length > 0 ? (
                 upcomingQueueTracks.map((t, idx) => (
                   <QueueTrackRow
-                    key={t.youtubeId || (t as any).id || (t as any)._id || idx}
+                    key={getTrackIdentifier(t) || idx}
                     track={t}
                     onPress={() => playTrack(t, queue)}
+                    onMorePress={() => handleOpenTrackModal(t)}
                   />
                 ))
               ) : (
-                <Text style={styles.queueEmptyText}>End of playlist. Auto-mix will continue playing below.</Text>
+                <View style={styles.queueEmptyCard}>
+                  <Text style={styles.queueEmptyText}>End of playlist. Similar tracks will play next.</Text>
+                </View>
               )}
 
-              {/* Related / Auto-Mix Recommendations */}
-              <View style={styles.queueGroupHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Radio size={16} color={colors.primary} />
-                  <Text style={styles.queueGroupTitle}>
-                    {`Similar & Auto-Mix (${relatedTracks.length})`}
+              {/* Autoplay Similar Songs Preview at bottom of Queue */}
+              {relatedTracks.length > 0 && (
+                <>
+                  <View style={styles.queueGroupHeaderWithAction}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Radio size={16} color={colors.primary} />
+                      <Text style={styles.queueGroupTitle}>Autoplay Similar</Text>
+                    </View>
+                    <TouchableOpacity onPress={() => setActiveTab('similar')}>
+                      <Text style={styles.viewAllText}>View All ({relatedTracks.length})</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {relatedTracks.slice(0, 5).map((t, idx) => (
+                    <QueueTrackRow
+                      key={`q-rel-${getTrackIdentifier(t) || idx}`}
+                      track={t}
+                      onPress={() => playTrack(t, [...queue, ...relatedTracks])}
+                      onMorePress={() => handleOpenTrackModal(t)}
+                    />
+                  ))}
+                </>
+              )}
+            </ScrollView>
+          ) : activeTab === 'similar' ? (
+            /* TAB 3: FULL SCREEN SIMILAR & AUTO-MIX (YouTube Music Layout) */
+            <ScrollView
+              contentContainerStyle={styles.fullQueueScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Top View Selector: Up Next | Similar */}
+              <View style={styles.topQueueSegmentRow}>
+                <TouchableOpacity
+                  style={styles.topSegmentPill}
+                  onPress={() => setActiveTab('queue')}
+                >
+                  <ListMusic size={15} color={colors.textSecondary} />
+                  <Text style={styles.topSegmentPillText}>
+                    Up Next ({upcomingQueueTracks.length})
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.topSegmentPill, styles.topSegmentPillActive]}
+                  onPress={() => setActiveTab('similar')}
+                >
+                  <Sparkles size={15} color={colors.textDark} />
+                  <Text style={[styles.topSegmentPillText, styles.topSegmentPillTextActive]}>
+                    Similar ({relatedTracks.length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Similar Radio Header Banner */}
+              <View style={styles.similarBannerCard}>
+                <View style={styles.similarBannerInfo}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <Radio size={16} color={colors.primary} />
+                    <Text style={styles.similarBannerTag}>YouTube Music Auto-Mix</Text>
+                  </View>
+                  <Text style={styles.similarBannerTitle}>Similar to "{currentTrack.title}"</Text>
+                  <Text style={styles.similarBannerSub}>
+                    Continuous algorithmic mix inspired by {currentTrack.artist || 'this track'}
                   </Text>
                 </View>
+
+                {/* Banner Actions: Start Mix / Add All */}
+                <View style={styles.similarBannerActions}>
+                  <TouchableOpacity
+                    style={styles.startMixBtn}
+                    activeOpacity={0.85}
+                    onPress={() => startMix(currentTrack)}
+                  >
+                    <Radio size={16} color={colors.textDark} />
+                    <Text style={styles.startMixBtnText}>Start Radio</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.addAllBtn}
+                    activeOpacity={0.85}
+                    onPress={handleAddAllSimilarToQueue}
+                  >
+                    <Plus size={16} color={colors.textPrimary} />
+                    <Text style={styles.addAllBtnText}>Add All to Queue</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
+
+              {/* Recommendations List */}
+              <View style={styles.queueGroupHeader}>
+                <Text style={styles.queueGroupTitle}>Recommended Tracks</Text>
+              </View>
+
               {loadingRelated ? (
                 <View style={styles.queueLoadingBox}>
                   <ActivityIndicator size="small" color={colors.primary} />
-                  <Text style={styles.queueLoadingText}>Loading auto-mix queue...</Text>
+                  <Text style={styles.queueLoadingText}>Fetching YouTube Music recommendations...</Text>
                 </View>
               ) : relatedTracks.length > 0 ? (
                 relatedTracks.map((t, idx) => (
                   <QueueTrackRow
-                    key={`full-rel-${t.youtubeId || (t as any).id || idx}`}
+                    key={`sim-row-${getTrackIdentifier(t) || idx}`}
                     track={t}
                     onPress={() => playTrack(t, [...queue, ...relatedTracks])}
+                    onMorePress={() => handleOpenTrackModal(t)}
                   />
                 ))
               ) : (
-                <Text style={styles.queueEmptyText}>No additional recommendations found.</Text>
+                <Text style={styles.queueEmptyText}>No similar tracks found for this song.</Text>
               )}
             </ScrollView>
           ) : (
-            /* Full Lyrics View */
+            /* TAB 4: FULL LYRICS VIEW */
             <ScrollView
               contentContainerStyle={styles.lyricsScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {loadingLyrics ? (
-                <View style={styles.lyricsLoadingBox}>
-                  <ActivityIndicator size="large" color={colors.primary} />
-                  <Text style={styles.lyricsLoadingText}>Loading lyrics...</Text>
-                </View>
-              ) : (
-                <View style={styles.lyricsBox}>
-                  <Text style={styles.lyricsHeading}>{currentTrack.title}</Text>
-                  <Text style={styles.lyricsBodyText}>{lyrics}</Text>
-                </View>
-              )}
+              <Text style={styles.lyricsTrackTitle}>{currentTrack.title}</Text>
+              <Text style={styles.lyricsTrackArtist}>{currentTrack.artist}</Text>
+
+              <View style={styles.lyricsTextBox}>
+                {loadingLyrics ? (
+                  <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 60 }} />
+                ) : (
+                  <Text style={styles.lyricsMainText}>{lyrics}</Text>
+                )}
+              </View>
             </ScrollView>
           )}
+
+          {/* YouTube Music Three-Dots Action & Sleep Timer Modal */}
+          <TrackActionModal
+            visible={showTrackModal}
+            track={selectedModalTrack || currentTrack}
+            onClose={() => setShowTrackModal(false)}
+          />
         </SafeAreaView>
       </LinearGradient>
     </Modal>
@@ -557,24 +762,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   headerButton: {
     padding: 6,
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sleepActivePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.primaryMuted,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.full,
+  },
+  sleepActiveText: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '700',
   },
   tabSwitcher: {
     flexDirection: 'row',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: radii.full,
-    padding: 3,
+    padding: 2.5,
   },
   tabButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
     borderRadius: radii.full,
   },
   tabButtonActive: {
@@ -582,7 +806,7 @@ const styles = StyleSheet.create({
   },
   tabButtonText: {
     color: colors.textSecondary,
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '700',
   },
   tabButtonTextActive: {
@@ -599,12 +823,12 @@ const styles = StyleSheet.create({
     height: ARTWORK_SIZE,
     borderRadius: radii.xl,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.65,
-    shadowRadius: 24,
-    elevation: 16,
     backgroundColor: colors.bgElevated,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
   },
   artwork: {
     width: '100%',
@@ -616,6 +840,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     width: '100%',
     marginTop: 24,
+    paddingHorizontal: 4,
   },
   trackInfo: {
     flex: 1,
@@ -625,45 +850,44 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 21,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.3,
+    marginBottom: 4,
   },
   artistRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 5,
   },
   artist: {
     color: colors.textSecondary,
     fontSize: 15,
     fontWeight: '500',
-    maxWidth: '75%',
+    flexShrink: 1,
   },
   qualityBadge: {
-    backgroundColor: colors.primaryMuted,
-    borderWidth: 1,
-    borderColor: colors.borderActive,
+    backgroundColor: 'rgba(25, 198, 106, 0.14)',
     paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: radii.xs + 2,
+    paddingVertical: 2,
+    borderRadius: 4,
   },
   qualityText: {
     color: colors.primary,
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '800',
+    letterSpacing: 0.4,
   },
   heartButton: {
     padding: 6,
   },
   sliderContainer: {
     width: '100%',
-    marginTop: 20,
+    marginTop: 22,
   },
   slider: {
     width: '100%',
     height: 40,
   },
-  timeLabels: {
+  timeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: 4,
@@ -674,71 +898,67 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
   },
-  primaryControlsContainer: {
+  controlsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
     marginTop: 18,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
   },
-  skipButton: {
-    padding: 10,
-  },
-  seekButton: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 10,
-  },
-  seekButtonText: {
-    position: 'absolute',
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '900',
-    top: 17,
-  },
-  playPauseButton: {
-    width: 66,
-    height: 66,
-    borderRadius: 33,
+  playButton: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    elevation: 6,
     shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 6 },
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowRadius: 10,
   },
-  secondaryControlsContainer: {
-    flexDirection: 'row',
+  secondaryControl: {
     alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8,
+    position: 'relative',
+  },
+  seekSecondsText: {
+    position: 'absolute',
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    top: 13,
+  },
+  extraControlsContainer: {
+    flexDirection: 'row',
     justifyContent: 'space-between',
     width: '100%',
-    marginTop: 24,
-    paddingHorizontal: 12,
+    marginTop: 20,
+    paddingHorizontal: 24,
   },
-  secondaryButton: {
-    padding: 10,
+  extraControlBtn: {
+    padding: 8,
     position: 'relative',
-    alignItems: 'center',
   },
   activeDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.primary,
+    alignSelf: 'center',
     position: 'absolute',
     bottom: 2,
   },
-  // Up Next / Queue Section Styles (YouTube Music Layout)
+  // Up Next / Similar Inline Section Styles
   queueContainer: {
     width: '100%',
     backgroundColor: colors.bgElevated,
     borderRadius: radii.xl,
-    padding: 18,
-    marginTop: 28,
+    padding: 16,
+    marginTop: 26,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
@@ -748,26 +968,31 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 12,
   },
-  queueHeaderTitleRow: {
+  inlineTabPills: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: radii.full,
+    padding: 2.5,
+    gap: 2,
+  },
+  inlineTabPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  queueSectionHeading: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  queueCountPill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
     borderRadius: radii.full,
   },
-  queueCountText: {
+  inlineTabPillActive: {
+    backgroundColor: colors.primary,
+  },
+  inlineTabPillText: {
     color: colors.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  inlineTabPillTextActive: {
+    color: colors.textDark,
   },
   queueFullButton: {
     paddingVertical: 4,
@@ -838,20 +1063,10 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 12,
     fontWeight: '500',
+    marginRight: 4,
   },
-  relatedSubHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 18,
-    marginBottom: 10,
-    paddingHorizontal: 6,
-  },
-  relatedSubTitle: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+  queueMoreBtn: {
+    padding: 6,
   },
   queueLoadingBox: {
     paddingVertical: 20,
@@ -862,14 +1077,73 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
   },
+  queueEmptyCard: {
+    paddingVertical: 16,
+    alignItems: 'center',
+  },
+  queueEmptyText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  switchSimilarBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primaryMuted,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: radii.full,
+  },
+  switchSimilarBtnText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   // Full Queue Scroll View
   fullQueueScrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingVertical: 14,
     paddingBottom: 60,
   },
+  topQueueSegmentRow: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: radii.full,
+    padding: 3,
+    marginBottom: 16,
+    alignSelf: 'center',
+  },
+  topSegmentPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 16,
+    borderRadius: radii.full,
+  },
+  topSegmentPillActive: {
+    backgroundColor: colors.primary,
+  },
+  topSegmentPillText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  topSegmentPillTextActive: {
+    color: colors.textDark,
+  },
   queueGroupHeader: {
-    marginTop: 20,
+    marginTop: 18,
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  queueGroupHeaderWithAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 22,
     marginBottom: 10,
     paddingHorizontal: 4,
   },
@@ -878,41 +1152,98 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
   },
-  queueEmptyText: {
-    color: colors.textMuted,
+  viewAllText: {
+    color: colors.primary,
     fontSize: 13,
-    paddingHorizontal: 6,
-    marginVertical: 8,
+    fontWeight: '700',
+  },
+  // Similar Screen Header Banner
+  similarBannerCard: {
+    backgroundColor: colors.bgElevated,
+    borderRadius: radii.lg,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.25)',
+  },
+  similarBannerInfo: {
+    marginBottom: 14,
+  },
+  similarBannerTag: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  similarBannerTitle: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 3,
+  },
+  similarBannerSub: {
+    color: colors.textSecondary,
+    fontSize: 12.5,
+  },
+  similarBannerActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  startMixBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: radii.full,
+  },
+  startMixBtnText: {
+    color: colors.textDark,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  addAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: radii.full,
+  },
+  addAllBtnText: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
   },
   // Full Lyrics View
   lyricsScrollContent: {
     paddingHorizontal: 24,
     paddingVertical: 20,
-    paddingBottom: 60,
-  },
-  lyricsLoadingBox: {
-    paddingTop: 80,
     alignItems: 'center',
-    gap: 12,
   },
-  lyricsLoadingText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-  },
-  lyricsBox: {
-    paddingVertical: 10,
-  },
-  lyricsHeading: {
-    color: colors.textPrimary,
-    fontSize: 20,
-    fontWeight: '800',
-    marginBottom: 20,
-  },
-  lyricsBodyText: {
+  lyricsTrackTitle: {
     color: colors.textPrimary,
     fontSize: 18,
-    lineHeight: 30,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  lyricsTrackArtist: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  lyricsTextBox: {
+    width: '100%',
+    paddingBottom: 40,
+  },
+  lyricsMainText: {
+    color: colors.textPrimary,
+    fontSize: 18,
+    lineHeight: 34,
     fontWeight: '600',
-    opacity: 0.88,
+    textAlign: 'center',
   },
 });
