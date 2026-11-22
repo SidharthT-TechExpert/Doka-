@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Doka - Pure Music & Video</title>
+  <title>Doga - Pure Music & Video</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%231db954'><circle cx='12' cy='12' r='10'/><polygon points='10,8 16,12 10,16' fill='%23000'/></svg>" />
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -1613,7 +1613,7 @@
     <div class="header-left">
       <div class="brand-logo" onclick="showPlaylistView()">
         <i data-lucide="radio" size="24"></i>
-        <span>Doka</span>
+        <span>Doga</span>
       </div>
       <span class="brand-tag">AD-FREE</span>
     </div>
@@ -1621,7 +1621,7 @@
     <div class="header-center">
       <div class="search-box-header">
         <i data-lucide="search" size="18" color="#a7a7a7"></i>
-        <input type="text" id="header-search-input" placeholder="Search songs, albums, artists on Doka..." onkeyup="onSearchInput(event)" />
+        <input type="text" id="header-search-input" placeholder="Search songs, albums, artists on Doga..." onkeyup="onSearchInput(event)" />
       </div>
     </div>
 
@@ -1678,7 +1678,7 @@
             <span class="hero-tag">Playlist</span>
             <h1 class="hero-title" id="playlist-heading">Favorite</h1>
             <div class="hero-meta">
-              <b>Doka Engine</b> • <span id="playlist-song-count">42 songs</span> • <span class="brand-tag">MongoDB Synced</span>
+              <b>Doga Engine</b> • <span id="playlist-song-count">42 songs</span> • <span class="brand-tag">MongoDB Synced</span>
             </div>
           </div>
         </div>
@@ -1761,7 +1761,7 @@
           <div class="np-meta-area">
             <div class="np-song-info">
               <div class="np-title" id="np-song-title">Select a track to play</div>
-              <div class="np-artist-album" id="np-song-subtitle">Doka Pure Audio</div>
+              <div class="np-artist-album" id="np-song-subtitle">Doga Pure Audio</div>
             </div>
 
             <div class="np-actions">
@@ -1898,7 +1898,7 @@
       
       <div class="player-text-block" onclick="showNowPlayingView()" title="Expand Now Playing Screen">
         <div class="player-song-title" id="player-bar-title">Select a track to play</div>
-        <div class="player-song-artist" id="player-bar-artist">Doka Player</div>
+        <div class="player-song-artist" id="player-bar-artist">Doga Player</div>
       </div>
 
       <button class="control-icon-btn" id="player-bar-like" onclick="toggleLikeCurrent()" title="Save to Liked">
@@ -1990,7 +1990,7 @@
 
     function getPinnedPlaylistIds() {
       try {
-        const raw = localStorage.getItem('doka_pinned_playlists');
+        const raw = localStorage.getItem('doga_pinned_playlists') || localStorage.getItem('doka_pinned_playlists');
         return raw ? JSON.parse(raw) : [];
       } catch (e) {
         return [];
@@ -1999,7 +1999,7 @@
 
     function setPinnedPlaylistIds(ids) {
       try {
-        localStorage.setItem('doka_pinned_playlists', JSON.stringify(ids));
+        localStorage.setItem('doga_pinned_playlists', JSON.stringify(ids));
       } catch (e) {}
     }
 

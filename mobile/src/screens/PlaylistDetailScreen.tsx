@@ -112,7 +112,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             ) : null}
 
             <Text style={styles.meta}>
-              Doka Engine • {tracks.length} songs • 100% Ad-Free
+              Doga Engine • {tracks.length} songs • 100% Ad-Free
             </Text>
           </View>
         </LinearGradient>

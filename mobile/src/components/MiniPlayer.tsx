@@ -45,7 +45,7 @@ export const MiniPlayer: React.FC = () => {
             {currentTrack.title}
           </Text>
           <Text style={styles.artist} numberOfLines={1}>
-            {currentTrack.artist || 'Doka Pure Music'}
+            {currentTrack.artist || 'Doga Pure Music'}
           </Text>
         </View>
 

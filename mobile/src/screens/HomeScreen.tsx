@@ -1,20 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
   ScrollView,
+  FlatList,
   TouchableOpacity,
   Image,
   StyleSheet,
   SafeAreaView,
   RefreshControl,
   StatusBar,
+  Platform,
 } from 'react-native';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
-import { PlusCircle, Sparkles, Music, Play, Radio, Flame } from 'lucide-react-native';
+import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart } from 'lucide-react-native';
 
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
 
@@ -25,9 +27,11 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
 
-  const { playTrack } = usePlayerStore();
+  // Selective store subscription to prevent full-screen re-renders on every playback tick
+  const playTrack = usePlayerStore((s) => s.playTrack);
+  const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const [plist, tracks] = await Promise.all([
         MusicApi.getPlaylists(),
@@ -38,17 +42,17 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     } catch (err) {
       console.warn('Load home error:', err);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await loadData();
     setRefreshing(false);
-  };
+  }, [loadData]);
 
   const getGreeting = () => {
     const hours = new Date().getHours();
@@ -57,26 +61,47 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return 'Good evening';
   };
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#1DB954"
-          />
-        }
-      >
+  // Filter tracks based on selected pill
+  const filteredTracks = useMemo(() => {
+    if (selectedPill === 'All' || selectedPill === 'Music') return topTracks;
+    const term = selectedPill.toLowerCase();
+    return topTracks.filter((t) => {
+      const title = (t.title || '').toLowerCase();
+      const artist = (t.artist || '').toLowerCase();
+      return title.includes(term) || artist.includes(term);
+    });
+  }, [topTracks, selectedPill]);
+
+  const renderTrackItem = useCallback(
+    ({ item, index }: { item: TrackData; index: number }) => (
+      <TrackItem track={item} index={index} queue={filteredTracks.length > 0 ? filteredTracks : topTracks} />
+    ),
+    [filteredTracks, topTracks],
+  );
+
+  const keyExtractor = useCallback(
+    (item: TrackData, index: number) => item.youtubeId || (item as any).id || (item as any)._id || String(index),
+    [],
+  );
+
+  const getItemLayout = useCallback(
+    (_: any, index: number) => ({
+      length: 64,
+      offset: 64 * index,
+      index,
+    }),
+    [],
+  );
+
+  const renderHeader = useMemo(() => {
+    return (
+      <View>
         {/* Brand & Greeting Bar */}
         <View style={styles.header}>
           <View>
             <View style={styles.brandRow}>
-              <Radio size={20} color="#1DB954" strokeWidth={2.5} />
-              <Text style={styles.brandName}>Doka</Text>
+              <Radio size={22} color="#1DB954" strokeWidth={2.5} />
+              <Text style={styles.brandName}>Doga</Text>
               <View style={styles.adFreeBadge}>
                 <Text style={styles.adFreeText}>100% AD-FREE</Text>
               </View>
@@ -89,7 +114,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             onPress={() => setShowImportModal(true)}
             activeOpacity={0.8}
           >
-            <PlusCircle size={22} color="#1DB954" />
+            <PlusCircle size={20} color="#1DB954" />
             <Text style={styles.importButtonText}>Import</Text>
           </TouchableOpacity>
         </View>
@@ -117,9 +142,24 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           })}
         </ScrollView>
 
-        {/* Spotify "Good Evening" 2x3 Grid */}
+        {/* Spotify "Good Afternoon" 2x3 Grid */}
         <View style={styles.gridContainer}>
-          {playlists.slice(0, 6).map((item) => (
+          {/* Liked Songs Tile */}
+          <TouchableOpacity
+            style={styles.gridItem}
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('Library')}
+          >
+            <View style={[styles.gridImage, styles.likedSongsBox]}>
+              <Heart size={22} color="#FFFFFF" fill="#FFFFFF" />
+            </View>
+            <Text style={styles.gridText} numberOfLines={1}>
+              Liked Songs ({likedTrackIds.length})
+            </Text>
+          </TouchableOpacity>
+
+          {/* User Playlists */}
+          {playlists.slice(0, 5).map((item) => (
             <TouchableOpacity
               key={item._id}
               style={styles.gridItem}
@@ -140,7 +180,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           ))}
         </View>
 
-        {/* Horizontal Carousel: Featured Tracks */}
+        {/* Horizontal Carousel: Trending & Quick Picks */}
         {topTracks.length > 0 && (
           <View style={styles.carouselSection}>
             <View style={styles.sectionHeader}>
@@ -175,7 +215,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                     {track.title}
                   </Text>
                   <Text style={styles.cardArtist} numberOfLines={1}>
-                    {track.artist || 'Doka Music'}
+                    {track.artist || 'Doga Music'}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -183,25 +223,54 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </View>
         )}
 
-        {/* Featured / Trending Section */}
+        {/* Featured / All Songs Section Header */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
             <Sparkles size={20} color="#1DB954" />
-            <Text style={styles.sectionTitle}>All Songs</Text>
+            <Text style={styles.sectionTitle}>
+              {selectedPill === 'All' ? 'All Songs' : `${selectedPill} Songs`}
+            </Text>
           </View>
-          <Text style={styles.songCountBadge}>{topTracks.length} tracks</Text>
+          <Text style={styles.songCountBadge}>{filteredTracks.length} tracks</Text>
         </View>
+      </View>
+    );
+  }, [
+    playlists,
+    likedTrackIds.length,
+    selectedPill,
+    topTracks,
+    filteredTracks.length,
+    navigation,
+    playTrack,
+  ]);
 
-        <View style={styles.tracksList}>
-          {topTracks.map((track, i) => (
-            <TrackItem
-              key={track.youtubeId || (track as any).id || i}
-              track={track}
-              queue={topTracks}
-            />
-          ))}
-        </View>
-      </ScrollView>
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
+
+      {/* High Performance Virtualized List */}
+      <FlatList
+        data={filteredTracks}
+        renderItem={renderTrackItem}
+        keyExtractor={keyExtractor}
+        ListHeaderComponent={renderHeader}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
+        getItemLayout={getItemLayout}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#1DB954"
+            colors={['#1DB954']}
+          />
+        }
+      />
 
       {/* Import Modal */}
       <ImportPlaylistModal
@@ -222,7 +291,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0a0a0a',
   },
   scrollContent: {
-    paddingBottom: 120,
+    paddingBottom: 130,
   },
   header: {
     flexDirection: 'row',
@@ -240,7 +309,7 @@ const styles = StyleSheet.create({
   },
   brandName: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '900',
     letterSpacing: -0.5,
   },
@@ -248,7 +317,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(29, 185, 84, 0.15)',
     borderColor: '#1DB954',
     borderWidth: 1,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 8,
   },
@@ -327,6 +396,11 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
   },
+  likedSongsBox: {
+    backgroundColor: '#4e148c',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   gridFallback: {
     backgroundColor: '#282828',
     alignItems: 'center',
@@ -341,14 +415,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   carouselSection: {
-    marginTop: 26,
+    marginTop: 24,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    marginTop: 24,
+    marginTop: 22,
     marginBottom: 12,
   },
   sectionTitleRow: {
@@ -414,8 +488,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
     fontWeight: '400',
-  },
-  tracksList: {
-    width: '100%',
   },
 });

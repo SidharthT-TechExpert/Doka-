@@ -10,13 +10,17 @@ interface TrackItemProps {
   queue?: TrackData[];
 }
 
-export const TrackItem: React.FC<TrackItemProps> = ({ track, index, queue }) => {
-  const { currentTrack, isPlaying, playTrack, likedTrackIds, toggleLike } = usePlayerStore();
-
+export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, queue }) => {
   const trackId = track.youtubeId || (track as any).id;
-  const currentId = currentTrack ? (currentTrack.youtubeId || (currentTrack as any).id) : null;
-  const isCurrent = currentId === trackId;
-  const isLiked = likedTrackIds.includes(trackId);
+
+  const isCurrent = usePlayerStore((s) => {
+    const curId = s.currentTrack ? (s.currentTrack.youtubeId || (s.currentTrack as any).id) : null;
+    return curId === trackId;
+  });
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isLiked = usePlayerStore((s) => s.likedTrackIds.includes(trackId));
+  const playTrack = usePlayerStore((s) => s.playTrack);
+  const toggleLike = usePlayerStore((s) => s.toggleLike);
 
   return (
     <TouchableOpacity
@@ -79,7 +83,7 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, queue }) => 
       </TouchableOpacity>
     </TouchableOpacity>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

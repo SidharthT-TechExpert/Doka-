@@ -30,10 +30,13 @@ import {
   FileText,
   Music2,
   Share2,
+  RotateCcw,
+  RotateCw,
+  Sparkles,
 } from 'lucide-react-native';
 
 const { width } = Dimensions.get('window');
-const ARTWORK_SIZE = width - 56;
+const ARTWORK_SIZE = Math.min(width - 56, 360);
 
 export const FullScreenPlayer: React.FC = () => {
   const {
@@ -51,6 +54,8 @@ export const FullScreenPlayer: React.FC = () => {
     nextTrack,
     previousTrack,
     seekTo,
+    seekForward,
+    seekBackward,
     toggleLike,
     toggleShuffle,
     toggleRepeat,
@@ -60,7 +65,11 @@ export const FullScreenPlayer: React.FC = () => {
   const [lyrics, setLyrics] = useState<string | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
 
-  const trackId = currentTrack ? (currentTrack.youtubeId || (currentTrack as any).id) : '';
+  // Local drag state for smooth, unhindered scrubber dragging
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragValue, setDragValue] = useState(0);
+
+  const trackId = currentTrack ? (currentTrack.youtubeId || (currentTrack as any).id || (currentTrack as any)._id) : '';
   const isLiked = likedTrackIds.includes(trackId);
 
   // Fetch lyrics when track changes
@@ -87,6 +96,8 @@ export const FullScreenPlayer: React.FC = () => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
+  const displayPosition = isDragging ? dragValue : positionMs;
+
   return (
     <Modal
       visible={isFullScreen}
@@ -105,6 +116,7 @@ export const FullScreenPlayer: React.FC = () => {
             <TouchableOpacity
               style={styles.headerButton}
               onPress={() => setFullScreen(false)}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
               <ChevronDown size={28} color="#FFFFFF" />
             </TouchableOpacity>
@@ -114,6 +126,7 @@ export const FullScreenPlayer: React.FC = () => {
               <TouchableOpacity
                 style={[styles.tabButton, activeTab === 'song' && styles.tabButtonActive]}
                 onPress={() => setActiveTab('song')}
+                activeOpacity={0.8}
               >
                 <Music2 size={14} color={activeTab === 'song' ? '#FFFFFF' : '#888888'} />
                 <Text style={[styles.tabButtonText, activeTab === 'song' && styles.tabButtonTextActive]}>
@@ -123,6 +136,7 @@ export const FullScreenPlayer: React.FC = () => {
               <TouchableOpacity
                 style={[styles.tabButton, activeTab === 'lyrics' && styles.tabButtonActive]}
                 onPress={() => setActiveTab('lyrics')}
+                activeOpacity={0.8}
               >
                 <FileText size={14} color={activeTab === 'lyrics' ? '#FFFFFF' : '#888888'} />
                 <Text style={[styles.tabButtonText, activeTab === 'lyrics' && styles.tabButtonTextActive]}>
@@ -131,7 +145,10 @@ export const FullScreenPlayer: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={styles.headerButton}>
+            <TouchableOpacity
+              style={styles.headerButton}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
               <MoreVertical size={24} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
@@ -150,15 +167,20 @@ export const FullScreenPlayer: React.FC = () => {
                 />
               </View>
 
-              {/* Track Metadata & Heart Button */}
+              {/* Track Metadata & Direct Audio Badge */}
               <View style={styles.metadataContainer}>
                 <View style={styles.trackInfo}>
                   <Text style={styles.title} numberOfLines={1}>
                     {currentTrack.title}
                   </Text>
-                  <Text style={styles.artist} numberOfLines={1}>
-                    {currentTrack.artist || 'Doka Pure Music'}
-                  </Text>
+                  <View style={styles.artistRow}>
+                    <Text style={styles.artist} numberOfLines={1}>
+                      {currentTrack.artist || 'Doga Pure Music'}
+                    </Text>
+                    <View style={styles.qualityBadge}>
+                      <Text style={styles.qualityText}>320K HQ</Text>
+                    </View>
+                  </View>
                 </View>
 
                 <TouchableOpacity
@@ -174,42 +196,58 @@ export const FullScreenPlayer: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* Scrubber / Slider */}
+              {/* Scrubber / Slider with Real-time Seeking */}
               <View style={styles.sliderContainer}>
                 <Slider
                   style={styles.slider}
-                  value={positionMs}
+                  value={displayPosition}
                   minimumValue={0}
                   maximumValue={durationMs > 0 ? durationMs : 1}
                   minimumTrackTintColor="#1DB954"
                   maximumTrackTintColor="rgba(255, 255, 255, 0.2)"
                   thumbTintColor="#FFFFFF"
-                  onSlidingComplete={seekTo}
+                  onSlidingStart={() => {
+                    setIsDragging(true);
+                    setDragValue(positionMs);
+                  }}
+                  onValueChange={(val) => {
+                    setDragValue(val);
+                  }}
+                  onSlidingComplete={async (val) => {
+                    setIsDragging(false);
+                    await seekTo(val);
+                  }}
                 />
                 <View style={styles.timeLabels}>
-                  <Text style={styles.timeText}>{formatTime(positionMs)}</Text>
+                  <Text style={styles.timeText}>{formatTime(displayPosition)}</Text>
                   <Text style={styles.timeText}>{formatTime(durationMs)}</Text>
                 </View>
               </View>
 
-              {/* Playback Controls Row */}
-              <View style={styles.controlsContainer}>
-                <TouchableOpacity
-                  onPress={toggleShuffle}
-                  style={styles.controlIconWrapper}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                >
-                  <Shuffle size={22} color={isShuffled ? '#1DB954' : '#8E8E93'} />
-                  {isShuffled && <View style={styles.activeDot} />}
-                </TouchableOpacity>
-
+              {/* Primary Playback Controls Row: Prev, -10s, Play/Pause, +10s, Next */}
+              <View style={styles.primaryControlsContainer}>
+                {/* Previous Track */}
                 <TouchableOpacity
                   onPress={previousTrack}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  style={styles.skipButton}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  activeOpacity={0.8}
                 >
-                  <SkipBack size={32} color="#FFFFFF" fill="#FFFFFF" />
+                  <SkipBack size={28} color="#FFFFFF" fill="#FFFFFF" />
                 </TouchableOpacity>
 
+                {/* Rewind 10 Seconds */}
+                <TouchableOpacity
+                  onPress={() => seekBackward(10)}
+                  style={styles.seekButton}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  activeOpacity={0.7}
+                >
+                  <RotateCcw size={28} color="#FFFFFF" strokeWidth={2.2} />
+                  <Text style={styles.seekButtonText}>10</Text>
+                </TouchableOpacity>
+
+                {/* Main Play / Pause Button */}
                 <TouchableOpacity
                   style={styles.playPauseButton}
                   onPress={togglePlayPause}
@@ -218,28 +256,56 @@ export const FullScreenPlayer: React.FC = () => {
                   {isLoading ? (
                     <ActivityIndicator size="small" color="#000000" />
                   ) : isPlaying ? (
-                    <Pause size={30} color="#000000" fill="#000000" />
+                    <Pause size={32} color="#000000" fill="#000000" />
                   ) : (
-                    <Play size={30} color="#000000" fill="#000000" style={{ marginLeft: 3 }} />
+                    <Play size={32} color="#000000" fill="#000000" style={{ marginLeft: 3 }} />
                   )}
                 </TouchableOpacity>
 
+                {/* Forward 10 Seconds */}
+                <TouchableOpacity
+                  onPress={() => seekForward(10)}
+                  style={styles.seekButton}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  activeOpacity={0.7}
+                >
+                  <RotateCw size={28} color="#FFFFFF" strokeWidth={2.2} />
+                  <Text style={styles.seekButtonText}>10</Text>
+                </TouchableOpacity>
+
+                {/* Next Track */}
                 <TouchableOpacity
                   onPress={nextTrack}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  style={styles.skipButton}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  activeOpacity={0.8}
                 >
-                  <SkipForward size={32} color="#FFFFFF" fill="#FFFFFF" />
+                  <SkipForward size={28} color="#FFFFFF" fill="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Secondary Controls Row: Shuffle & Repeat */}
+              <View style={styles.secondaryControlsContainer}>
+                <TouchableOpacity
+                  onPress={toggleShuffle}
+                  style={styles.secondaryButton}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  activeOpacity={0.8}
+                >
+                  <Shuffle size={20} color={isShuffled ? '#1DB954' : '#8E8E93'} />
+                  {isShuffled && <View style={styles.activeDot} />}
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={toggleRepeat}
-                  style={styles.controlIconWrapper}
+                  style={styles.secondaryButton}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  activeOpacity={0.8}
                 >
                   {repeatMode === 'one' ? (
-                    <Repeat1 size={22} color="#1DB954" />
+                    <Repeat1 size={20} color="#1DB954" />
                   ) : (
-                    <Repeat size={22} color={repeatMode === 'all' ? '#1DB954' : '#8E8E93'} />
+                    <Repeat size={20} color={repeatMode === 'all' ? '#1DB954' : '#8E8E93'} />
                   )}
                   {repeatMode !== 'off' && <View style={styles.activeDot} />}
                 </TouchableOpacity>
@@ -252,11 +318,14 @@ export const FullScreenPlayer: React.FC = () => {
                 onPress={() => setActiveTab('lyrics')}
               >
                 <View style={styles.lyricsSnippetHeader}>
-                  <Text style={styles.lyricsSnippetTitle}>Lyrics</Text>
+                  <View style={styles.lyricsSnippetTitleRow}>
+                    <Sparkles size={16} color="#1DB954" />
+                    <Text style={styles.lyricsSnippetTitle}>Lyrics</Text>
+                  </View>
                   <Text style={styles.lyricsSnippetOpen}>Show Full</Text>
                 </View>
                 <Text style={styles.lyricsSnippetText} numberOfLines={2}>
-                  Tap to view synchronized lyrics on Doka...
+                  Tap to view synchronized lyrics on Doga...
                 </Text>
               </TouchableOpacity>
             </ScrollView>
@@ -333,7 +402,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   artworkContainer: {
-    marginTop: 18,
+    marginTop: 14,
     width: ARTWORK_SIZE,
     height: ARTWORK_SIZE,
     borderRadius: 16,
@@ -354,7 +423,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
-    marginTop: 28,
+    marginTop: 24,
   },
   trackInfo: {
     flex: 1,
@@ -366,18 +435,38 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.4,
   },
+  artistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
   artist: {
     color: '#B3B3B3',
     fontSize: 15,
-    marginTop: 4,
     fontWeight: '500',
+    maxWidth: '75%',
+  },
+  qualityBadge: {
+    backgroundColor: 'rgba(29, 185, 84, 0.15)',
+    borderColor: '#1DB954',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  qualityText: {
+    color: '#1DB954',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   heartButton: {
     padding: 4,
   },
   sliderContainer: {
     width: '100%',
-    marginTop: 20,
+    marginTop: 16,
   },
   slider: {
     width: '100%',
@@ -393,24 +482,30 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  controlsContainer: {
+  primaryControlsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
-    marginTop: 16,
-    paddingHorizontal: 4,
+    marginTop: 14,
+    paddingHorizontal: 8,
   },
-  controlIconWrapper: {
+  skipButton: {
+    padding: 8,
+  },
+  seekButton: {
+    position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
+    width: 44,
+    height: 44,
   },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#1DB954',
-    marginTop: 4,
+  seekButtonText: {
+    position: 'absolute',
+    fontSize: 8,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    top: 17,
   },
   playPauseButton: {
     width: 68,
@@ -425,12 +520,32 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 8,
   },
+  secondaryControlsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    marginTop: 14,
+    paddingHorizontal: 36,
+  },
+  secondaryButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8,
+  },
+  activeDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#1DB954',
+    marginTop: 4,
+  },
   lyricsSnippetCard: {
     width: '100%',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 14,
     padding: 16,
-    marginTop: 28,
+    marginTop: 22,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
@@ -438,6 +553,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  lyricsSnippetTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   lyricsSnippetTitle: {
     color: '#FFFFFF',

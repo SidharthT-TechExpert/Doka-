@@ -21,6 +21,8 @@ interface PlayerState {
   nextTrack: () => Promise<void>;
   previousTrack: () => Promise<void>;
   seekTo: (positionMs: number) => Promise<void>;
+  seekForward: (seconds?: number) => Promise<void>;
+  seekBackward: (seconds?: number) => Promise<void>;
   setFullScreen: (open: boolean) => void;
   toggleLike: (youtubeId: string) => void;
   toggleShuffle: () => void;
@@ -126,7 +128,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     nextTrack: async () => {
-      const { queue, currentIndex, repeatMode, playTrack, isShuffled } = get();
+      const { queue, currentIndex, currentTrack, repeatMode, playTrack, isShuffled } = get();
       if (queue.length === 0) return;
 
       if (repeatMode === 'one' && queue[currentIndex]) {
@@ -141,7 +143,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return playTrack(queue[randIdx]);
       }
 
-      const nextIndex = currentIndex + 1;
+      let curIdx = currentIndex;
+      if (curIdx < 0 && currentTrack) {
+        const curId = currentTrack.youtubeId || (currentTrack as any).id || (currentTrack as any)._id;
+        curIdx = queue.findIndex((t) => (t.youtubeId || (t as any).id || (t as any)._id) === curId);
+      }
+
+      const nextIndex = curIdx + 1;
       if (nextIndex < queue.length) {
         await playTrack(queue[nextIndex]);
       } else if (repeatMode === 'all') {
@@ -150,7 +158,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     previousTrack: async () => {
-      const { queue, currentIndex, positionMs, playTrack, seekTo } = get();
+      const { queue, currentIndex, currentTrack, positionMs, playTrack, seekTo } = get();
       if (queue.length === 0) return;
 
       // If already playing more than 3s, restart current song
@@ -158,7 +166,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return seekTo(0);
       }
 
-      const prevIndex = currentIndex - 1;
+      let curIdx = currentIndex;
+      if (curIdx < 0 && currentTrack) {
+        const curId = currentTrack.youtubeId || (currentTrack as any).id || (currentTrack as any)._id;
+        curIdx = queue.findIndex((t) => (t.youtubeId || (t as any).id || (t as any)._id) === curId);
+      }
+
+      const prevIndex = curIdx - 1;
       if (prevIndex >= 0) {
         await playTrack(queue[prevIndex]);
       } else {
@@ -167,8 +181,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     seekTo: async (ms: number) => {
-      set({ positionMs: ms });
-      await AudioService.seekTo(ms);
+      const bounded = Math.max(0, ms);
+      set({ positionMs: bounded });
+      await AudioService.seekTo(bounded);
+    },
+
+    seekForward: async (seconds: number = 10) => {
+      const { positionMs, durationMs, seekTo } = get();
+      const target = durationMs > 0 ? Math.min(positionMs + seconds * 1000, durationMs) : positionMs + seconds * 1000;
+      await seekTo(target);
+    },
+
+    seekBackward: async (seconds: number = 10) => {
+      const { positionMs, seekTo } = get();
+      const target = Math.max(0, positionMs - seconds * 1000);
+      await seekTo(target);
     },
 
     setFullScreen: (open: boolean) => {

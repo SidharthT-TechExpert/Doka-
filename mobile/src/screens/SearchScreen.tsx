@@ -60,7 +60,7 @@ export const SearchScreen: React.FC = () => {
           <Search size={20} color="#1DB954" strokeWidth={2.5} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search songs, artists on Doka..."
+            placeholder="Search songs, artists on Doga..."
             placeholderTextColor="#888888"
             value={query}
             onChangeText={handleSearch}
