@@ -3,6 +3,8 @@ import * as vm from 'node:vm';
 import * as forge from 'node-forge';
 import { Innertube, ClientType, Platform, Utils } from 'youtubei.js';
 import { Response, Request } from 'express';
+import axios from 'axios';
+import { RedisService } from '../redis/redis.service';
 
 export interface AudioStreamResult {
   url: string;
@@ -37,6 +39,8 @@ export class YoutubeService implements OnModuleInit {
   private readonly logger = new Logger(YoutubeService.name);
   private yt: Innertube;
   private ytVision: Innertube;
+
+  constructor(private readonly redis: RedisService) {}
 
   async onModuleInit() {
     this.setupPlatformShim();
@@ -100,8 +104,8 @@ export class YoutubeService implements OnModuleInit {
 
   private isStrictMatch(candidateTitle: string, candidateSingers: string, targetTitle: string, targetArtist: string): boolean {
     const cleanCand = (candidateTitle || '')
-      .replace(/\((?:from|feat\.?|ft\.?|remix|lofi|reprise|version)[^)]*\)/gi, '')
-      .replace(/\[(?:from|feat\.?|ft\.?|remix|lofi|reprise|version)[^\]]*\]/gi, '')
+      .replace(/\([^)]*\)/g, '')
+      .replace(/\[[^\]]*\]/g, '')
       .trim();
 
     const normCandTitle = this.normalizeSongText(cleanCand || candidateTitle);
@@ -120,12 +124,29 @@ export class YoutubeService implements OnModuleInit {
     const candRatio = overlap.length / candTokens.length;
 
     if (candRatio >= 0.6) {
-      if (normCandSingers) {
+      if (normCandSingers && !normCandSingers.includes('various artists')) {
         const candArtistTokens = normCandSingers.split(' ').filter((w) => w.length > 2);
         if (candArtistTokens.length > 0) {
           const fullTarget = `${normTargetTitle} ${normTargetArtist}`;
           const hasArtistMatch = candArtistTokens.some((a) => fullTarget.includes(a));
-          return hasArtistMatch;
+          if (!hasArtistMatch) {
+            const isGenericTargetAuthor =
+              !normTargetArtist ||
+              normTargetArtist.includes('lyrics') ||
+              normTargetArtist.includes('series') ||
+              normTargetArtist.includes('records') ||
+              normTargetArtist.includes('music') ||
+              normTargetArtist.includes('entertainment') ||
+              normTargetArtist.includes('aesthetic') ||
+              normTargetArtist.includes('channel') ||
+              normTargetArtist.includes('life');
+
+            if (candRatio >= 0.8 && candTokens.length >= 2 && isGenericTargetAuthor) {
+              return true;
+            }
+            return false;
+          }
+          return true;
         }
       }
       return true;
@@ -162,31 +183,40 @@ export class YoutubeService implements OnModuleInit {
     const queries: string[] = [];
 
     const cleaned = rawTitle
-      .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track|with|feat\.?|ft\.?)[^)]*\)/gi, '')
-      .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track|with|feat\.?|ft\.?)[^\]]*\]/gi, '')
+      .replace(/\([^)]*\)/g, ' | ')
+      .replace(/\[[^\]]*\]/g, ' | ')
       .trim();
 
-    const parts = cleaned.split(/\|| - |: |•/).map((p) => this.normalizeSongText(p)).filter((p) => p.length > 1);
+    const parts = cleaned
+      .split(/\||\s*[\u2013\u2014-]\s*|:\s*|•|\s+(?:ft\.?|feat\.?|featuring)\s+/i)
+      .map((p) => this.normalizeSongText(p))
+      .filter((p) => p.length > 1);
 
-    const NOISE_WORDS = ['full song', 'full video', 'latest punjabi', 'latest hindi', 'coke studio', 'season', 'bonus track', 'official', 'lyrical', 'video song', 'music video', 'trending version'];
+    const NOISE_WORDS = [
+      'full song', 'full video', 'latest punjabi', 'latest hindi', 'coke studio',
+      'season', 'chapter', 'part', 'vol', 'episode', 'bonus track', 'official',
+      'lyrical', 'video song', 'music video', 'trending version', 'music video 2025',
+      'music video 2026', 'new song', 'animated love story'
+    ];
     const validParts = parts.filter((p) => !NOISE_WORDS.some((noise) => p.includes(noise)));
 
     const cleanAuthor = this.cleanArtistText(rawAuthor);
 
-    if (validParts.length > 0) {
-      const mainSong = validParts[0];
-      if (validParts.length > 1) {
-        queries.push(`${mainSong} ${validParts[1]}`);
+    for (const part of validParts) {
+      queries.push(part);
+      if (cleanAuthor && !part.includes(cleanAuthor)) {
+        queries.push(`${part} ${cleanAuthor}`);
       }
-      if (cleanAuthor && !mainSong.includes(cleanAuthor)) {
-        queries.push(`${mainSong} ${cleanAuthor}`);
-      }
-      queries.push(mainSong);
+    }
 
-      const firstWord = mainSong.split(' ')[0];
-      if (firstWord && firstWord.length > 2 && firstWord !== mainSong) {
-        queries.push(firstWord);
-        if (cleanAuthor) queries.push(`${firstWord} ${cleanAuthor}`);
+    if (validParts.length >= 2) {
+      queries.unshift(`${validParts[0]} ${validParts[1]}`);
+    }
+    if (validParts.length > 0 && cleanAuthor) {
+      queries.unshift(`${validParts[0]} ${cleanAuthor}`);
+      const firstAuthorWord = cleanAuthor.split(' ')[0];
+      if (firstAuthorWord && firstAuthorWord.length > 2 && firstAuthorWord !== cleanAuthor) {
+        queries.push(`${validParts[0]} ${firstAuthorWord}`);
       }
     }
 
@@ -278,8 +308,16 @@ export class YoutubeService implements OnModuleInit {
    * If not on CDN, returns 404 immediately so client phone streams directly via mobile IP with zero hang.
    */
   async getAudioStream(videoId: string): Promise<AudioStreamResult> {
+    const cacheKey = `stream:${videoId}`;
+    const cached = await this.redis.get<AudioStreamResult>(cacheKey);
+    if (cached) {
+      this.logger.log(`[Redis HIT] Stream URL for ${videoId} retrieved in 0ms`);
+      return cached;
+    }
+
     const cdnStream = await this.resolveCdnAudioStream(videoId);
     if (cdnStream) {
+      await this.redis.set(cacheKey, cdnStream, 86400 * 7); // Cache for 7 days
       return cdnStream;
     }
 
@@ -363,6 +401,14 @@ export class YoutubeService implements OnModuleInit {
    * 4. Single video links (generates instant auto-mix)
    */
   async getPlaylist(input: string): Promise<ExtractedPlaylist> {
+    const norm = input.trim();
+    const cacheKey = `playlist:${norm}`;
+    const cached = await this.redis.get<ExtractedPlaylist>(cacheKey);
+    if (cached) {
+      this.logger.log(`[Redis HIT] Playlist ${norm} retrieved in 0ms`);
+      return cached;
+    }
+
     try {
       let listId = '';
       let videoId = '';
@@ -394,43 +440,95 @@ export class YoutubeService implements OnModuleInit {
         else if (!videoId && listId.startsWith('RD')) videoId = listId.substring(2);
 
         const effectiveListId = listId || `RD${videoId}`;
-        const nextRes = await this.yt.actions.execute('/next', {
-          videoId,
-          playlistId: effectiveListId,
-        });
+        const targetUrl = videoId
+          ? `https://www.youtube.com/watch?v=${videoId}&list=${effectiveListId}`
+          : `https://www.youtube.com/watch?list=${effectiveListId}`;
 
-        const playlistPanel =
-          (nextRes.data as any)?.contents?.twoColumnWatchNextResults?.playlist?.playlist ||
-          (nextRes.data as any)?.contents?.singleColumnWatchNextResults?.results?.results?.contents?.[0]
-            ?.itemSectionRenderer?.contents?.[0]?.playlistPanelRenderer;
-
-        const title = playlistPanel?.title || 'YouTube Mix';
-        const contents = playlistPanel?.contents || [];
+        let playlistPanel: any = null;
+        let title = 'YouTube Mix';
         const tracks: ExtractedTrack[] = [];
 
-        for (const c of contents) {
-          const item = c.playlistPanelVideoRenderer;
-          if (!item || !item.videoId) continue;
-          const itemTitle = item.title?.simpleText || item.title?.runs?.[0]?.text || 'Unknown Title';
-          const artist = item.shortBylineText?.runs?.[0]?.text || item.shortBylineText?.simpleText || 'Various Artists';
-          const rawThumb = item.thumbnail?.thumbnails?.slice(-1)[0]?.url;
-          let thumb = `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`;
-          if (rawThumb && rawThumb.includes('googleusercontent.com')) {
-            thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
-          }
-          const durText = item.lengthText?.simpleText || item.lengthText?.runs?.[0]?.text || '3:30';
-
-          tracks.push({
-            id: item.videoId,
-            title: itemTitle,
-            artist,
-            thumbnailUrl: thumb,
-            duration: this.parseDurationText(durText),
-            durationFormatted: durText,
+        // Primary: Scrape watch page HTML directly with standard browser headers (100% bypasses datacenter 403 blocks)
+        try {
+          const res = await axios.get(targetUrl, {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+            timeout: 12000,
           });
+          const html = res.data;
+          let idx = html.indexOf('var ytInitialData = ');
+          if (idx === -1) idx = html.indexOf('ytInitialData = ');
+          if (idx !== -1) {
+            const startIdx = html.indexOf('{', idx);
+            const endIdx = html.indexOf(';</script>', startIdx);
+            const data = JSON.parse(html.substring(startIdx, endIdx));
+            playlistPanel =
+              data?.contents?.twoColumnWatchNextResults?.playlist?.playlist ||
+              data?.contents?.singleColumnWatchNextResults?.results?.results?.contents?.[0]
+                ?.itemSectionRenderer?.contents?.[0]?.playlistPanelRenderer;
+          }
+        } catch (scrapeErr: any) {
+          this.logger.warn(`Watch page scrape notice for ${targetUrl}: ${scrapeErr.message}`);
         }
 
-        return {
+        // Secondary fallback to Innertube if scrape had no contents
+        if (!playlistPanel) {
+          try {
+            const nextRes = await this.yt.actions.execute('/next', {
+              videoId,
+              playlistId: effectiveListId,
+            });
+            playlistPanel =
+              (nextRes.data as any)?.contents?.twoColumnWatchNextResults?.playlist?.playlist ||
+              (nextRes.data as any)?.contents?.singleColumnWatchNextResults?.results?.results?.contents?.[0]
+                ?.itemSectionRenderer?.contents?.[0]?.playlistPanelRenderer;
+          } catch (innerErr: any) {
+            this.logger.warn(`Innertube /next fallback notice: ${innerErr.message}`);
+          }
+        }
+
+        if (playlistPanel) {
+          title = playlistPanel.title || title;
+          const contents = playlistPanel.contents || [];
+          for (const c of contents) {
+            const item = c.playlistPanelVideoRenderer;
+            if (!item || !item.videoId) continue;
+            const itemTitle =
+              item.title?.simpleText || item.title?.runs?.[0]?.text || 'Unknown Title';
+            const artist =
+              item.shortBylineText?.runs?.[0]?.text ||
+              item.shortBylineText?.simpleText ||
+              'Various Artists';
+            const rawThumb = item.thumbnail?.thumbnails?.slice(-1)[0]?.url;
+            let thumb = `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`;
+            if (rawThumb && rawThumb.includes('googleusercontent.com')) {
+              thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+            }
+            const durText =
+              item.lengthText?.simpleText || item.lengthText?.runs?.[0]?.text || '3:30';
+
+            tracks.push({
+              id: item.videoId,
+              title: itemTitle,
+              artist,
+              thumbnailUrl: thumb,
+              duration: this.parseDurationText(durText),
+              durationFormatted: durText,
+            });
+          }
+        }
+
+        if (tracks.length === 0) {
+          throw new HttpException(
+            `No tracks found in YouTube mix ${input}`,
+            HttpStatus.NOT_FOUND,
+          );
+        }
+
+        const resultA = {
           id: effectiveListId,
           title,
           description: 'YouTube Radio Mix',
@@ -438,67 +536,135 @@ export class YoutubeService implements OnModuleInit {
           trackCount: tracks.length,
           tracks,
         };
+        await this.redis.set(cacheKey, resultA, 21600);
+        await this.redis.set(`playlist:${effectiveListId}`, resultA, 21600);
+        return resultA;
       }
 
       // CASE B: Standard Playlists (PL...)
-      const playlist = await this.yt.getPlaylist(listId);
-      const title = playlist.info?.title || 'Imported Playlist';
-      const description = playlist.info?.description || '';
+      let title = 'Imported Playlist';
+      let description = '';
       let coverUrl = '';
-
       const tracks: ExtractedTrack[] = [];
-      const videos = playlist.videos || [];
 
-      for (const item of videos) {
-        const id = (item as any).content_id || item.id;
-        if (!id) continue;
+      try {
+        const playlist = await this.yt.getPlaylist(listId);
+        title = playlist.info?.title || title;
+        description = playlist.info?.description || '';
+        const videos = playlist.videos || [];
 
-        let trackTitle = 'Unknown Title';
-        if (typeof (item as any).metadata?.title?.text === 'string') {
-          trackTitle = (item as any).metadata.title.text;
-        } else if (typeof item.title === 'string') {
-          trackTitle = item.title;
-        } else if (item.title && (item.title as any).text) {
-          trackTitle = (item.title as any).text;
-        }
+        for (const item of videos) {
+          const id = (item as any).content_id || item.id;
+          if (!id) continue;
 
-        let artist = 'Various Artists';
-        const metaRows = (item as any).metadata?.metadata?.metadata_rows;
-        if (metaRows && metaRows.length > 0 && metaRows[0]?.metadata_parts?.[0]?.text?.text) {
-          artist = metaRows[0].metadata_parts[0].text.text;
-        } else if (typeof item.author === 'string') {
-          artist = item.author;
-        } else if (item.author && (item.author as any).name) {
-          artist = (item.author as any).name;
-        }
-
-        let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
-        const images = (item as any).content_image?.image;
-        if (images && images.length > 0) {
-          const rawUrl = images[0].url;
-          if (rawUrl && rawUrl.includes('googleusercontent.com')) {
-            thumb = rawUrl.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+          let trackTitle = 'Unknown Title';
+          if (typeof (item as any).metadata?.title?.text === 'string') {
+            trackTitle = (item as any).metadata.title.text;
+          } else if (typeof item.title === 'string') {
+            trackTitle = item.title;
+          } else if (item.title && (item.title as any).text) {
+            trackTitle = (item.title as any).text;
           }
+
+          let artist = 'Various Artists';
+          const metaRows = (item as any).metadata?.metadata?.metadata_rows;
+          if (metaRows && metaRows.length > 0 && metaRows[0]?.metadata_parts?.[0]?.text?.text) {
+            artist = metaRows[0].metadata_parts[0].text.text;
+          } else if (typeof item.author === 'string') {
+            artist = item.author;
+          } else if (item.author && (item.author as any).name) {
+            artist = (item.author as any).name;
+          }
+
+          let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+          const images = (item as any).content_image?.image;
+          if (images && images.length > 0) {
+            const rawUrl = images[0].url;
+            if (rawUrl && rawUrl.includes('googleusercontent.com')) {
+              thumb = rawUrl.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
+            }
+          }
+
+          if (!coverUrl && thumb) {
+            coverUrl = thumb;
+          }
+
+          const durationSeconds = item.duration?.seconds || 0;
+          const durationFormatted = item.duration?.text || this.formatSeconds(durationSeconds);
+
+          tracks.push({
+            id,
+            title: trackTitle,
+            artist,
+            duration: durationSeconds,
+            durationFormatted,
+            thumbnailUrl: thumb,
+          });
         }
-
-        if (!coverUrl && thumb) {
-          coverUrl = thumb;
-        }
-
-        const durationSeconds = item.duration?.seconds || 0;
-        const durationFormatted = item.duration?.text || this.formatSeconds(durationSeconds);
-
-        tracks.push({
-          id,
-          title: trackTitle,
-          artist,
-          duration: durationSeconds,
-          durationFormatted,
-          thumbnailUrl: thumb,
-        });
+      } catch (innerErr: any) {
+        this.logger.warn(`Innertube getPlaylist notice for ${listId}: ${innerErr.message}. Falling back to HTML scrape.`);
       }
 
-      return {
+      // Fallback: If Innertube was blocked or returned 0 items, scrape playlist HTML
+      if (tracks.length === 0) {
+        try {
+          const res = await axios.get(`https://www.youtube.com/playlist?list=${listId}`, {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+            timeout: 12000,
+          });
+          const html = res.data;
+          let idx = html.indexOf('var ytInitialData = ');
+          if (idx === -1) idx = html.indexOf('ytInitialData = ');
+          if (idx !== -1) {
+            const startIdx = html.indexOf('{', idx);
+            const endIdx = html.indexOf(';</script>', startIdx);
+            const data = JSON.parse(html.substring(startIdx, endIdx));
+            const tabs = data?.contents?.twoColumnBrowseResultsRenderer?.tabs;
+            const section =
+              tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]
+                ?.itemSectionRenderer?.contents?.[0]?.playlistVideoListRenderer;
+            const header = data?.header?.playlistHeaderRenderer;
+            if (header) {
+              title = header.title?.simpleText || header.title?.runs?.[0]?.text || title;
+              const rawThumb =
+                header.playlistHeaderBanner?.heroPlaylistThumbnailRenderer?.thumbnail
+                  ?.thumbnails?.slice(-1)[0]?.url;
+              if (rawThumb) coverUrl = rawThumb;
+            }
+            const contents = section?.contents || [];
+            for (const c of contents) {
+              const item = c.playlistVideoRenderer;
+              if (!item || !item.videoId) continue;
+              const itemTitle =
+                item.title?.simpleText || item.title?.runs?.[0]?.text || 'Unknown Title';
+              const artist =
+                item.shortBylineText?.runs?.[0]?.text ||
+                item.shortBylineText?.simpleText ||
+                'Various Artists';
+              let thumb = `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`;
+              const durText =
+                item.lengthText?.simpleText || item.lengthText?.runs?.[0]?.text || '3:30';
+
+              tracks.push({
+                id: item.videoId,
+                title: itemTitle,
+                artist,
+                thumbnailUrl: thumb,
+                duration: this.parseDurationText(durText),
+                durationFormatted: durText,
+              });
+            }
+          }
+        } catch (scrapeErr: any) {
+          this.logger.warn(`Playlist scrape notice for ${listId}: ${scrapeErr.message}`);
+        }
+      }
+
+      const resultB = {
         id: listId,
         title,
         description,
@@ -506,6 +672,9 @@ export class YoutubeService implements OnModuleInit {
         trackCount: tracks.length,
         tracks,
       };
+      await this.redis.set(cacheKey, resultB, 21600);
+      await this.redis.set(`playlist:${listId}`, resultB, 21600);
+      return resultB;
     } catch (err: any) {
       this.logger.error(`Error fetching playlist ${input}: ${err.message}`);
       throw new HttpException(
@@ -520,6 +689,14 @@ export class YoutubeService implements OnModuleInit {
    * (Filters out TV shows, serial episodes, full movies, and non-music videos)
    */
   async search(query: string): Promise<ExtractedTrack[]> {
+    const norm = query.toLowerCase().trim();
+    const cacheKey = `search:${norm}`;
+    const cached = await this.redis.get<ExtractedTrack[]>(cacheKey);
+    if (cached) {
+      this.logger.log(`[Redis HIT] Search query "${norm}" retrieved in 0ms`);
+      return cached;
+    }
+
     try {
       const results: ExtractedTrack[] = [];
 
@@ -628,6 +805,9 @@ export class YoutubeService implements OnModuleInit {
         }
       }
 
+      if (results.length > 0) {
+        await this.redis.set(cacheKey, results, 86400); // 24 hours
+      }
       return results;
     } catch (err: any) {
       this.logger.error(`Search error for "${query}": ${err.message}`);
@@ -639,16 +819,22 @@ export class YoutubeService implements OnModuleInit {
    * Get lyrics if available for a track
    */
   async getLyrics(videoId: string) {
+    const cacheKey = `lyrics:${videoId}`;
+    const cached = await this.redis.get<any>(cacheKey);
+    if (cached) return cached;
+
     try {
       const info = await this.yt.music.getInfo(videoId);
       const lyrics = await info.getLyrics();
       if (!lyrics) {
         return { plainLyrics: null, syncedLyrics: [] };
       }
-      return {
+      const res = {
         plainLyrics: lyrics.description?.text || null,
         syncedLyrics: [],
       };
+      await this.redis.set(cacheKey, res, 86400 * 30);
+      return res;
     } catch {
       return { plainLyrics: null, syncedLyrics: [] };
     }

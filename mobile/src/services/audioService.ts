@@ -47,6 +47,13 @@ class AudioEngine {
     if (operationId !== this.currentOperationId) return;
 
     const extensionHint = audioUrl.includes('.webm') ? 'webm' : 'mp4';
+    const isGoogleVideo = audioUrl.includes('googlevideo.com');
+    const headers = isGoogleVideo
+      ? {
+          'User-Agent':
+            'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+        }
+      : undefined;
 
     const safeStatusUpdate = (status: AVPlaybackStatus) => {
       if (this.currentOperationId === operationId) {
@@ -60,6 +67,7 @@ class AudioEngine {
         {
           uri: audioUrl,
           overrideFileExtensionAndroid: extensionHint,
+          headers,
         },
         { shouldPlay: true, progressUpdateIntervalMillis: 500 },
         safeStatusUpdate,
@@ -87,7 +95,7 @@ class AudioEngine {
     // Fallback: raw URI without extension override
     try {
       const { sound } = await Audio.Sound.createAsync(
-        { uri: audioUrl },
+        { uri: audioUrl, headers },
         { shouldPlay: true, progressUpdateIntervalMillis: 500 },
         safeStatusUpdate,
       );

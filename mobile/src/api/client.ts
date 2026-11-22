@@ -37,6 +37,9 @@ export interface PlaylistData {
   isFavorite: boolean;
 }
 
+// In-memory cache for resolved direct YouTube audio stream URLs
+const directAudioCache = new Map<string, { url: string; expiresAt: number }>();
+
 export const MusicApi = {
   // Search YouTube Music
   search: async (query: string): Promise<TrackData[]> => {
@@ -58,6 +61,11 @@ export const MusicApi = {
   // Resolve direct unthrottled audio stream URL directly on client device
   // (Bypasses datacenter bot blocks by streaming directly through client's residential/mobile network)
   getDirectAudioUrl: async (videoId: string): Promise<string | null> => {
+    const cached = directAudioCache.get(videoId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.url;
+    }
+
     try {
       const payload = {
         context: {
@@ -100,7 +108,9 @@ export const MusicApi = {
 
         if (formats && formats.length > 0) {
           formats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
-          return formats[0].url;
+          const directUrl = formats[0].url;
+          directAudioCache.set(videoId, { url: directUrl, expiresAt: Date.now() + 5 * 3600 * 1000 });
+          return directUrl;
         }
       }
     } catch (err: any) {

@@ -23,7 +23,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
   const [downloadedCount, setDownloadedCount] = useState(0);
   const [, setPinRevision] = useState(0);
 
-  const { likedTrackIds } = usePlayerStore();
+  const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
   const loadPlaylists = useCallback(async () => {
     try {

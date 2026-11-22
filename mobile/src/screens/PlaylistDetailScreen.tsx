@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
-  ScrollView,
+  FlatList,
   Image,
   TouchableOpacity,
   StyleSheet,
@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   StatusBar,
   Alert,
+  Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData } from '../api/client';
@@ -39,7 +40,8 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState('');
 
-  const { playTrack, toggleShuffle } = usePlayerStore();
+  const playTrack = usePlayerStore((s) => s.playTrack);
+  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -138,112 +140,121 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     );
   }
 
+  const renderHeader = () => (
+    <>
+      {/* Dynamic Gradient Top Section */}
+      <LinearGradient
+        colors={['#1a3d24', '#0d1f12', '#0a0a0a']}
+        style={styles.heroGradient}
+      >
+        {/* Top Bar with Back Button */}
+        <View style={styles.navBar}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => navigation.goBack()}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <ChevronLeft size={28} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Artwork Header */}
+        <View style={styles.header}>
+          {playlist?.coverUrl ? (
+            <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
+          ) : (
+            <View style={[styles.cover, styles.coverFallback]}>
+              <Music2 size={48} color="#888888" />
+            </View>
+          )}
+
+          <Text style={styles.title}>{playlist?.title}</Text>
+          {playlist?.description ? (
+            <Text style={styles.description} numberOfLines={2}>
+              {playlist.description}
+            </Text>
+          ) : null}
+
+          <Text style={styles.meta}>
+            Doga Engine • {tracks.length} songs • 100% Ad-Free
+          </Text>
+        </View>
+      </LinearGradient>
+
+      {/* Action Controls Bar */}
+      <View style={styles.actionsBar}>
+        <View style={styles.leftActions}>
+          {/* Pin to Top Button */}
+          <TouchableOpacity
+            style={[styles.actionIcon, isPinned && styles.actionIconPinned]}
+            onPress={handleTogglePin}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Pin size={22} color={isPinned ? '#1DB954' : '#A0A0A0'} fill={isPinned ? '#1DB954' : 'transparent'} />
+          </TouchableOpacity>
+
+          {/* Download Playlist Button */}
+          <TouchableOpacity
+            style={styles.actionIcon}
+            onPress={handleDownloadPlaylist}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            {isDownloading ? (
+              <View style={styles.downloadBadge}>
+                <ActivityIndicator size="small" color="#1DB954" style={{ transform: [{ scale: 0.8 }] }} />
+                <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
+              </View>
+            ) : allDownloaded ? (
+              <CheckCircle2 size={24} color="#1DB954" />
+            ) : (
+              <ArrowDownToLine size={24} color="#A0A0A0" />
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.actionIcon} onPress={handleShufflePlay}>
+            <Shuffle size={22} color="#1DB954" />
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.actionIcon}>
+            <MoreVertical size={22} color="#A0A0A0" />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.rightActions}>
+          <TouchableOpacity
+            style={styles.playButton}
+            onPress={handlePlayAll}
+            activeOpacity={0.88}
+          >
+            <Play size={26} color="#000000" fill="#000000" style={{ marginLeft: 3 }} />
+          </TouchableOpacity>
+        </View>
+      </View>
+    </>
+  );
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Dynamic Gradient Top Section */}
-        <LinearGradient
-          colors={['#1a3d24', '#0d1f12', '#0a0a0a']}
-          style={styles.heroGradient}
-        >
-          {/* Top Bar with Back Button */}
-          <View style={styles.navBar}>
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={() => navigation.goBack()}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <ChevronLeft size={28} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-
-          {/* Artwork Header */}
-          <View style={styles.header}>
-            {playlist.coverUrl ? (
-              <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
-            ) : (
-              <View style={[styles.cover, styles.coverFallback]}>
-                <Music2 size={48} color="#888888" />
-              </View>
-            )}
-
-            <Text style={styles.title}>{playlist.title}</Text>
-            {playlist.description ? (
-              <Text style={styles.description} numberOfLines={2}>
-                {playlist.description}
-              </Text>
-            ) : null}
-
-            <Text style={styles.meta}>
-              Doga Engine • {tracks.length} songs • 100% Ad-Free
-            </Text>
-          </View>
-        </LinearGradient>
-
-        {/* Action Controls Bar */}
-        <View style={styles.actionsBar}>
-          <View style={styles.leftActions}>
-            {/* Pin to Top Button */}
-            <TouchableOpacity
-              style={[styles.actionIcon, isPinned && styles.actionIconPinned]}
-              onPress={handleTogglePin}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Pin size={22} color={isPinned ? '#1DB954' : '#A0A0A0'} fill={isPinned ? '#1DB954' : 'transparent'} />
-            </TouchableOpacity>
-
-            {/* Download Playlist Button */}
-            <TouchableOpacity
-              style={styles.actionIcon}
-              onPress={handleDownloadPlaylist}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              {isDownloading ? (
-                <View style={styles.downloadBadge}>
-                  <ActivityIndicator size="small" color="#1DB954" style={{ transform: [{ scale: 0.8 }] }} />
-                  <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
-                </View>
-              ) : allDownloaded ? (
-                <CheckCircle2 size={24} color="#1DB954" />
-              ) : (
-                <ArrowDownToLine size={24} color="#A0A0A0" />
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionIcon} onPress={handleShufflePlay}>
-              <Shuffle size={22} color="#1DB954" />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionIcon}>
-              <MoreVertical size={22} color="#A0A0A0" />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.rightActions}>
-            <TouchableOpacity
-              style={styles.playButton}
-              onPress={handlePlayAll}
-              activeOpacity={0.88}
-            >
-              <Play size={26} color="#000000" fill="#000000" style={{ marginLeft: 3 }} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Track List */}
-        <View style={styles.trackList}>
-          {tracks.map((track, idx) => (
-            <TrackItem
-              key={track.youtubeId || (track as any).id || idx}
-              track={track}
-              index={idx}
-              queue={tracks}
-            />
-          ))}
-        </View>
-      </ScrollView>
+      <FlatList
+        data={tracks}
+        keyExtractor={(track, idx) => track.youtubeId || (track as any).id || String(idx)}
+        renderItem={({ item, index }) => (
+          <TrackItem
+            track={item}
+            index={index}
+            queue={tracks}
+          />
+        )}
+        ListHeaderComponent={renderHeader}
+        initialNumToRender={15}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      />
     </SafeAreaView>
   );
 };

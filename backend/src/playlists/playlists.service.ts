@@ -5,6 +5,7 @@ import axios from 'axios';
 import { Playlist, PlaylistDocument } from './schemas/playlist.schema';
 import { TracksService } from '../tracks/tracks.service';
 import { YoutubeService } from '../youtube/youtube.service';
+import { RedisService } from '../redis/redis.service';
 
 @Injectable()
 export class PlaylistsService {
@@ -14,6 +15,7 @@ export class PlaylistsService {
     @InjectModel(Playlist.name) private playlistModel: Model<PlaylistDocument>,
     private readonly tracksService: TracksService,
     private readonly youtubeService: YoutubeService,
+    private readonly redis: RedisService,
   ) {}
 
   /**
@@ -35,6 +37,7 @@ export class PlaylistsService {
       .findOne({ youtubePlaylistId: data.id })
       .exec();
 
+    await this.redis.del('playlists:all');
     if (playlist) {
       playlist.title = data.title;
       playlist.description = data.description;
@@ -224,6 +227,7 @@ export class PlaylistsService {
       .findOne({ youtubePlaylistId: spotifyPlaylistId })
       .exec();
 
+    await this.redis.del('playlists:all');
     if (playlist) {
       playlist.title = title;
       playlist.description = description;
@@ -250,11 +254,18 @@ export class PlaylistsService {
    * List all playlists
    */
   async getAll(): Promise<PlaylistDocument[]> {
-    return this.playlistModel
+    const cacheKey = 'playlists:all';
+    const cached = await this.redis.get<PlaylistDocument[]>(cacheKey);
+    if (cached) return cached;
+
+    const playlists = await this.playlistModel
       .find()
       .populate({ path: 'tracks', model: 'Track' })
       .sort({ updatedAt: -1 })
       .exec();
+
+    await this.redis.set(cacheKey, playlists, 300); // 5 mins
+    return playlists;
   }
 
   /**
@@ -284,6 +295,7 @@ export class PlaylistsService {
    * Create custom playlist
    */
   async createCustom(title: string, description: string = '', coverUrl: string = ''): Promise<PlaylistDocument> {
+    await this.redis.del('playlists:all');
     return this.playlistModel.create({
       title,
       description,
@@ -309,6 +321,7 @@ export class PlaylistsService {
       (playlist.tracks as Types.ObjectId[]).push(trackId);
       playlist.trackCount = playlist.tracks.length;
       await playlist.save();
+      await this.redis.del('playlists:all');
     }
 
     return this.getById(playlistId);
@@ -320,6 +333,7 @@ export class PlaylistsService {
   async toggleFavorite(playlistId: string): Promise<PlaylistDocument> {
     const playlist = await this.getById(playlistId);
     playlist.isFavorite = !playlist.isFavorite;
+    await this.redis.del('playlists:all');
     return playlist.save();
   }
 
@@ -337,6 +351,7 @@ export class PlaylistsService {
     if (!result) {
       throw new NotFoundException(`Playlist not found: ${idOrYtId}`);
     }
+    await this.redis.del('playlists:all');
     this.logger.log(`Playlist deleted: ${idOrYtId}`);
     return { success: true, message: 'Playlist deleted successfully' };
   }

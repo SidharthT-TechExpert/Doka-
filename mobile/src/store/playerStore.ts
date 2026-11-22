@@ -35,6 +35,26 @@ interface PlayerState {
 // Global request sequence to cancel stale playback requests during rapid track switching
 let activePlaybackRequestId = 0;
 
+const prefetchNextTrack = (queue: TrackData[], currentTrackId: string) => {
+  try {
+    if (!queue || queue.length === 0) return;
+    const curIdx = queue.findIndex(
+      (t) => (t.youtubeId || (t as any).id) === currentTrackId,
+    );
+    if (curIdx >= 0 && curIdx < queue.length - 1) {
+      const next = queue[curIdx + 1];
+      const nextId = next.youtubeId || (next as any).id;
+      if (nextId && !DownloadService.isDownloaded(nextId)) {
+        // Pre-warm backend Redis cache and phone HTTP DNS in background
+        MusicApi.getStreamUrl(nextId).catch(() => {
+          // If not on CDN, pre-warm client direct YouTube URL into memory
+          MusicApi.getDirectAudioUrl(nextId).catch(() => {});
+        });
+      }
+    }
+  } catch {}
+};
+
 export const usePlayerStore = create<PlayerState>((set, get) => {
   // Hook up AudioService playback listener
   AudioService.setOnStatusUpdate((status) => {
@@ -96,6 +116,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           set({ isPlaying: true, isLoading: false });
           NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
+          prefetchNextTrack(queue, trackId);
           return;
         }
 
@@ -110,6 +131,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             set({ isPlaying: true, isLoading: false });
             NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
+            prefetchNextTrack(queue, trackId);
             return;
           }
         } catch (streamErr) {
@@ -128,6 +150,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             set({ isPlaying: true, isLoading: false });
             NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
+            prefetchNextTrack(queue, trackId);
             return;
           }
         } catch (directErr) {
@@ -144,6 +167,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           set({ isPlaying: true, isLoading: false });
           NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
+          prefetchNextTrack(queue, trackId);
           return;
         } catch (proxyErr) {
           console.warn('[Player] Proxy streaming failed:', proxyErr);

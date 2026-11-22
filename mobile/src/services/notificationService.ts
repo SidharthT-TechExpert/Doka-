@@ -51,7 +51,6 @@ class MediaNotificationEngine {
         await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
           name: 'Doga Music Playback',
           importance: Notifications.AndroidImportance.HIGH,
-          vibrationPattern: null,
           enableVibrate: false,
           sound: null, // Silent so song transitions don't emit alert tones
           lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
@@ -114,6 +113,15 @@ class MediaNotificationEngine {
 
     try {
       await this.init();
+
+      // Ensure permission is granted (critical on Android 13+)
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status !== 'granted') {
+        const req = await Notifications.requestPermissionsAsync();
+        if (req.status !== 'granted') {
+          return;
+        }
+      }
 
       const category = isPlaying
         ? 'doga-media-controls-playing'
