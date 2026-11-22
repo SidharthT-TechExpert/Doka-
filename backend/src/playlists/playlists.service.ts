@@ -164,17 +164,37 @@ export class PlaylistsService {
       const chunk = spotifyTracks.slice(i, i + CHUNK_SIZE);
       const chunkPromises = chunk.map(async (st) => {
         try {
-          const query = `${st.title} ${st.artist}`.trim();
+          // Clean Spotify title and artist for accurate YouTube Music resolution
+          const cleanTitle = st.title
+            .replace(/\([^)]*feat[^)]*\)/gi, '')
+            .replace(/\[[^\]]*feat[^\]]*\]/gi, '')
+            .replace(/\([^)]*from[^)]*\)/gi, '')
+            .replace(/\[[^\]]*from[^\]]*\]/gi, '')
+            .replace(/- Remastered.*$/i, '')
+            .trim();
+          const primaryArtist = (st.artist || '').split(/[,&]/)[0].trim();
+          const query = `${cleanTitle} ${primaryArtist}`.trim();
+
           const searchResults = await this.youtubeService.search(query);
           if (searchResults && searchResults.length > 0) {
-            const best = searchResults[0];
+            // Find closest matching result
+            const cleanLower = cleanTitle.toLowerCase();
+            const best =
+              searchResults.find((r) => {
+                const rTitle = r.title.toLowerCase();
+                return (
+                  rTitle.includes(cleanLower) ||
+                  cleanLower.includes(rTitle.slice(0, 10))
+                );
+              }) || searchResults[0];
+
             return {
               id: best.id,
               title: st.title || best.title,
               artist: st.artist || best.artist,
               duration: best.duration || st.duration,
-              durationFormatted: best.durationFormatted,
-              thumbnailUrl: best.thumbnailUrl,
+              durationFormatted: best.durationFormatted || '3:30',
+              thumbnailUrl: best.thumbnailUrl || `https://i.ytimg.com/vi/${best.id}/hqdefault.jpg`,
             };
           }
         } catch (e: any) {

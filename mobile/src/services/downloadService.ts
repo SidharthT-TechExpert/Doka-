@@ -98,21 +98,24 @@ class OfflineDownloadEngine {
     }
 
     try {
-      // 1. Resolve audio stream URL
+      // 1. Resolve authentic audio stream URL directly on device
       let streamUrl: string | null = null;
       try {
-        const info = await MusicApi.getStreamUrl(trackId);
-        if (info?.url) streamUrl = info.url;
+        const directUrl = await MusicApi.getDirectAudioUrl(trackId);
+        if (directUrl && !directUrl.includes('/proxy/')) {
+          streamUrl = directUrl;
+        }
       } catch {}
 
       if (!streamUrl) {
         try {
-          streamUrl = MusicApi.getProxyStreamUrl(trackId);
+          const info = await MusicApi.getStreamUrl(trackId);
+          if (info?.url) streamUrl = info.url;
         } catch {}
       }
 
       if (!streamUrl) {
-        streamUrl = await MusicApi.getDirectAudioUrl(trackId);
+        streamUrl = MusicApi.getProxyStreamUrl(trackId);
       }
 
       if (!streamUrl) {

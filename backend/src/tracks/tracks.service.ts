@@ -59,7 +59,7 @@ export class TracksService {
       const doc = await this.trackModel.findOneAndUpdate(
         { youtubeId: t.id },
         {
-          $set: {
+          $setOnInsert: {
             title: t.title,
             artist: t.artist,
             album: t.album,

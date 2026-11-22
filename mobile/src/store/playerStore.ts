@@ -61,8 +61,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     playTrack: async (track: TrackData, newQueue?: TrackData[]) => {
       const state = get();
       const queue = newQueue || (state.queue.length > 0 ? state.queue : [track]);
-      const trackId = track.youtubeId || (track as any).id;
-      const index = queue.findIndex((t) => (t.youtubeId || (t as any).id) === trackId);
+      const trackId = track.youtubeId || (track.id && track.id.length === 11 ? track.id : '') || (track as any).id || (track as any)._id;
+      const index = queue.findIndex((t) => {
+        const tId = t.youtubeId || (t.id && t.id.length === 11 ? t.id : '') || (t as any).id || (t as any)._id;
+        return tId === trackId;
+      });
 
       set({
         currentTrack: track,
@@ -86,22 +89,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
 
-        // Tier 1: Direct 320kbps Akamai CDN stream (zero redirect delay, zero bot check, 100% reliable)
+        // Tier 1: Client Direct Resolution (100% authentic YouTube audio directly on device, zero bot block on mobile IP)
         try {
-          const streamInfo = await MusicApi.getStreamUrl(trackId);
-          if (streamInfo?.url) {
-            console.log('[Player] Playing direct CDN stream:', streamInfo.url);
-            await AudioService.playStream(streamInfo.url);
+          const directUrl = await MusicApi.getDirectAudioUrl(trackId);
+          if (directUrl && !directUrl.includes('/proxy/')) {
+            console.log('[Player] Playing authentic client direct stream:', directUrl);
+            await AudioService.playStream(directUrl);
             set({ isPlaying: true, isLoading: false });
             NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
             return;
           }
-        } catch (streamErr) {
-          console.warn('[Player] Direct stream resolution failed, attempting proxy:', streamErr);
+        } catch (directErr) {
+          console.warn('[Player] Client direct stream resolution failed, attempting proxy:', directErr);
         }
 
-        // Tier 2: High-speed proxy stream
+        // Tier 2: High-speed authentic stream proxy
         try {
           const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
           console.log('[Player] Playing via proxy stream:', proxyUrl);
@@ -111,19 +114,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           MusicApi.logPlay(trackId);
           return;
         } catch (proxyErr) {
-          console.warn('[Player] Proxy streaming failed, falling back to direct client stream:', proxyErr);
+          console.warn('[Player] Proxy streaming failed, attempting backend stream:', proxyErr);
         }
 
-        // Tier 3: Direct client stream resolution
-        const directUrl = await MusicApi.getDirectAudioUrl(trackId);
-        console.log('[Player] Playing via client direct resolver:', directUrl);
-        await AudioService.playStream(directUrl);
-
-        set({ isPlaying: true, isLoading: false });
-        NotificationService.updateNotification(track, true);
-
-        // Record play session in background
-        MusicApi.logPlay(trackId);
+        // Tier 3: Backend VisionOS stream resolution
+        const streamInfo = await MusicApi.getStreamUrl(trackId);
+        if (streamInfo?.url) {
+          console.log('[Player] Playing via backend stream:', streamInfo.url);
+          await AudioService.playStream(streamInfo.url);
+          set({ isPlaying: true, isLoading: false });
+          NotificationService.updateNotification(track, true);
+          MusicApi.logPlay(trackId);
+        }
       } catch (err: any) {
         console.error('All playback strategies failed:', err?.message || err);
         set({ isLoading: false, isPlaying: false });
