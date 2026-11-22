@@ -99,46 +99,34 @@ export class YoutubeService implements OnModuleInit {
   }
 
   private isStrictMatch(candidateTitle: string, candidateSingers: string, targetTitle: string, targetArtist: string): boolean {
-    const normCandTitle = this.normalizeSongText(candidateTitle);
+    const cleanCand = (candidateTitle || '')
+      .replace(/\((?:from|feat\.?|ft\.?|remix|lofi|reprise|version)[^)]*\)/gi, '')
+      .replace(/\[(?:from|feat\.?|ft\.?|remix|lofi|reprise|version)[^\]]*\]/gi, '')
+      .trim();
+
+    const normCandTitle = this.normalizeSongText(cleanCand || candidateTitle);
     const normTargetTitle = this.normalizeSongText(targetTitle);
     const normCandSingers = this.normalizeSongText(candidateSingers);
     const normTargetArtist = this.cleanArtistText(targetArtist);
 
     if (!normTargetTitle || !normCandTitle) return false;
 
-    const isExactTitle = normCandTitle === normTargetTitle;
-    const isSubstringTitle = normCandTitle.includes(normTargetTitle) || normTargetTitle.includes(normCandTitle);
-
-    // If candidate has no singers metadata on Saavn, trust exact title match
-    if (!normCandSingers && (isExactTitle || isSubstringTitle)) {
-      return true;
-    }
-
-    // Exact or substring containment
-    if (isExactTitle || isSubstringTitle) {
-      if (normTargetArtist && normCandSingers) {
-        const artistWords = normTargetArtist.split(' ').filter((w) => w.length > 2);
-        if (artistWords.length === 0) return true;
-        const hasArtistOverlap = artistWords.some((w) => normCandSingers.includes(w));
-        return hasArtistOverlap;
-      }
-      return true;
-    }
-
-    // Token overlap check (>= 60% of significant words)
     const targetTokens = normTargetTitle.split(' ').filter((w) => w.length > 2);
     const candTokens = normCandTitle.split(' ').filter((w) => w.length > 2);
-    if (targetTokens.length === 0) return false;
+    if (candTokens.length === 0) return false;
 
-    const overlap = targetTokens.filter((t) => candTokens.includes(t));
-    const ratio = overlap.length / targetTokens.length;
+    // Strict containment ratio: what fraction of the candidate song title is present in the target YouTube title?
+    const overlap = candTokens.filter((t) => targetTokens.includes(t));
+    const candRatio = overlap.length / candTokens.length;
 
-    if (ratio >= 0.6) {
-      if (normTargetArtist && normCandSingers) {
-        const artistWords = normTargetArtist.split(' ').filter((w) => w.length > 2);
-        if (artistWords.length === 0) return true;
-        const hasArtistOverlap = artistWords.some((w) => normCandSingers.includes(w));
-        return hasArtistOverlap;
+    if (candRatio >= 0.6) {
+      if (normCandSingers) {
+        const candArtistTokens = normCandSingers.split(' ').filter((w) => w.length > 2);
+        if (candArtistTokens.length > 0) {
+          const fullTarget = `${normTargetTitle} ${normTargetArtist}`;
+          const hasArtistMatch = candArtistTokens.some((a) => fullTarget.includes(a));
+          return hasArtistMatch;
+        }
       }
       return true;
     }
@@ -174,8 +162,8 @@ export class YoutubeService implements OnModuleInit {
     const queries: string[] = [];
 
     const cleaned = rawTitle
-      .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track)[^)]*\)/gi, '')
-      .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track)[^\]]*\]/gi, '')
+      .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track|with|feat\.?|ft\.?)[^)]*\)/gi, '')
+      .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track|with|feat\.?|ft\.?)[^\]]*\]/gi, '')
       .trim();
 
     const parts = cleaned.split(/\|| - |: |•/).map((p) => this.normalizeSongText(p)).filter((p) => p.length > 1);
@@ -194,6 +182,12 @@ export class YoutubeService implements OnModuleInit {
         queries.push(`${mainSong} ${cleanAuthor}`);
       }
       queries.push(mainSong);
+
+      const firstWord = mainSong.split(' ')[0];
+      if (firstWord && firstWord.length > 2 && firstWord !== mainSong) {
+        queries.push(firstWord);
+        if (cleanAuthor) queries.push(`${firstWord} ${cleanAuthor}`);
+      }
     }
 
     const atMatch = cleaned.match(/@([a-zA-Z0-9._]+)\s*[-:]\s*([^|]+)/);
@@ -247,7 +241,7 @@ export class YoutubeService implements OnModuleInit {
             const valid: { item: any; score: number }[] = [];
             for (const item of saavnData.results) {
               const rawSong = (item.song || '').replace(/&quot;/g, '"');
-              if (this.isStrictMatch(rawSong, item.singers || '', title, author)) {
+              if (this.isStrictMatch(rawSong, item.singers || item.primary_artists || '', title, author)) {
                 const score = this.rankCandidate(item, title, author);
                 valid.push({ item, score });
               }
