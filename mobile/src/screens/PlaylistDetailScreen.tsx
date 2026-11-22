@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,12 +9,24 @@ import {
   SafeAreaView,
   ActivityIndicator,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
 import { usePlayerStore } from '../store/playerStore';
-import { ChevronLeft, Heart, Play, Shuffle, MoreVertical, Music2 } from 'lucide-react-native';
+import { DownloadService } from '../services/downloadService';
+import {
+  ChevronLeft,
+  Heart,
+  Play,
+  Shuffle,
+  MoreVertical,
+  Music2,
+  Pin,
+  ArrowDownToLine,
+  CheckCircle2,
+} from 'lucide-react-native';
 
 export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = ({
   route,
@@ -23,24 +35,56 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const { playlistId } = route.params;
   const [playlist, setPlaylist] = useState<PlaylistData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPinned, setIsPinned] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState('');
 
   const { playTrack, toggleShuffle } = usePlayerStore();
 
-  useEffect(() => {
-    loadPlaylist();
-  }, [playlistId]);
-
-  const loadPlaylist = async () => {
+  const loadPlaylist = useCallback(async () => {
     try {
       setLoading(true);
+
+      // Handle offline downloaded special playlist
+      if (playlistId === 'downloaded-tracks') {
+        const offlineTracks = DownloadService.getAllDownloadedTracks();
+        setPlaylist({
+          _id: 'downloaded-tracks',
+          title: 'Downloaded Music',
+          description: 'High-fidelity offline tracks stored on this device',
+          coverUrl: '',
+          isFavorite: false,
+          trackCount: offlineTracks.length,
+          tracks: offlineTracks,
+        });
+        setIsPinned(DownloadService.isPinned('downloaded-tracks'));
+        setLoading(false);
+        return;
+      }
+
       const data = await MusicApi.getPlaylistById(playlistId);
       setPlaylist(data);
+      setIsPinned(DownloadService.isPinned(playlistId));
     } catch (err) {
       console.warn('Playlist detail error:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [playlistId]);
+
+  useEffect(() => {
+    loadPlaylist();
+
+    const unsubscribe = DownloadService.subscribe(() => {
+      setIsPinned(DownloadService.isPinned(playlistId));
+      if (playlistId === 'downloaded-tracks') {
+        const offlineTracks = DownloadService.getAllDownloadedTracks();
+        setPlaylist((prev) => (prev ? { ...prev, tracks: offlineTracks, trackCount: offlineTracks.length } : null));
+      }
+    });
+
+    return unsubscribe;
+  }, [loadPlaylist, playlistId]);
 
   const handlePlayAll = () => {
     if (playlist && playlist.tracks && playlist.tracks.length > 0) {
@@ -50,11 +94,33 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
   const handleShufflePlay = () => {
     if (playlist && playlist.tracks && playlist.tracks.length > 0) {
-      const randomIndex = Math.floor(Math.random() * playlist.tracks.length);
       toggleShuffle();
-      playTrack(playlist.tracks[randomIndex], playlist.tracks);
+      const randIdx = Math.floor(Math.random() * playlist.tracks.length);
+      playTrack(playlist.tracks[randIdx], playlist.tracks);
     }
   };
+
+  const handleTogglePin = async () => {
+    const pinned = await DownloadService.togglePin(playlistId);
+    setIsPinned(pinned);
+  };
+
+  const handleDownloadPlaylist = async () => {
+    if (!playlist || !playlist.tracks || playlist.tracks.length === 0 || isDownloading) return;
+
+    setIsDownloading(true);
+    setDownloadProgress(`0/${playlist.tracks.length}`);
+
+    await DownloadService.downloadPlaylist(playlist, (done, total) => {
+      setDownloadProgress(`${done}/${total}`);
+    });
+
+    setIsDownloading(false);
+    setDownloadProgress('');
+  };
+
+  const tracks = playlist?.tracks || [];
+  const allDownloaded = tracks.length > 0 && tracks.every((t) => DownloadService.isDownloaded(t.youtubeId || (t as any).id));
 
   if (loading) {
     return (
@@ -67,23 +133,22 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   if (!playlist) {
     return (
       <SafeAreaView style={[styles.container, styles.center]}>
-        <Text style={styles.errorText}>Playlist not found.</Text>
+        <Text style={styles.errorText}>Playlist not found</Text>
       </SafeAreaView>
     );
   }
 
-  const tracks = playlist.tracks || [];
-
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
+
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Ambient Hero Gradient */}
+        {/* Dynamic Gradient Top Section */}
         <LinearGradient
-          colors={['#134324', '#0d2216', '#0a0a0a']}
+          colors={['#1a3d24', '#0d1f12', '#0a0a0a']}
           style={styles.heroGradient}
         >
-          {/* Navigation Bar */}
+          {/* Top Bar with Back Button */}
           <View style={styles.navBar}>
             <TouchableOpacity
               style={styles.backButton}
@@ -120,14 +185,39 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         {/* Action Controls Bar */}
         <View style={styles.actionsBar}>
           <View style={styles.leftActions}>
-            <TouchableOpacity style={styles.actionIcon}>
-              <Heart size={24} color="#B3B3B3" />
+            {/* Pin to Top Button */}
+            <TouchableOpacity
+              style={[styles.actionIcon, isPinned && styles.actionIconPinned]}
+              onPress={handleTogglePin}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Pin size={22} color={isPinned ? '#1DB954' : '#A0A0A0'} fill={isPinned ? '#1DB954' : 'transparent'} />
             </TouchableOpacity>
+
+            {/* Download Playlist Button */}
+            <TouchableOpacity
+              style={styles.actionIcon}
+              onPress={handleDownloadPlaylist}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              {isDownloading ? (
+                <View style={styles.downloadBadge}>
+                  <ActivityIndicator size="small" color="#1DB954" style={{ transform: [{ scale: 0.8 }] }} />
+                  <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
+                </View>
+              ) : allDownloaded ? (
+                <CheckCircle2 size={24} color="#1DB954" />
+              ) : (
+                <ArrowDownToLine size={24} color="#A0A0A0" />
+              )}
+            </TouchableOpacity>
+
             <TouchableOpacity style={styles.actionIcon} onPress={handleShufflePlay}>
               <Shuffle size={22} color="#1DB954" />
             </TouchableOpacity>
+
             <TouchableOpacity style={styles.actionIcon}>
-              <MoreVertical size={22} color="#B3B3B3" />
+              <MoreVertical size={22} color="#A0A0A0" />
             </TouchableOpacity>
           </View>
 
@@ -195,8 +285,8 @@ const styles = StyleSheet.create({
     height: 210,
     borderRadius: 12,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.6,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.5,
     shadowRadius: 18,
     elevation: 12,
     backgroundColor: '#1e1e1e',
@@ -243,6 +333,20 @@ const styles = StyleSheet.create({
   },
   actionIcon: {
     padding: 6,
+  },
+  actionIconPinned: {
+    backgroundColor: 'rgba(29, 185, 84, 0.12)',
+    borderRadius: 18,
+  },
+  downloadBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  downloadBadgeText: {
+    color: '#1DB954',
+    fontSize: 12,
+    fontWeight: '700',
   },
   rightActions: {
     flexDirection: 'row',

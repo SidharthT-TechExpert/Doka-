@@ -2085,6 +2085,11 @@
         <i data-lucide="shuffle" size="18"></i>
       </button>
 
+      <!-- Download Current Song (Offline Storage) -->
+      <button class="control-icon-btn" id="btn-download-song" onclick="downloadCurrentSong()" title="Download Song (Offline Storage)">
+        <i data-lucide="download" size="18"></i>
+      </button>
+
       <!-- Expand / Collapse Screen Chevron Button -->
       <button class="btn-expand-player" id="btn-toggle-expand" onclick="toggleMainView()" title="Toggle Now Playing Screen">
         <i data-lucide="chevron-up" id="expand-icon" size="20"></i>
@@ -2184,6 +2189,29 @@
     function togglePinCurrentPlaylist() {
       if (!currentPlaylist) return;
       togglePinPlaylist(currentPlaylist._id || currentPlaylist.id);
+    }
+
+    async function downloadCurrentSong() {
+      if (currentIndex < 0 || currentIndex >= playbackQueue.length) {
+        showToast('Play a song first to download for offline listening');
+        return;
+      }
+      const track = playbackQueue[currentIndex];
+      const videoId = track.youtubeId || track.id;
+      showToast(`Downloading "${track.title}" to local storage...`);
+      try {
+        const streamUrl = `/api/stream/${videoId}`;
+        const a = document.createElement('a');
+        a.href = streamUrl;
+        a.download = `${(track.title || 'song').replace(/[\\/:*?"<>|]/g, '_')} - ${(track.artist || 'Doga').replace(/[\\/:*?"<>|]/g, '_')}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast(`Saved "${track.title}" for offline playback!`);
+      } catch (e) {
+        console.error('Download error:', e);
+        showToast('Download error. Please retry.');
+      }
     }
 
     async function deletePlaylistPrompt(id, title, e) {

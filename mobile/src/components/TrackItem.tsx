@@ -1,8 +1,9 @@
-import React from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { TrackData } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
-import { MoreVertical, Heart, Volume2 } from 'lucide-react-native';
+import { DownloadService } from '../services/downloadService';
+import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2 } from 'lucide-react-native';
 
 interface TrackItemProps {
   track: TrackData;
@@ -21,6 +22,30 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
   const isLiked = usePlayerStore((s) => s.likedTrackIds.includes(trackId));
   const playTrack = usePlayerStore((s) => s.playTrack);
   const toggleLike = usePlayerStore((s) => s.toggleLike);
+
+  const [isDownloaded, setIsDownloaded] = useState(() => DownloadService.isDownloaded(trackId));
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  useEffect(() => {
+    setIsDownloaded(DownloadService.isDownloaded(trackId));
+    const unsubscribe = DownloadService.subscribe(() => {
+      setIsDownloaded(DownloadService.isDownloaded(trackId));
+    });
+    return unsubscribe;
+  }, [trackId]);
+
+  const handleToggleDownload = async () => {
+    if (isDownloading) return;
+    if (isDownloaded) {
+      await DownloadService.removeDownloadedTrack(trackId);
+      setIsDownloaded(false);
+    } else {
+      setIsDownloading(true);
+      const res = await DownloadService.downloadTrack(track);
+      setIsDownloading(false);
+      setIsDownloaded(!!res);
+    }
+  };
 
   return (
     <TouchableOpacity
@@ -54,6 +79,12 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
           {track.title}
         </Text>
         <View style={styles.metaRow}>
+          {isDownloaded && (
+            <View style={styles.offlineBadge}>
+              <CheckCircle2 size={11} color="#1DB954" />
+              <Text style={styles.offlineBadgeText}>Offline</Text>
+            </View>
+          )}
           <Text style={styles.artist} numberOfLines={1}>
             {track.artist || 'Unknown Artist'}
           </Text>
@@ -62,6 +93,21 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
           ) : null}
         </View>
       </View>
+
+      {/* Offline Download Button */}
+      <TouchableOpacity
+        style={styles.actionButton}
+        onPress={handleToggleDownload}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+      >
+        {isDownloading ? (
+          <ActivityIndicator size="small" color="#1DB954" style={{ transform: [{ scale: 0.8 }] }} />
+        ) : isDownloaded ? (
+          <CheckCircle2 size={18} color="#1DB954" />
+        ) : (
+          <ArrowDownToLine size={18} color="#555555" />
+        )}
+      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.actionButton}
@@ -141,12 +187,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 3,
+    gap: 4,
+  },
+  offlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(29, 185, 84, 0.12)',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  offlineBadgeText: {
+    color: '#1DB954',
+    fontSize: 10,
+    fontWeight: '700',
   },
   artist: {
     color: '#9E9E9E',
     fontSize: 13,
     fontWeight: '400',
-    maxWidth: '80%',
+    maxWidth: '70%',
   },
   duration: {
     color: '#666666',
@@ -158,6 +219,6 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     padding: 6,
-    marginLeft: 4,
+    marginLeft: 2,
   },
 });

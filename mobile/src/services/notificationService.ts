@@ -5,43 +5,62 @@ import { TrackData } from '../api/client';
 const NOTIFICATION_ID = 'doga-active-playback';
 const CHANNEL_ID = 'doga-music-player';
 
+export type NotificationActionHandlers = {
+  onPlayPause?: () => void;
+  onNext?: () => void;
+  onPrevious?: () => void;
+  onOpen?: () => void;
+};
+
 class MediaNotificationEngine {
   private isInitialized: boolean = false;
+  private handlers: NotificationActionHandlers = {};
+
+  setHandlers(handlers: NotificationActionHandlers) {
+    this.handlers = { ...this.handlers, ...handlers };
+  }
 
   async init() {
     if (this.isInitialized) return;
 
     try {
-      // Set handler so notification presents cleanly without sound/alert interruption
+      // Must set shouldPlaySound: true on Android so notification heads-up / shade is presented.
+      // Sound will be silent because the dedicated channel itself has sound: null.
       Notifications.setNotificationHandler({
         handleNotification: async () => ({
           shouldShowAlert: true,
-          shouldPlaySound: false,
+          shouldPlaySound: true,
           shouldSetBadge: false,
+          priority: Notifications.AndroidNotificationPriority.HIGH,
         }),
       });
 
-      // Request user permission for notifications (required on Android 13+)
-      const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== 'granted') {
-        console.log('[NotificationService] Notification permission not granted');
+      // Request notification permission (critical for Android 13+)
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
+      if (existingStatus !== 'granted') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+      }
+      if (finalStatus !== 'granted') {
+        console.log('[NotificationService] Notification permission status:', finalStatus);
       }
 
-      // Android specific setup: High-importance dedicated music channel
+      // Android High-Importance Playback Channel
       if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
           name: 'Doga Music Playback',
           importance: Notifications.AndroidImportance.HIGH,
           vibrationPattern: null,
           enableVibrate: false,
-          sound: null,
+          sound: null, // Silent so song transitions don't emit alert tones
           lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-          bypassDnd: false,
+          bypassDnd: true,
           showBadge: false,
         });
       }
 
-      // Register interactive media action buttons for Playing state
+      // Media action categories
       await Notifications.setNotificationCategoryAsync('doga-media-controls-playing', [
         {
           identifier: 'pause',
@@ -53,14 +72,8 @@ class MediaNotificationEngine {
           buttonTitle: '⏭ Next',
           options: { opensAppToForeground: false },
         },
-        {
-          identifier: 'stop',
-          buttonTitle: '⏹ Stop',
-          options: { opensAppToForeground: false },
-        },
       ]);
 
-      // Register interactive media action buttons for Paused state
       await Notifications.setNotificationCategoryAsync('doga-media-controls-paused', [
         {
           identifier: 'play',
@@ -72,12 +85,20 @@ class MediaNotificationEngine {
           buttonTitle: '⏭ Next',
           options: { opensAppToForeground: false },
         },
-        {
-          identifier: 'stop',
-          buttonTitle: '⏹ Stop',
-          options: { opensAppToForeground: false },
-        },
       ]);
+
+      // Global response received listener for background / lockscreen actions
+      Notifications.addNotificationResponseReceivedListener((response) => {
+        const actionId = response.actionIdentifier;
+        if (actionId === 'pause' || actionId === 'play') {
+          this.handlers.onPlayPause?.();
+        } else if (actionId === 'next') {
+          this.handlers.onNext?.();
+        } else if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+          // Tapped notification body -> bring full screen player
+          this.handlers.onOpen?.();
+        }
+      });
 
       this.isInitialized = true;
     } catch (err) {
@@ -94,9 +115,6 @@ class MediaNotificationEngine {
     try {
       await this.init();
 
-      // Dismiss prior to avoid duplicate stacking
-      await Notifications.dismissNotificationAsync(NOTIFICATION_ID).catch(() => {});
-
       const category = isPlaying
         ? 'doga-media-controls-playing'
         : 'doga-media-controls-paused';
@@ -104,12 +122,15 @@ class MediaNotificationEngine {
       const stateLabel = isPlaying ? 'Now Playing' : 'Paused';
       const artist = track.artist || 'Doga Pure Audio';
 
+      // Pass channelId inside trigger so Android assigns it immediately to the active channel
+      const trigger = Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null;
+
       await Notifications.scheduleNotificationAsync({
         identifier: NOTIFICATION_ID,
         content: {
           title: track.title,
           subtitle: stateLabel,
-          body: `${artist} • 320K HQ`,
+          body: `${artist} • Ad-Free HQ`,
           categoryIdentifier: category,
           data: {
             trackId: track.youtubeId || (track as any).id,
@@ -117,10 +138,11 @@ class MediaNotificationEngine {
           },
           sound: false,
           color: '#1DB954',
-          sticky: isPlaying, // Ongoing while music is playing (unswipeable)
+          sticky: isPlaying, // Ongoing while music is playing
           autoDismiss: false,
+          priority: Notifications.AndroidNotificationPriority.HIGH,
         },
-        trigger: null,
+        trigger,
       });
     } catch (err) {
       console.warn('[NotificationService] Update error:', err);

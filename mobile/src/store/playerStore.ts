@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { TrackData, MusicApi } from '../api/client';
 import { AudioService } from '../services/audioService';
 import { NotificationService } from '../services/notificationService';
+import { DownloadService } from '../services/downloadService';
 
 interface PlayerState {
   currentTrack: TrackData | null;
@@ -74,6 +75,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
 
       try {
+        // Tier 0: Direct offline local storage playback (zero latency, offline support)
+        const localUri = DownloadService.getLocalUri(trackId);
+        if (localUri) {
+          console.log('[Player] Playing from offline local storage:', localUri);
+          await AudioService.playStream(localUri);
+          set({ isPlaying: true, isLoading: false });
+          NotificationService.updateNotification(track, true);
+          MusicApi.logPlay(trackId);
+          return;
+        }
+
         // Tier 1: Direct 320kbps Akamai CDN stream (zero redirect delay, zero bot check, 100% reliable)
         try {
           const streamInfo = await MusicApi.getStreamUrl(trackId);

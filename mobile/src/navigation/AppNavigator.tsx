@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import {
   createBottomTabNavigator,
@@ -14,6 +14,9 @@ import { PlaylistDetailScreen } from '../screens/PlaylistDetailScreen';
 import { MiniPlayer } from '../components/MiniPlayer';
 import { FullScreenPlayer } from '../components/FullScreenPlayer';
 import { Home, Search, Library } from 'lucide-react-native';
+import { NotificationService } from '../services/notificationService';
+import { DownloadService } from '../services/downloadService';
+import { usePlayerStore } from '../store/playerStore';
 
 const Tab = createBottomTabNavigator();
 const HomeStack = createNativeStackNavigator();
@@ -141,6 +144,19 @@ function TabNavigator() {
 }
 
 export const AppNavigator: React.FC = () => {
+  useEffect(() => {
+    // Initialize Download and Notification engines on app launch
+    DownloadService.init();
+    NotificationService.init();
+
+    NotificationService.setHandlers({
+      onPlayPause: () => usePlayerStore.getState().togglePlayPause(),
+      onNext: () => usePlayerStore.getState().nextTrack(),
+      onPrevious: () => usePlayerStore.getState().previousTrack(),
+      onOpen: () => usePlayerStore.getState().setFullScreen(true),
+    });
+  }, []);
+
   return (
     <View style={styles.container}>
       <NavigationContainer theme={dokaDarkTheme}>
