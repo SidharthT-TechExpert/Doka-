@@ -116,7 +116,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         try {
           if (requestId !== activePlaybackRequestId) return;
           const directUrl = await MusicApi.getDirectAudioUrl(trackId);
-          if (directUrl && !directUrl.includes('/proxy/')) {
+          if (directUrl) {
             if (requestId !== activePlaybackRequestId) return;
             console.log('[Player] Playing authentic client direct stream:', directUrl);
             await AudioService.playStream(directUrl);

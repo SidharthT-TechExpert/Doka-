@@ -170,6 +170,45 @@ export class YoutubeService implements OnModuleInit {
     return score;
   }
 
+  private extractSearchQueries(rawTitle: string, rawAuthor: string): string[] {
+    const queries: string[] = [];
+
+    const cleaned = rawTitle
+      .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track)[^)]*\)/gi, '')
+      .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered|full video|full song|lyrical|bonus track)[^\]]*\]/gi, '')
+      .trim();
+
+    const parts = cleaned.split(/\|| - |: |•/).map((p) => this.normalizeSongText(p)).filter((p) => p.length > 1);
+
+    const NOISE_WORDS = ['full song', 'full video', 'latest punjabi', 'latest hindi', 'coke studio', 'season', 'bonus track', 'official', 'lyrical', 'video song', 'music video', 'trending version'];
+    const validParts = parts.filter((p) => !NOISE_WORDS.some((noise) => p.includes(noise)));
+
+    const cleanAuthor = this.cleanArtistText(rawAuthor);
+
+    if (validParts.length > 0) {
+      const mainSong = validParts[0];
+      if (validParts.length > 1) {
+        queries.push(`${mainSong} ${validParts[1]}`);
+      }
+      if (cleanAuthor && !mainSong.includes(cleanAuthor)) {
+        queries.push(`${mainSong} ${cleanAuthor}`);
+      }
+      queries.push(mainSong);
+    }
+
+    const atMatch = cleaned.match(/@([a-zA-Z0-9._]+)\s*[-:]\s*([^|]+)/);
+    if (atMatch) {
+      const art = this.normalizeSongText(atMatch[1]);
+      const sng = this.normalizeSongText(atMatch[2]);
+      queries.unshift(`${sng} ${art}`);
+      queries.push(sng);
+    }
+
+    queries.push(this.normalizeSongText(cleaned));
+
+    return Array.from(new Set(queries.map((q) => q.trim()))).filter((q) => q.length > 1);
+  }
+
   async resolveCdnAudioStream(videoId: string): Promise<AudioStreamResult | null> {
     try {
       const oembedRes = await fetch(
@@ -180,8 +219,8 @@ export class YoutubeService implements OnModuleInit {
       if (oembedRes.ok) {
         const oembedData: any = await oembedRes.json();
         title = (oembedData.title || '')
-          .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|remastered)[^)]*\)/gi, '')
-          .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|remastered)[^\]]*\]/gi, '')
+          .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered)[^)]*\)/gi, '')
+          .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered)[^\]]*\]/gi, '')
           .replace(/\s+/g, ' ')
           .trim();
         author = (oembedData.author_name || '').trim();
@@ -189,13 +228,7 @@ export class YoutubeService implements OnModuleInit {
 
       if (!title) return null;
 
-      const cleanTitle = this.normalizeSongText(title);
-      const cleanArtist = this.cleanArtistText(author);
-
-      const queries = [
-        cleanArtist ? `${cleanTitle} ${cleanArtist}`.trim() : null,
-        cleanTitle,
-      ].filter(Boolean) as string[];
+      const queries = this.extractSearchQueries(title, author);
 
       for (const query of queries) {
         const saavnUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&n=10&p=1&q=${encodeURIComponent(query)}`;
@@ -247,50 +280,16 @@ export class YoutubeService implements OnModuleInit {
 
   /**
    * Resolves direct, ad-free audio stream URL for a YouTube video/music track.
-   * Uses strictly verified 320kbps Akamai CDN stream first, with YouTube VisionOS client fallback.
+   * Uses strictly verified 320kbps Akamai CDN stream.
+   * If not on CDN, returns 404 immediately so client phone streams directly via mobile IP with zero hang.
    */
   async getAudioStream(videoId: string): Promise<AudioStreamResult> {
-    // 1. Try high-speed 320kbps Akamai CDN stream (strictly verified to match track)
     const cdnStream = await this.resolveCdnAudioStream(videoId);
     if (cdnStream) {
       return cdnStream;
     }
 
-    // 2. YouTube VisionOS client stream fallback
-    try {
-      const res = await this.ytVision.actions.execute('/player', {
-        videoId,
-        client: ClientType.VISIONOS,
-      });
-
-      const formats = (res.data as any)?.streamingData?.adaptiveFormats?.filter((f: any) =>
-        f.mimeType?.includes('audio'),
-      );
-
-      if (formats && formats.length > 0) {
-        formats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
-        const best = formats[0];
-        const clen = parseInt(best.contentLength || new URL(best.url).searchParams.get('clen') || '4000000', 10);
-        const duration = parseInt((res.data as any)?.videoDetails?.lengthSeconds || '0', 10);
-
-        return {
-          url: best.url,
-          bitrate: best.bitrate || 128000,
-          mimeType: best.mimeType || 'audio/mp4',
-          duration,
-          contentLength: clen,
-          expiresAt: new Date(Date.now() + 5 * 60 * 60 * 1000),
-        };
-      }
-
-      throw new HttpException('No audio format found for track', HttpStatus.NOT_FOUND);
-    } catch (err: any) {
-      this.logger.error(`Error resolving stream for ${videoId}: ${err.message}`);
-      throw new HttpException(
-        err.message || 'Failed to extract audio stream',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
+    throw new HttpException('Track not available on CDN', HttpStatus.NOT_FOUND);
   }
 
   /**
