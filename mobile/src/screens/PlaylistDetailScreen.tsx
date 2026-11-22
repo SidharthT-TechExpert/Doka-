@@ -240,6 +240,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           <TouchableOpacity
             style={[styles.actionIcon, isPinned && styles.actionIconPinned]}
             onPress={handleTogglePin}
+            delayPressIn={0}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <Pin size={20} color={isPinned ? colors.primary : colors.textSecondary} fill={isPinned ? colors.primary : 'transparent'} />
@@ -249,6 +250,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           <TouchableOpacity
             style={styles.actionIcon}
             onPress={handleDownloadPlaylist}
+            delayPressIn={0}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             {isDownloading ? (
@@ -267,6 +269,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           <TouchableOpacity
             style={styles.actionIcon}
             onPress={handleShufflePlay}
+            delayPressIn={0}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <Shuffle size={20} color={colors.primary} />
@@ -275,6 +278,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           <TouchableOpacity
             style={styles.actionIcon}
             onPress={handlePlaylistMore}
+            delayPressIn={0}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <MoreVertical size={20} color={colors.textSecondary} />
@@ -286,6 +290,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           <TouchableOpacity
             style={styles.playButton}
             onPress={handlePlayAll}
+            delayPressIn={0}
             activeOpacity={0.88}
           >
             <Play size={24} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 2 }} />
@@ -312,9 +317,10 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           />
         )}
         ListHeaderComponent={renderHeader}
-        initialNumToRender={15}
+        initialNumToRender={14}
         maxToRenderPerBatch={10}
-        windowSize={7}
+        windowSize={5}
+        getItemLayout={(data, index) => ({ length: 64, offset: 64 * index, index })}
         removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}

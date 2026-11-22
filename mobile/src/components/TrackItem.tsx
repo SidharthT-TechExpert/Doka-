@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { TrackData } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
+import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
 import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
-import { TrackActionModal } from './TrackActionModal';
 
 interface TrackItemProps {
   track: TrackData;
@@ -15,17 +15,24 @@ interface TrackItemProps {
   onTrackRemoved?: (trackId: string) => void;
 }
 
-export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, queue, playlistId, onTrackRemoved }) => {
-  const [showOptionsModal, setShowOptionsModal] = useState(false);
-  const trackId = track.youtubeId || (track as any).id;
+export const TrackItem: React.FC<TrackItemProps> = React.memo(({
+  track,
+  index,
+  queue,
+  playlistId,
+  onTrackRemoved,
+}) => {
+  const trackId = track.youtubeId || (track as any).id || (track as any)._id || '';
 
+  // Highly targeted selective subscriptions (non-current items NEVER re-render on playback tick)
   const isCurrent = usePlayerStore((s) => {
-    const curId = s.currentTrack ? (s.currentTrack.youtubeId || (s.currentTrack as any).id) : null;
+    const curId = s.currentTrack ? (s.currentTrack.youtubeId || (s.currentTrack as any).id || (s.currentTrack as any)._id) : null;
     return curId === trackId;
   });
-  const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const isLoading = usePlayerStore((s) => s.isLoading);
+  const isCurrentPlaying = usePlayerStore((s) => isCurrent && s.isPlaying);
+  const isCurrentLoading = usePlayerStore((s) => isCurrent && s.isLoading);
   const isLiked = usePlayerStore((s) => s.likedTrackIds.includes(trackId));
+
   const playTrack = usePlayerStore((s) => s.playTrack);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const toggleLike = usePlayerStore((s) => s.toggleLike);
@@ -36,11 +43,11 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
 
   const fallbackUri = trackId ? `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` : null;
   const imageSource = imageError && fallbackUri
-    ? { uri: fallbackUri }
+    ? { uri: fallbackUri, cache: 'force-cache' as const }
     : track.thumbnailUrl
-      ? { uri: track.thumbnailUrl }
+      ? { uri: track.thumbnailUrl, cache: 'force-cache' as const }
       : fallbackUri
-        ? { uri: fallbackUri }
+        ? { uri: fallbackUri, cache: 'force-cache' as const }
         : null;
 
   useEffect(() => {
@@ -51,7 +58,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
     return unsubscribe;
   }, [trackId]);
 
-  const handleToggleDownload = async () => {
+  const handleToggleDownload = useCallback(async () => {
     if (isDownloading) return;
     if (isDownloaded) {
       await DownloadService.removeDownloadedTrack(trackId);
@@ -62,24 +69,29 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
       setIsDownloading(false);
       setIsDownloaded(!!res);
     }
-  };
+  }, [isDownloading, isDownloaded, trackId, track]);
 
-  const handleItemPress = () => {
+  const handleItemPress = useCallback(() => {
     if (isCurrent) {
-      if (isLoading) return;
+      if (isCurrentLoading) return;
       togglePlayPause();
       return;
     }
     playTrack(track, queue);
-  };
+  }, [isCurrent, isCurrentLoading, togglePlayPause, playTrack, track, queue]);
+
+  const handleMorePress = useCallback(() => {
+    useModalStore.getState().openTrackModal(track, playlistId, onTrackRemoved);
+  }, [track, playlistId, onTrackRemoved]);
 
   return (
     <TouchableOpacity
       style={[styles.container, isCurrent && styles.activeContainer]}
-      activeOpacity={0.75}
+      activeOpacity={0.7}
+      delayPressIn={0}
       onPress={handleItemPress}
     >
-      {/* Active Track Subtle Left Indicator */}
+      {/* Active Track Left Indicator Bar */}
       {isCurrent && <View style={styles.activeBar} />}
 
       {/* Album Artwork or Index */}
@@ -105,9 +117,9 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
         {/* Live Audio Waves / Playing Overlay */}
         {isCurrent && (
           <View style={styles.playingOverlay}>
-            {isLoading ? (
+            {isCurrentLoading ? (
               <ActivityIndicator size="small" color={colors.primary} />
-            ) : isPlaying ? (
+            ) : isCurrentPlaying ? (
               <Volume2 size={16} color={colors.primary} strokeWidth={2.8} />
             ) : null}
           </View>
@@ -143,6 +155,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
         <TouchableOpacity
           style={styles.actionButton}
           onPress={handleToggleDownload}
+          delayPressIn={0}
           hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           {isDownloading ? (
@@ -157,6 +170,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
         <TouchableOpacity
           style={styles.actionButton}
           onPress={() => toggleLike(trackId)}
+          delayPressIn={0}
           hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           <Heart
@@ -168,20 +182,13 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
 
         <TouchableOpacity
           style={styles.actionButton}
-          onPress={() => setShowOptionsModal(true)}
+          onPress={handleMorePress}
+          delayPressIn={0}
           hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           <MoreVertical size={17} color={colors.textMuted} />
         </TouchableOpacity>
       </View>
-
-      <TrackActionModal
-        visible={showOptionsModal}
-        track={track}
-        playlistId={playlistId}
-        onClose={() => setShowOptionsModal(false)}
-        onTrackRemovedFromPlaylist={onTrackRemoved}
-      />
     </TouchableOpacity>
   );
 });
@@ -193,51 +200,34 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     paddingHorizontal: 16,
     borderRadius: radii.md,
-    marginHorizontal: 8,
-    marginVertical: 1.5,
-    backgroundColor: 'transparent',
-    position: 'relative',
+    marginVertical: 1,
+    height: 64,
   },
   activeContainer: {
-    backgroundColor: colors.primaryMuted,
+    backgroundColor: 'rgba(25, 198, 106, 0.08)',
   },
   activeBar: {
     position: 'absolute',
-    left: 4,
+    left: 0,
     top: 10,
     bottom: 10,
-    width: 3,
-    borderRadius: radii.full,
+    width: 3.5,
     backgroundColor: colors.primary,
+    borderRadius: radii.full,
   },
   artworkWrapper: {
-    position: 'relative',
     width: 48,
     height: 48,
-    borderRadius: radii.sm + 2,
+    borderRadius: radii.sm,
     overflow: 'hidden',
-    backgroundColor: colors.bgElevated,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
   },
   thumbnail: {
-    width: 48,
-    height: 48,
-    borderRadius: radii.sm + 2,
-    backgroundColor: colors.bgElevated,
-  },
-  fallbackBox: {
-    width: 48,
-    height: 48,
-    borderRadius: radii.sm + 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.bgElevated,
-  },
-  playingOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(8, 10, 9, 0.65)',
-    borderRadius: radii.sm + 2,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: '100%',
+    height: '100%',
   },
   indexBox: {
     width: 48,
@@ -246,40 +236,53 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   indexText: {
-    color: colors.textSecondary,
+    color: colors.textMuted,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  fallbackBox: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(8, 10, 9, 0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   infoContainer: {
     flex: 1,
     marginLeft: 14,
-    marginRight: 8,
-    justifyContent: 'center',
+    marginRight: 10,
   },
   title: {
     color: colors.textPrimary,
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '600',
-    letterSpacing: -0.2,
     marginBottom: 3,
   },
   activeTitle: {
     color: colors.primary,
     fontWeight: '700',
   },
+  activeText: {
+    color: colors.primary,
+  },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
   },
   offlineBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: colors.primaryGlow,
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: radii.xs,
+    marginRight: 6,
   },
   offlineBadgeText: {
     color: colors.primary,
@@ -288,24 +291,21 @@ const styles = StyleSheet.create({
   },
   artist: {
     color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '400',
-    maxWidth: '72%',
+    fontSize: 12.5,
+    flexShrink: 1,
   },
   duration: {
     color: colors.textMuted,
-    fontSize: 12,
-  },
-  activeText: {
-    color: colors.primary,
-    fontWeight: '700',
+    fontSize: 11.5,
   },
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 6,
   },
   actionButton: {
     padding: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

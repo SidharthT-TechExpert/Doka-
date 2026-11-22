@@ -13,6 +13,8 @@ import { LibraryScreen } from '../screens/LibraryScreen';
 import { PlaylistDetailScreen } from '../screens/PlaylistDetailScreen';
 import { MiniPlayer } from '../components/MiniPlayer';
 import { FullScreenPlayer } from '../components/FullScreenPlayer';
+import { TrackActionModal } from '../components/TrackActionModal';
+import { useModalStore } from '../store/modalStore';
 import { Home, Search, Library } from 'lucide-react-native';
 import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
@@ -34,14 +36,16 @@ const dokaDarkTheme = {
   },
 };
 
+const stackScreenOptions = {
+  headerShown: false,
+  animation: (Platform.OS === 'android' ? 'fade_from_bottom' : 'slide_from_right') as any,
+  animationDuration: 180,
+  contentStyle: { backgroundColor: colors.bgPrimary },
+};
+
 function HomeStackNavigator() {
   return (
-    <HomeStack.Navigator
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.bgPrimary },
-      }}
-    >
+    <HomeStack.Navigator screenOptions={stackScreenOptions}>
       <HomeStack.Screen name="HomeScreen" component={HomeScreen} />
       <HomeStack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
     </HomeStack.Navigator>
@@ -50,12 +54,7 @@ function HomeStackNavigator() {
 
 function SearchStackNavigator() {
   return (
-    <SearchStack.Navigator
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.bgPrimary },
-      }}
-    >
+    <SearchStack.Navigator screenOptions={stackScreenOptions}>
       <SearchStack.Screen name="SearchScreen" component={SearchScreen} />
       <SearchStack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
     </SearchStack.Navigator>
@@ -64,12 +63,7 @@ function SearchStackNavigator() {
 
 function LibraryStackNavigator() {
   return (
-    <LibraryStack.Navigator
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.bgPrimary },
-      }}
-    >
+    <LibraryStack.Navigator screenOptions={stackScreenOptions}>
       <LibraryStack.Screen name="LibraryScreen" component={LibraryScreen} />
       <LibraryStack.Screen name="PlaylistDetail" component={PlaylistDetailScreen} />
     </LibraryStack.Navigator>
@@ -145,6 +139,14 @@ function TabNavigator() {
 }
 
 export const AppNavigator: React.FC = () => {
+  const {
+    isTrackModalVisible,
+    selectedTrack,
+    playlistId,
+    onTrackRemoved,
+    closeTrackModal,
+  } = useModalStore();
+
   useEffect(() => {
     // Initialize Download service & wipe legacy notifications
     DownloadService.init();
@@ -157,6 +159,14 @@ export const AppNavigator: React.FC = () => {
         <TabNavigator />
         {/* Full-Screen Modal Player */}
         <FullScreenPlayer />
+        {/* Shared Global Track Action & Sleep Timer Modal */}
+        <TrackActionModal
+          visible={isTrackModalVisible}
+          track={selectedTrack}
+          playlistId={playlistId}
+          onClose={closeTrackModal}
+          onTrackRemovedFromPlaylist={onTrackRemoved}
+        />
       </NavigationContainer>
     </View>
   );

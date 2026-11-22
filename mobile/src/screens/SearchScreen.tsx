@@ -1,19 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   TextInput,
-  ScrollView,
   TouchableOpacity,
   StyleSheet,
   SafeAreaView,
   ActivityIndicator,
   StatusBar,
+  FlatList,
+  Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
-import { Search, X, Sparkles, Compass } from 'lucide-react-native';
+import { Search, X, Compass } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const CATEGORIES = [
@@ -31,23 +32,113 @@ export const SearchScreen: React.FC = () => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<TrackData[]>([]);
   const [loading, setLoading] = useState(false);
+  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  const handleSearch = async (text: string) => {
-    setQuery(text);
-    if (!text.trim()) {
+  const executeSearch = useCallback(async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) {
       setResults([]);
+      setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const data = await MusicApi.search(text.trim());
+      const data = await MusicApi.search(trimmed);
       setResults(data);
     } catch (err) {
       console.warn('Search error:', err);
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  const handleChangeText = (text: string) => {
+    setQuery(text);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    if (!text.trim()) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+    // 220ms debounce gives silky responsive typing without backend spam
+    debounceTimerRef.current = setTimeout(() => {
+      executeSearch(text);
+    }, 220);
+  };
+
+  const handleClear = () => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    setQuery('');
+    setResults([]);
+    setLoading(false);
+  };
+
+  const handleCategoryPress = (categoryName: string) => {
+    setQuery(categoryName);
+    executeSearch(categoryName);
+  };
+
+  const renderHeader = () => (
+    <View>
+      {query.length > 0 ? (
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Top Results</Text>
+          <Text style={styles.resultCount}>{results.length} songs</Text>
+        </View>
+      ) : (
+        <View style={styles.browseContainer}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleRow}>
+              <Compass size={18} color={colors.primary} />
+              <Text style={styles.sectionTitle}>Browse Categories</Text>
+            </View>
+          </View>
+          <View style={styles.categoriesGrid}>
+            {CATEGORIES.map((cat) => (
+              <TouchableOpacity
+                key={cat.name}
+                activeOpacity={0.8}
+                delayPressIn={0}
+                style={styles.categoryCardWrapper}
+                onPress={() => handleCategoryPress(cat.name)}
+              >
+                <LinearGradient
+                  colors={cat.colors as [string, string]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.categoryCard}
+                >
+                  <Text style={styles.categoryName}>{cat.name}</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
+    </View>
+  );
+
+  const renderEmpty = () => {
+    if (loading) {
+      return (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.loadingText}>Searching ad-free songs...</Text>
+        </View>
+      );
+    }
+    if (query.length > 0 && results.length === 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>No songs found for "{query}".</Text>
+          <Text style={styles.emptySubText}>Try searching for an artist, track title, or album.</Text>
+        </View>
+      );
+    }
+    return null;
   };
 
   return (
@@ -64,69 +155,36 @@ export const SearchScreen: React.FC = () => {
             placeholder="Search songs, artists on Doga..."
             placeholderTextColor={colors.textMuted}
             value={query}
-            onChangeText={handleSearch}
+            onChangeText={handleChangeText}
             returnKeyType="search"
+            autoCorrect={false}
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => handleSearch('')} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <TouchableOpacity onPress={handleClear} delayPressIn={0} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
               <X size={17} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={styles.loadingText}>Searching ad-free songs...</Text>
-          </View>
-        ) : query.length > 0 ? (
-          <View style={styles.resultsContainer}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Top Results</Text>
-              <Text style={styles.resultCount}>{results.length} songs</Text>
-            </View>
-            {results.map((track, i) => (
-              <TrackItem key={track.youtubeId || (track as any).id || i} track={track} index={i} queue={results} />
-            ))}
-            {results.length === 0 && (
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>No songs found for "{query}".</Text>
-                <Text style={styles.emptySubText}>Try searching for an artist, track title, or album.</Text>
-              </View>
-            )}
-          </View>
-        ) : (
-          <View style={styles.browseContainer}>
-            <View style={styles.sectionHeader}>
-              <View style={styles.sectionTitleRow}>
-                <Compass size={18} color={colors.primary} />
-                <Text style={styles.sectionTitle}>Browse Categories</Text>
-              </View>
-            </View>
-            <View style={styles.categoriesGrid}>
-              {CATEGORIES.map((cat) => (
-                <TouchableOpacity
-                  key={cat.name}
-                  style={styles.categoryCard}
-                  activeOpacity={0.85}
-                  onPress={() => handleSearch(cat.name)}
-                >
-                  <LinearGradient
-                    colors={cat.colors as any}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.categoryGradient}
-                  >
-                    <Text style={styles.categoryText}>{cat.name}</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
+      {/* High performance virtualized list with instant item layout */}
+      <FlatList
+        data={query.length > 0 ? results : []}
+        keyExtractor={(item, index) => item.youtubeId || (item as any).id || String(index)}
+        renderItem={({ item, index }) => (
+          <TrackItem track={item} index={index} queue={results} />
         )}
-      </ScrollView>
+        ListHeaderComponent={renderHeader}
+        ListEmptyComponent={renderEmpty}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        getItemLayout={(data, index) => ({ length: 64, offset: 64 * index, index })}
+        removeClippedSubviews={Platform.OS === 'android'}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      />
     </SafeAreaView>
   );
 };
@@ -137,54 +195,44 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgPrimary,
   },
   header: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
     paddingBottom: 14,
+    backgroundColor: colors.bgPrimary,
   },
   title: {
     ...typography.h1,
-    fontSize: 26,
+    color: colors.textPrimary,
     marginBottom: 14,
   },
   searchBar: {
-    backgroundColor: colors.bgElevated,
-    borderRadius: radii.full,
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: colors.bgElevated,
+    borderRadius: radii.full,
     paddingHorizontal: 16,
-    height: 48,
+    paddingVertical: 10,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.borderSubtle,
+    gap: 10,
   },
   searchInput: {
     flex: 1,
-    marginLeft: 10,
-    fontSize: 14.5,
     color: colors.textPrimary,
+    fontSize: 15,
     fontWeight: '500',
+    padding: 0,
   },
   scrollContent: {
     paddingBottom: spacing.bottomInset,
-  },
-  loadingContainer: {
-    paddingTop: 60,
-    alignItems: 'center',
-    gap: 12,
-  },
-  loadingText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  resultsContainer: {
-    marginTop: 6,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   sectionTitleRow: {
     flexDirection: 'row',
@@ -192,54 +240,66 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sectionTitle: {
-    ...typography.h3,
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '800',
   },
   resultCount: {
     color: colors.textMuted,
     fontSize: 12,
     fontWeight: '600',
   },
+  browseContainer: {
+    marginTop: 4,
+  },
+  categoriesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 12,
+    gap: 10,
+    marginTop: 8,
+  },
+  categoryCardWrapper: {
+    width: '48%',
+    borderRadius: radii.md,
+    overflow: 'hidden',
+  },
+  categoryCard: {
+    height: 90,
+    padding: 14,
+    justifyContent: 'flex-start',
+  },
+  categoryName: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+    gap: 12,
+  },
+  loadingText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+  },
   emptyContainer: {
     alignItems: 'center',
-    paddingTop: 50,
-    paddingHorizontal: 30,
+    justifyContent: 'center',
+    paddingVertical: 50,
+    paddingHorizontal: 28,
   },
   emptyText: {
     color: colors.textPrimary,
     fontSize: 16,
     fontWeight: '700',
     textAlign: 'center',
+    marginBottom: 6,
   },
   emptySubText: {
-    color: colors.textSecondary,
+    color: colors.textMuted,
     fontSize: 13,
-    marginTop: 6,
     textAlign: 'center',
-  },
-  browseContainer: {
-    marginTop: 12,
-  },
-  categoriesGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 16,
-    gap: 10,
-  },
-  categoryCard: {
-    width: '48.5%',
-    height: 94,
-    borderRadius: radii.md,
-    overflow: 'hidden',
-  },
-  categoryGradient: {
-    flex: 1,
-    padding: 14,
-    justifyContent: 'flex-start',
-  },
-  categoryText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
   },
 });

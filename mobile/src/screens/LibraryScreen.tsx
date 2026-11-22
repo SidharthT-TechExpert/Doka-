@@ -112,6 +112,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
         <TouchableOpacity
           style={styles.playlistRow}
           activeOpacity={0.78}
+          delayPressIn={0}
           onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
         >
           <View style={styles.downloadedIconBox}>
@@ -125,6 +126,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
           </View>
           <TouchableOpacity
             style={styles.pinButton}
+            delayPressIn={0}
             onPress={() => handleTogglePin('downloaded-tracks')}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
@@ -140,6 +142,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
         <TouchableOpacity
           style={styles.playlistRow}
           activeOpacity={0.78}
+          delayPressIn={0}
           onPress={() => {
             // Can show modal or alert
           }}
@@ -171,6 +174,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
             <TouchableOpacity
               style={styles.importCtaButton}
               onPress={() => setShowImportModal(true)}
+              delayPressIn={0}
               activeOpacity={0.85}
             >
               <Sparkles size={16} color={colors.textDark} />
@@ -185,10 +189,11 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
                 key={pl._id}
                 style={[styles.playlistRow, isPinned && styles.pinnedRow]}
                 activeOpacity={0.78}
+                delayPressIn={0}
                 onPress={() => navigation.navigate('PlaylistDetail', { playlistId: pl._id })}
               >
                 {pl.coverUrl ? (
-                  <Image source={{ uri: pl.coverUrl }} style={styles.playlistImage} />
+                  <Image source={{ uri: pl.coverUrl, cache: 'force-cache' as const }} style={styles.playlistImage} />
                 ) : (
                   <View style={[styles.playlistImage, styles.fallbackImage]}>
                     <Music size={22} color={colors.textSecondary} />
@@ -207,6 +212,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
 
                 <TouchableOpacity
                   style={styles.pinButton}
+                  delayPressIn={0}
                   onPress={() => handleTogglePin(pl._id)}
                   hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                 >

@@ -119,6 +119,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           <TouchableOpacity
             style={styles.importButton}
             onPress={() => setShowImportModal(true)}
+            delayPressIn={0}
             activeOpacity={0.8}
           >
             <PlusCircle size={18} color={colors.primary} />
@@ -139,6 +140,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 key={pill}
                 style={[styles.pill, isSelected && styles.pillActive]}
                 onPress={() => setSelectedPill(pill)}
+                delayPressIn={0}
                 activeOpacity={0.8}
               >
                 <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
@@ -154,6 +156,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           {/* Liked Songs Tile */}
           <TouchableOpacity
             style={styles.gridItem}
+            delayPressIn={0}
             activeOpacity={0.8}
             onPress={() => navigation.navigate('Library')}
           >
@@ -170,11 +173,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             <TouchableOpacity
               key={item._id}
               style={styles.gridItem}
+              delayPressIn={0}
               activeOpacity={0.8}
               onPress={() => navigation.navigate('PlaylistDetail', { playlistId: item._id })}
             >
               {item.coverUrl ? (
-                <Image source={{ uri: item.coverUrl }} style={styles.gridImage} />
+                <Image source={{ uri: item.coverUrl, cache: 'force-cache' as const }} style={styles.gridImage} />
               ) : (
                 <View style={[styles.gridImage, styles.gridFallback]}>
                   <Music size={20} color={colors.textSecondary} />
@@ -207,12 +211,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 <TouchableOpacity
                   key={track.youtubeId || (track as any).id || idx}
                   style={styles.carouselCard}
+                  delayPressIn={0}
                   activeOpacity={0.85}
                   onPress={() => playTrack(track, topTracks)}
                 >
                   <View style={styles.cardImageWrapper}>
                     <Image
-                      source={{ uri: track.thumbnailUrl }}
+                      source={{ uri: track.thumbnailUrl, cache: 'force-cache' as const }}
                       style={styles.cardImage}
                     />
                     <View style={styles.quickPlayOverlay}>

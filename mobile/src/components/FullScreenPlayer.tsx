@@ -39,7 +39,7 @@ import {
   Plus,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
-import { TrackActionModal } from './TrackActionModal';
+import { useModalStore } from '../store/modalStore';
 
 const { width } = Dimensions.get('window');
 const ARTWORK_SIZE = Math.min(width - 56, 360);
@@ -68,11 +68,12 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
     <TouchableOpacity
       style={[styles.queueRow, isActive && styles.queueRowActive]}
       activeOpacity={0.75}
+      delayPressIn={0}
       onPress={onPress}
     >
       <View style={styles.queueThumbWrapper}>
         {uri ? (
-          <Image source={{ uri }} style={styles.queueThumb} onError={() => setImgErr(true)} />
+          <Image source={{ uri, cache: 'force-cache' as const }} style={styles.queueThumb} onError={() => setImgErr(true)} />
         ) : (
           <View style={styles.queueThumbFallback}>
             <Music2 size={16} color={colors.textMuted} />
@@ -145,10 +146,6 @@ export const FullScreenPlayer: React.FC = () => {
   const [relatedTracks, setRelatedTracks] = useState<TrackData[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
 
-  // Track Action Modal State (YouTube Music three-dots & sleep timer)
-  const [selectedModalTrack, setSelectedModalTrack] = useState<TrackData | null>(null);
-  const [showTrackModal, setShowTrackModal] = useState(false);
-
   // Local drag state for smooth unhindered scrubber dragging
   const [isDragging, setIsDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
@@ -206,8 +203,7 @@ export const FullScreenPlayer: React.FC = () => {
   const upcomingQueueTracks = curIdx >= 0 ? queue.slice(curIdx + 1) : [];
 
   const handleOpenTrackModal = (trackToManage: TrackData) => {
-    setSelectedModalTrack(trackToManage);
-    setShowTrackModal(true);
+    useModalStore.getState().openTrackModal(trackToManage);
   };
 
   const handleAddAllSimilarToQueue = () => {
@@ -384,6 +380,7 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={previousTrack}
                   style={styles.secondaryControl}
+                  delayPressIn={0}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   <SkipBack size={26} color={colors.textPrimary} />
@@ -393,6 +390,7 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={() => seekBackward(10)}
                   style={styles.secondaryControl}
+                  delayPressIn={0}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   <RotateCcw size={22} color={colors.textSecondary} />
@@ -403,6 +401,7 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={togglePlayPause}
                   style={styles.playButton}
+                  delayPressIn={0}
                   activeOpacity={0.85}
                 >
                   {isLoading ? (
@@ -418,6 +417,7 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={() => seekForward(10)}
                   style={styles.secondaryControl}
+                  delayPressIn={0}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   <RotateCw size={22} color={colors.textSecondary} />
@@ -428,6 +428,7 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={nextTrack}
                   style={styles.secondaryControl}
+                  delayPressIn={0}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   <SkipForward size={26} color={colors.textPrimary} />
@@ -439,6 +440,7 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={toggleShuffle}
                   style={styles.extraControlBtn}
+                  delayPressIn={0}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
@@ -448,6 +450,7 @@ export const FullScreenPlayer: React.FC = () => {
                 <TouchableOpacity
                   onPress={toggleRepeat}
                   style={styles.extraControlBtn}
+                  delayPressIn={0}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                 >
                   {repeatMode === 'one' ? (
@@ -738,13 +741,6 @@ export const FullScreenPlayer: React.FC = () => {
               </View>
             </ScrollView>
           )}
-
-          {/* YouTube Music Three-Dots Action & Sleep Timer Modal */}
-          <TrackActionModal
-            visible={showTrackModal}
-            track={selectedModalTrack || currentTrack}
-            onClose={() => setShowTrackModal(false)}
-          />
         </SafeAreaView>
       </LinearGradient>
     </Modal>

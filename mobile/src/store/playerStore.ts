@@ -127,10 +127,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       let index = getTrackIndex(queue, track);
       if (index < 0) index = 0;
 
-      // Stop existing audio immediately to prevent overlap and invalidate in-flight operations
-      await AudioService.stop();
-      if (requestId !== activePlaybackRequestId) return;
-
+      // 1. Immediately update UI state on the exact millisecond of the tap (0ms visual feedback)
       set({
         currentTrack: track,
         queue,
@@ -140,6 +137,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         positionMs: 0,
         durationMs: track.duration ? track.duration * 1000 : 0,
       });
+
+      // 2. Stop existing audio immediately to prevent overlap and invalidate in-flight operations
+      await AudioService.stop();
+      if (requestId !== activePlaybackRequestId) return;
 
       // Always supply upcoming track so Android Notification/Lockscreen Media Session shows Next (>>|)
       let upcomingTrack: TrackData | null = null;

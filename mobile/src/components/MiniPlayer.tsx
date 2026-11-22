@@ -34,12 +34,13 @@ export const MiniPlayer: React.FC = () => {
       <TouchableOpacity
         style={styles.content}
         activeOpacity={0.92}
+        delayPressIn={0}
         onPress={() => setFullScreen(true)}
       >
         {/* Album Artwork */}
         {currentTrack.thumbnailUrl ? (
           <Image
-            source={{ uri: currentTrack.thumbnailUrl }}
+            source={{ uri: currentTrack.thumbnailUrl, cache: 'force-cache' as const }}
             style={styles.thumbnail}
           />
         ) : (
@@ -62,6 +63,7 @@ export const MiniPlayer: React.FC = () => {
         <TouchableOpacity
           style={styles.iconButton}
           onPress={() => toggleLike(trackId)}
+          delayPressIn={0}
           hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           <Heart
@@ -75,6 +77,7 @@ export const MiniPlayer: React.FC = () => {
         <TouchableOpacity
           style={styles.playButtonWrapper}
           onPress={togglePlayPause}
+          delayPressIn={0}
           hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           {isLoading ? (
@@ -90,6 +93,7 @@ export const MiniPlayer: React.FC = () => {
         <TouchableOpacity
           style={styles.iconButton}
           onPress={nextTrack}
+          delayPressIn={0}
           hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
         >
           <SkipForward size={19} color={colors.textSecondary} fill={colors.textSecondary} />
