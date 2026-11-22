@@ -88,7 +88,7 @@ export const SearchScreen: React.FC = () => {
               <Text style={styles.resultCount}>{results.length} songs</Text>
             </View>
             {results.map((track, i) => (
-              <TrackItem key={track.youtubeId || (track as any).id || i} track={track} queue={results} />
+              <TrackItem key={track.youtubeId || (track as any).id || i} track={track} index={i} queue={results} />
             ))}
             {results.length === 0 && (
               <View style={styles.emptyContainer}>

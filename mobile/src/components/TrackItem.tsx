@@ -28,6 +28,16 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
 
   const [isDownloaded, setIsDownloaded] = useState(() => DownloadService.isDownloaded(trackId));
   const [isDownloading, setIsDownloading] = useState(false);
+  const [imageError, setImageError] = useState(false);
+
+  const fallbackUri = trackId ? `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` : null;
+  const imageSource = imageError && fallbackUri
+    ? { uri: fallbackUri }
+    : track.thumbnailUrl
+      ? { uri: track.thumbnailUrl }
+      : fallbackUri
+        ? { uri: fallbackUri }
+        : null;
 
   useEffect(() => {
     setIsDownloaded(DownloadService.isDownloaded(trackId));
@@ -70,8 +80,12 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({ track, index, q
 
       {/* Album Artwork or Index */}
       <View style={styles.artworkWrapper}>
-        {track.thumbnailUrl ? (
-          <Image source={{ uri: track.thumbnailUrl }} style={styles.thumbnail} />
+        {imageSource ? (
+          <Image
+            source={imageSource}
+            style={styles.thumbnail}
+            onError={() => setImageError(true)}
+          />
         ) : typeof index === 'number' ? (
           <View style={styles.indexBox}>
             <Text style={[styles.indexText, isCurrent && styles.activeText]}>

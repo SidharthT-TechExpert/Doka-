@@ -15,7 +15,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
 import { usePlayerStore } from '../store/playerStore';
-import { MusicApi } from '../api/client';
+import { MusicApi, TrackData } from '../api/client';
 import {
   ChevronDown,
   MoreVertical,
@@ -32,15 +32,69 @@ import {
   RotateCcw,
   RotateCw,
   Sparkles,
+  ListMusic,
+  Volume2,
+  Radio,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const { width } = Dimensions.get('window');
 const ARTWORK_SIZE = Math.min(width - 56, 360);
 
+type PlayerTab = 'song' | 'queue' | 'lyrics';
+
+interface QueueTrackRowProps {
+  track: TrackData;
+  isActive?: boolean;
+  onPress: () => void;
+}
+
+const QueueTrackRow: React.FC<QueueTrackRowProps> = ({ track, isActive = false, onPress }) => {
+  const [imgErr, setImgErr] = useState(false);
+  const tId = track.youtubeId || (track as any).id || (track as any)._id || '';
+  const fallback = tId ? `https://i.ytimg.com/vi/${tId}/mqdefault.jpg` : null;
+  const uri = imgErr && fallback ? fallback : (track.thumbnailUrl || fallback);
+
+  return (
+    <TouchableOpacity
+      style={[styles.queueRow, isActive && styles.queueRowActive]}
+      activeOpacity={0.75}
+      onPress={onPress}
+    >
+      <View style={styles.queueThumbWrapper}>
+        {uri ? (
+          <Image source={{ uri }} style={styles.queueThumb} onError={() => setImgErr(true)} />
+        ) : (
+          <View style={styles.queueThumbFallback}>
+            <Music2 size={16} color={colors.textMuted} />
+          </View>
+        )}
+        {isActive && (
+          <View style={styles.queueActiveOverlay}>
+            <Volume2 size={14} color={colors.primary} />
+          </View>
+        )}
+      </View>
+      <View style={styles.queueInfo}>
+        <Text style={[styles.queueTitle, isActive && styles.queueTitleActive]} numberOfLines={1}>
+          {track.title}
+        </Text>
+        <Text style={styles.queueArtist} numberOfLines={1}>
+          {track.artist || 'Doga Pure Audio'}
+        </Text>
+      </View>
+      <Text style={styles.queueDuration}>
+        {track.durationFormatted || (track.duration ? `${Math.floor(track.duration / 60)}:${(track.duration % 60).toString().padStart(2, '0')}` : '')}
+      </Text>
+    </TouchableOpacity>
+  );
+};
+
 export const FullScreenPlayer: React.FC = () => {
   const {
     currentTrack,
+    queue,
+    currentIndex,
     isPlaying,
     isLoading,
     positionMs,
@@ -51,6 +105,7 @@ export const FullScreenPlayer: React.FC = () => {
     likedTrackIds,
     setFullScreen,
     togglePlayPause,
+    playTrack,
     nextTrack,
     previousTrack,
     seekTo,
@@ -61,9 +116,11 @@ export const FullScreenPlayer: React.FC = () => {
     toggleRepeat,
   } = usePlayerStore();
 
-  const [activeTab, setActiveTab] = useState<'song' | 'lyrics'>('song');
+  const [activeTab, setActiveTab] = useState<PlayerTab>('song');
   const [lyrics, setLyrics] = useState<string | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [relatedTracks, setRelatedTracks] = useState<TrackData[]>([]);
+  const [loadingRelated, setLoadingRelated] = useState(false);
 
   // Local drag state for smooth unhindered scrubber dragging
   const [isDragging, setIsDragging] = useState(false);
@@ -72,7 +129,7 @@ export const FullScreenPlayer: React.FC = () => {
   const trackId = currentTrack ? (currentTrack.youtubeId || (currentTrack as any).id || (currentTrack as any)._id) : '';
   const isLiked = likedTrackIds.includes(trackId);
 
-  // Fetch lyrics when track changes and lyrics tab is selected
+  // Fetch lyrics when lyrics tab is selected
   useEffect(() => {
     if (trackId && activeTab === 'lyrics') {
       setLoadingLyrics(true);
@@ -87,6 +144,23 @@ export const FullScreenPlayer: React.FC = () => {
     }
   }, [trackId, activeTab]);
 
+  // Fetch related / recommended tracks like YouTube Music auto-mix
+  useEffect(() => {
+    if (trackId) {
+      setLoadingRelated(true);
+      MusicApi.getRelatedTracks(trackId)
+        .then((tracks) => {
+          const filtered = tracks.filter((t) => {
+            const id = t.youtubeId || (t as any).id || (t as any)._id;
+            return id !== trackId;
+          });
+          setRelatedTracks(filtered);
+        })
+        .catch(() => setRelatedTracks([]))
+        .finally(() => setLoadingRelated(false));
+    }
+  }, [trackId]);
+
   if (!currentTrack) return null;
 
   const formatTime = (ms: number): string => {
@@ -97,6 +171,13 @@ export const FullScreenPlayer: React.FC = () => {
   };
 
   const displayPosition = isDragging ? dragValue : positionMs;
+
+  // Calculate upcoming playlist queue items
+  const curIdx = currentIndex >= 0 ? currentIndex : queue.findIndex((t) => {
+    const tId = t.youtubeId || (t as any).id || (t as any)._id;
+    return tId === trackId;
+  });
+  const upcomingQueueTracks = curIdx >= 0 ? queue.slice(curIdx + 1) : [];
 
   return (
     <Modal
@@ -121,24 +202,36 @@ export const FullScreenPlayer: React.FC = () => {
               <ChevronDown size={28} color={colors.textPrimary} />
             </TouchableOpacity>
 
-            {/* Segmented Pill Switcher */}
+            {/* Segmented Pill Switcher: Song | Up Next | Lyrics */}
             <View style={styles.tabSwitcher}>
               <TouchableOpacity
                 style={[styles.tabButton, activeTab === 'song' && styles.tabButtonActive]}
                 onPress={() => setActiveTab('song')}
                 activeOpacity={0.8}
               >
-                <Music2 size={14} color={activeTab === 'song' ? colors.textDark : colors.textSecondary} />
+                <Music2 size={13} color={activeTab === 'song' ? colors.textDark : colors.textSecondary} />
                 <Text style={[styles.tabButtonText, activeTab === 'song' && styles.tabButtonTextActive]}>
                   Song
                 </Text>
               </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.tabButton, activeTab === 'queue' && styles.tabButtonActive]}
+                onPress={() => setActiveTab('queue')}
+                activeOpacity={0.8}
+              >
+                <ListMusic size={13} color={activeTab === 'queue' ? colors.textDark : colors.textSecondary} />
+                <Text style={[styles.tabButtonText, activeTab === 'queue' && styles.tabButtonTextActive]}>
+                  Up Next
+                </Text>
+              </TouchableOpacity>
+
               <TouchableOpacity
                 style={[styles.tabButton, activeTab === 'lyrics' && styles.tabButtonActive]}
                 onPress={() => setActiveTab('lyrics')}
                 activeOpacity={0.8}
               >
-                <FileText size={14} color={activeTab === 'lyrics' ? colors.textDark : colors.textSecondary} />
+                <FileText size={13} color={activeTab === 'lyrics' ? colors.textDark : colors.textSecondary} />
                 <Text style={[styles.tabButtonText, activeTab === 'lyrics' && styles.tabButtonTextActive]}>
                   Lyrics
                 </Text>
@@ -311,23 +404,122 @@ export const FullScreenPlayer: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* Bottom Quick Lyrics Preview Card */}
-              <TouchableOpacity
-                style={styles.lyricsSnippetCard}
-                activeOpacity={0.85}
-                onPress={() => setActiveTab('lyrics')}
-              >
-                <View style={styles.lyricsSnippetHeader}>
-                  <View style={styles.lyricsSnippetTitleRow}>
-                    <Sparkles size={16} color={colors.primary} />
-                    <Text style={styles.lyricsSnippetTitle}>Lyrics</Text>
+              {/* YouTube Music Style Up Next Queue & Related Songs Section */}
+              <View style={styles.queueContainer}>
+                <View style={styles.queueHeaderRow}>
+                  <View style={styles.queueHeaderTitleRow}>
+                    <ListMusic size={18} color={colors.primary} />
+                    <Text style={styles.queueSectionHeading}>Up Next</Text>
+                    <View style={styles.queueCountPill}>
+                      <Text style={styles.queueCountText}>
+                        {upcomingQueueTracks.length > 0 ? `${upcomingQueueTracks.length} in queue` : 'Auto-Mix'}
+                      </Text>
+                    </View>
                   </View>
-                  <Text style={styles.lyricsSnippetOpen}>Show Full</Text>
+                  <TouchableOpacity
+                    style={styles.queueFullButton}
+                    onPress={() => setActiveTab('queue')}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  >
+                    <Text style={styles.queueFullButtonText}>Full Queue</Text>
+                  </TouchableOpacity>
                 </View>
-                <Text style={styles.lyricsSnippetText} numberOfLines={2}>
-                  Tap to view synchronized lyrics on Doga...
+
+                {/* Playlist upcoming tracks */}
+                {upcomingQueueTracks.slice(0, 4).map((t, idx) => (
+                  <QueueTrackRow
+                    key={t.youtubeId || (t as any).id || (t as any)._id || idx}
+                    track={t}
+                    onPress={() => playTrack(t, queue)}
+                  />
+                ))}
+
+                {/* Related / Recommended Tracks like YouTube Music */}
+                {relatedTracks.length > 0 && (
+                  <>
+                    <View style={styles.relatedSubHeader}>
+                      <Sparkles size={15} color={colors.primary} />
+                      <Text style={styles.relatedSubTitle}>Similar & Recommended Next</Text>
+                    </View>
+                    {relatedTracks.slice(0, 4).map((t, idx) => (
+                      <QueueTrackRow
+                        key={`rel-${t.youtubeId || (t as any).id || idx}`}
+                        track={t}
+                        onPress={() => playTrack(t, [...queue, ...relatedTracks])}
+                      />
+                    ))}
+                  </>
+                )}
+
+                {loadingRelated && relatedTracks.length === 0 && (
+                  <View style={styles.queueLoadingBox}>
+                    <ActivityIndicator size="small" color={colors.primary} />
+                    <Text style={styles.queueLoadingText}>Loading related tracks...</Text>
+                  </View>
+                )}
+              </View>
+            </ScrollView>
+          ) : activeTab === 'queue' ? (
+            /* Full Screen Queue Tab (YouTube Music Up Next Layout) */
+            <ScrollView
+              contentContainerStyle={styles.fullQueueScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Now Playing Header Section */}
+              <View style={styles.queueGroupHeader}>
+                <Text style={styles.queueGroupTitle}>Now Playing</Text>
+              </View>
+              <QueueTrackRow
+                track={currentTrack}
+                isActive={true}
+                onPress={() => {}}
+              />
+
+              {/* Up Next in Current Playlist */}
+              <View style={styles.queueGroupHeader}>
+                <Text style={styles.queueGroupTitle}>
+                  {upcomingQueueTracks.length > 0
+                    ? `Up Next in Playlist (${upcomingQueueTracks.length})`
+                    : 'Up Next'}
                 </Text>
-              </TouchableOpacity>
+              </View>
+              {upcomingQueueTracks.length > 0 ? (
+                upcomingQueueTracks.map((t, idx) => (
+                  <QueueTrackRow
+                    key={t.youtubeId || (t as any).id || (t as any)._id || idx}
+                    track={t}
+                    onPress={() => playTrack(t, queue)}
+                  />
+                ))
+              ) : (
+                <Text style={styles.queueEmptyText}>End of playlist. Auto-mix will continue playing below.</Text>
+              )}
+
+              {/* Related / Auto-Mix Recommendations */}
+              <View style={styles.queueGroupHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Radio size={16} color={colors.primary} />
+                  <Text style={styles.queueGroupTitle}>
+                    {`Similar & Auto-Mix (${relatedTracks.length})`}
+                  </Text>
+                </View>
+              </View>
+              {loadingRelated ? (
+                <View style={styles.queueLoadingBox}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text style={styles.queueLoadingText}>Loading auto-mix queue...</Text>
+                </View>
+              ) : relatedTracks.length > 0 ? (
+                relatedTracks.map((t, idx) => (
+                  <QueueTrackRow
+                    key={`full-rel-${t.youtubeId || (t as any).id || idx}`}
+                    track={t}
+                    onPress={() => playTrack(t, [...queue, ...relatedTracks])}
+                  />
+                ))
+              ) : (
+                <Text style={styles.queueEmptyText}>No additional recommendations found.</Text>
+              )}
             </ScrollView>
           ) : (
             /* Full Lyrics View */
@@ -380,9 +572,9 @@ const styles = StyleSheet.create({
   tabButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     paddingVertical: 6,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     borderRadius: radii.full,
   },
   tabButtonActive: {
@@ -390,15 +582,15 @@ const styles = StyleSheet.create({
   },
   tabButtonText: {
     color: colors.textSecondary,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
   },
   tabButtonTextActive: {
     color: colors.textDark,
   },
   scrollContent: {
-    paddingHorizontal: 28,
-    paddingBottom: 40,
+    paddingHorizontal: 24,
+    paddingBottom: 50,
     alignItems: 'center',
   },
   artworkContainer: {
@@ -540,41 +732,159 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 2,
   },
-  lyricsSnippetCard: {
+  // Up Next / Queue Section Styles (YouTube Music Layout)
+  queueContainer: {
     width: '100%',
     backgroundColor: colors.bgElevated,
-    borderRadius: radii.lg,
+    borderRadius: radii.xl,
     padding: 18,
-    marginTop: 26,
+    marginTop: 28,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
-  lyricsSnippetHeader: {
+  queueHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 12,
   },
-  lyricsSnippetTitleRow: {
+  queueHeaderTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
-  lyricsSnippetTitle: {
+  queueSectionHeading: {
     color: colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '800',
   },
-  lyricsSnippetOpen: {
+  queueCountPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radii.full,
+  },
+  queueCountText: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  queueFullButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: radii.full,
+    backgroundColor: colors.primaryMuted,
+  },
+  queueFullButtonText: {
     color: colors.primary,
     fontSize: 12,
     fontWeight: '700',
   },
-  lyricsSnippetText: {
+  queueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: radii.md,
+    marginTop: 2,
+  },
+  queueRowActive: {
+    backgroundColor: colors.primaryMuted,
+  },
+  queueThumbWrapper: {
+    position: 'relative',
+    width: 42,
+    height: 42,
+    borderRadius: radii.sm,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  queueThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  queueThumbFallback: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  queueActiveOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(8, 10, 9, 0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  queueInfo: {
+    flex: 1,
+    marginLeft: 12,
+    marginRight: 8,
+  },
+  queueTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  queueTitleActive: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  queueArtist: {
+    color: colors.textSecondary,
+    fontSize: 12,
+  },
+  queueDuration: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  relatedSubHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 18,
+    marginBottom: 10,
+    paddingHorizontal: 6,
+  },
+  relatedSubTitle: {
     color: colors.textSecondary,
     fontSize: 13,
-    lineHeight: 18,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
+  queueLoadingBox: {
+    paddingVertical: 20,
+    alignItems: 'center',
+    gap: 8,
+  },
+  queueLoadingText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+  },
+  // Full Queue Scroll View
+  fullQueueScrollContent: {
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    paddingBottom: 60,
+  },
+  queueGroupHeader: {
+    marginTop: 20,
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  queueGroupTitle: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  queueEmptyText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    paddingHorizontal: 6,
+    marginVertical: 8,
+  },
+  // Full Lyrics View
   lyricsScrollContent: {
     paddingHorizontal: 24,
     paddingVertical: 20,

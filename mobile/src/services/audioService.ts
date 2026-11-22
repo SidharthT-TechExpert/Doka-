@@ -5,7 +5,8 @@ import TrackPlayer, {
   Event,
 } from 'react-native-track-player';
 import { Audio } from 'expo-av';
-import { TrackData } from '../api/client';
+import { TrackData, MusicApi } from '../api/client';
+import { DownloadService } from './downloadService';
 
 class AudioEngine {
   private isInitialized: boolean = false;
@@ -37,15 +38,14 @@ class AudioEngine {
           Capability.SeekTo,
         ],
         compactCapabilities: [
+          Capability.SkipToPrevious,
           Capability.Play,
-          Capability.Pause,
           Capability.SkipToNext,
         ],
         notificationCapabilities: [
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
           Capability.SkipToPrevious,
+          Capability.Play,
+          Capability.SkipToNext,
           Capability.SeekTo,
         ],
       });
@@ -65,7 +65,21 @@ class AudioEngine {
         this.onStatusUpdateCallback?.({
           isLoaded: true,
           isPlaying: this.isPlaying,
+          didJustFinish: state === State.Ended,
         });
+      });
+
+      TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, (e) => {
+        // When TrackPlayer natively moves to index 1 or beyond
+        if (e.index !== undefined && e.index !== null && e.index > 0) {
+          this.onStatusUpdateCallback?.({
+            isLoaded: true,
+            positionMillis: 0,
+            durationMillis: 0,
+            isPlaying: true,
+            didJustFinish: true,
+          });
+        }
       });
 
       TrackPlayer.addEventListener(Event.PlaybackQueueEnded, () => {
@@ -108,7 +122,7 @@ class AudioEngine {
     }
   }
 
-  async playStream(audioUrl: string, track?: TrackData | null) {
+  async playStream(audioUrl: string, track?: TrackData | null, nextTrack?: TrackData | null) {
     const operationId = ++this.currentOperationId;
     await this.init();
     if (operationId !== this.currentOperationId) return;
@@ -131,7 +145,7 @@ class AudioEngine {
         const trackArtwork = track?.thumbnailUrl || undefined;
         const trackDuration = track?.duration || 0;
 
-        await TrackPlayer.add({
+        const currentTrackItem = {
           id: track?.youtubeId || (track as any)?.id || `track-${Date.now()}`,
           url: audioUrl,
           title: trackTitle,
@@ -139,7 +153,31 @@ class AudioEngine {
           artwork: trackArtwork,
           duration: trackDuration,
           headers,
-        });
+        };
+
+        const tracksToAdd: any[] = [currentTrackItem];
+
+        // Always register the next track so Android notification/lockscreen media card displays the Next (>>|) button
+        if (nextTrack) {
+          const nextTrackId =
+            nextTrack.youtubeId ||
+            (nextTrack as any)?.id ||
+            `next-${Date.now()}`;
+          const localUri = DownloadService.getLocalUri(nextTrackId);
+          const nextTrackUrl =
+            localUri || MusicApi.getProxyStreamUrl(nextTrackId);
+          tracksToAdd.push({
+            id: nextTrackId,
+            url: nextTrackUrl,
+            title: nextTrack.title || 'Next Track',
+            artist: nextTrack.artist || 'Doga Pure Audio',
+            artwork: nextTrack.thumbnailUrl || undefined,
+            duration: nextTrack.duration || 0,
+            headers: undefined,
+          });
+        }
+
+        await TrackPlayer.add(tracksToAdd);
 
         if (operationId !== this.currentOperationId) return;
         await TrackPlayer.play();

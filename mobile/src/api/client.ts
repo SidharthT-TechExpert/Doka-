@@ -154,4 +154,14 @@ export const MusicApi = {
     const res = await api.get(`/youtube/lyrics/${videoId}`);
     return res.data;
   },
+
+  // Get related / auto-mix tracks like YouTube Music
+  getRelatedTracks: async (videoId: string): Promise<TrackData[]> => {
+    try {
+      const res = await api.get(`/youtube/playlist/${videoId}`);
+      return res.data?.tracks || [];
+    } catch {
+      return [];
+    }
+  },
 };
