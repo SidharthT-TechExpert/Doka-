@@ -72,6 +72,17 @@ export class PlaylistsController {
     return this.playlistsService.addTrack(id, dto.youtubeId);
   }
 
+  @Delete(':id/tracks/:trackId')
+  @ApiOperation({ summary: 'Remove a track from a playlist' })
+  @ApiParam({ name: 'id' })
+  @ApiParam({ name: 'trackId' })
+  async removeTrack(
+    @Param('id', ValidatePlaylistIdPipe) id: string,
+    @Param('trackId') trackId: string,
+  ) {
+    return this.playlistsService.removeTrack(id, trackId);
+  }
+
   @Patch(':id/favorite')
   @ApiOperation({ summary: 'Toggle like/favorite on a playlist' })
   @ApiParam({ name: 'id' })

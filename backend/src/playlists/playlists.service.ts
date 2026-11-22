@@ -328,6 +328,28 @@ export class PlaylistsService {
   }
 
   /**
+   * Remove track from playlist
+   */
+  async removeTrack(playlistId: string, trackIdOrYtId: string): Promise<PlaylistDocument> {
+    const playlist = await this.getById(playlistId);
+    let targetMongoIdStr = '';
+    if (Types.ObjectId.isValid(trackIdOrYtId)) {
+      targetMongoIdStr = trackIdOrYtId;
+    } else {
+      const track = await this.tracksService.getOrCreateTrack(trackIdOrYtId);
+      targetMongoIdStr = track._id.toString();
+    }
+
+    playlist.tracks = (playlist.tracks as any[]).filter(
+      (id) => (id._id ? id._id.toString() : id.toString()) !== targetMongoIdStr,
+    );
+    playlist.trackCount = playlist.tracks.length;
+    await playlist.save();
+    await this.redis.del('playlists:all');
+    return this.getById(playlistId);
+  }
+
+  /**
    * Toggle playlist favorite
    */
   async toggleFavorite(playlistId: string): Promise<PlaylistDocument> {
