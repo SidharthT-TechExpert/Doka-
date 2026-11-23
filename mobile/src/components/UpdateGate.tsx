@@ -10,6 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import * as Updates from 'expo-updates';
+import { DogaLogo } from './DogaLogo';
 import { Radio, Sparkles, ShieldCheck } from 'lucide-react-native';
 
 const { width } = Dimensions.get('window');
@@ -218,7 +219,7 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
                 },
               ]}
             >
-              <Radio size={48} color="#1DB954" strokeWidth={2.6} />
+              <DogaLogo size={52} />
             </Animated.View>
           </View>
 

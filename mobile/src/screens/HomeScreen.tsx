@@ -18,6 +18,7 @@ import { HomeSkeleton } from '../components/HomeSkeleton';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
+import { DogaLogo } from '../components/DogaLogo';
 import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart, Pin } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
@@ -269,7 +270,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       <View style={styles.staticHeader}>
         <View style={styles.brandRow}>
           <View style={styles.brandIconWrapper}>
-            <Radio size={20} color={colors.primary} strokeWidth={2.6} />
+            <DogaLogo size={22} />
           </View>
           <Text style={styles.brandName}>Doga</Text>
           <View style={styles.adFreeBadge}>

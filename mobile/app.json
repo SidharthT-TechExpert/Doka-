@@ -7,7 +7,9 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "splash": {
-      "backgroundColor": "#121212"
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#080A09"
     },
     "ios": {
       "supportsTablet": true,
@@ -21,7 +23,8 @@
     "android": {
       "package": "com.sidhartht.doka",
       "adaptiveIcon": {
-        "backgroundColor": "#121212"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#080A09"
       },
       "permissions": [
         "WAKE_LOCK",
