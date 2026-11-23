@@ -100,8 +100,12 @@ const shuffleArray = <T,>(array: T[]): T[] => {
 };
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
-  // Dismiss any lingering legacy text notifications
-  NotificationService.dismiss().catch(() => {});
+  // Hook up NotificationService media control handlers
+  NotificationService.setHandlers({
+    onPlayPause: () => get().togglePlayPause(),
+    onNext: () => get().nextTrack(true),
+    onOpen: () => set({ isFullScreen: true }),
+  });
 
   // Hook up AudioService playback listener
   AudioService.setOnStatusUpdate((status) => {
@@ -115,7 +119,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
   });
 
-  // Hook up lockscreen & notification media actions
+  // Hook up lockscreen & remote audio listeners
   AudioService.setRemoteListeners({
     onPlay: () => get().togglePlayPause(),
     onPause: () => get().togglePlayPause(),
@@ -202,6 +206,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           await AudioService.playStream(localUri, track, upcomingTrack, state.repeatMode);
           if (requestId !== activePlaybackRequestId) return;
           set({ isPlaying: true, isLoading: false });
+          NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
           prefetchNextTrack(queue, trackId);
           return;
@@ -217,6 +222,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode);
             if (requestId !== activePlaybackRequestId) return;
             set({ isPlaying: true, isLoading: false });
+            NotificationService.updateNotification(track, true);
             MusicApi.logPlay(trackId);
             prefetchNextTrack(queue, trackId);
             return;
@@ -236,6 +242,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               await AudioService.playStream(directUrl, track, upcomingTrack, state.repeatMode);
               if (requestId !== activePlaybackRequestId) return;
               set({ isPlaying: true, isLoading: false });
+              NotificationService.updateNotification(track, true);
               MusicApi.logPlay(trackId);
               prefetchNextTrack(queue, trackId);
               return;
@@ -246,6 +253,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
                 await AudioService.playStream(freshUrl, track, upcomingTrack, state.repeatMode);
                 if (requestId !== activePlaybackRequestId) return;
                 set({ isPlaying: true, isLoading: false });
+                NotificationService.updateNotification(track, true);
                 MusicApi.logPlay(trackId);
                 prefetchNextTrack(queue, trackId);
                 return;
@@ -264,6 +272,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           await AudioService.playStream(proxyUrl, track, upcomingTrack, state.repeatMode);
           if (requestId !== activePlaybackRequestId) return;
           set({ isPlaying: true, isLoading: false });
+          NotificationService.updateNotification(track, true);
           MusicApi.logPlay(trackId);
           prefetchNextTrack(queue, trackId);
           return;
@@ -275,6 +284,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (requestId !== activePlaybackRequestId) return;
         console.error('All playback strategies failed:', err?.message || err);
         set({ isLoading: false, isPlaying: false });
+        NotificationService.updateNotification(null, false);
       }
     },
 
@@ -285,9 +295,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (isPlaying) {
         await AudioService.pause();
         set({ isPlaying: false });
+        NotificationService.updateNotification(currentTrack, false);
       } else {
         await AudioService.resume();
         set({ isPlaying: true });
+        NotificationService.updateNotification(currentTrack, true);
       }
     },
 

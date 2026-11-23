@@ -86,9 +86,9 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
         }).start();
 
         if (!__DEV__ && Updates.isEnabled) {
-          // Safety timeout of 3.5 seconds
+          // Generous timeout of 7.5 seconds to guarantee over-the-air updates apply reliably
           const timeoutPromise = new Promise<{ timeout: boolean }>((resolve) =>
-            setTimeout(() => resolve({ timeout: true }), 3500)
+            setTimeout(() => resolve({ timeout: true }), 7500)
           );
 
           const checkPromise = (async () => {
