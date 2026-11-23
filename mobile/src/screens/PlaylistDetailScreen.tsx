@@ -13,6 +13,7 @@ import {
   Alert,
   Share,
   PanResponder,
+  Animated,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
@@ -28,8 +29,6 @@ import {
   Pin,
   ArrowDownToLine,
   CheckCircle2,
-  ArrowUpDown,
-  Check,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
@@ -43,7 +42,6 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const [isPinned, setIsPinned] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState('');
-  const [isReordering, setIsReordering] = useState(false);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [scrollEnabled, setScrollEnabled] = useState(true);
 
@@ -52,7 +50,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
   const dragStartIndexRef = useRef<number | null>(null);
   const currentHoverIndexRef = useRef<number | null>(null);
-  const initialTracksRef = useRef<TrackData[]>([]);
+  const dragTranslateY = useRef(new Animated.Value(0)).current;
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
@@ -67,27 +65,18 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         setScrollEnabled(false);
         dragStartIndexRef.current = index;
         currentHoverIndexRef.current = index;
-        initialTracksRef.current = [...(playlistRef.current?.tracks || [])];
+        dragTranslateY.setValue(0);
         setDraggingIndex(index);
       },
       onPanResponderMove: (_, gesture) => {
         const fromIdx = dragStartIndexRef.current;
-        if (fromIdx === null || initialTracksRef.current.length === 0) return;
+        if (fromIdx === null) return;
+        dragTranslateY.setValue(gesture.dy);
 
         const ITEM_HEIGHT = 64;
+        const total = playlistRef.current?.tracks?.length || 0;
         const slotDelta = Math.round(gesture.dy / ITEM_HEIGHT);
-        const targetIdx = Math.max(
-          0,
-          Math.min(initialTracksRef.current.length - 1, fromIdx + slotDelta)
-        );
-
-        if (targetIdx !== currentHoverIndexRef.current) {
-          currentHoverIndexRef.current = targetIdx;
-          const updated = [...initialTracksRef.current];
-          const [moved] = updated.splice(fromIdx, 1);
-          updated.splice(targetIdx, 0, moved);
-          setPlaylist((prev) => (prev ? { ...prev, tracks: updated } : null));
-        }
+        currentHoverIndexRef.current = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
       },
       onPanResponderRelease: async () => {
         const fromIdx = dragStartIndexRef.current;
@@ -95,17 +84,26 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         dragStartIndexRef.current = null;
         setDraggingIndex(null);
         setScrollEnabled(true);
+        dragTranslateY.setValue(0);
 
         if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
           const currentTracks = playlistRef.current?.tracks || [];
-          if (playlistId !== 'downloaded-tracks') {
-            try {
-              const trackIds = currentTracks
-                .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
-                .filter(Boolean);
-              await MusicApi.reorderPlaylistTracks(playlistId, trackIds);
-            } catch (err) {
-              console.warn('[PlaylistDetail] Reorder failed:', err);
+          if (fromIdx < currentTracks.length && toIdx < currentTracks.length) {
+            const updated = [...currentTracks];
+            const [moved] = updated.splice(fromIdx, 1);
+            updated.splice(toIdx, 0, moved);
+            setPlaylist((prev) => (prev ? { ...prev, tracks: updated } : null));
+
+            // Auto-save immediately to database
+            if (playlistId !== 'downloaded-tracks') {
+              try {
+                const trackIds = updated
+                  .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
+                  .filter(Boolean);
+                await MusicApi.reorderPlaylistTracks(playlistId, trackIds);
+              } catch (err) {
+                console.warn('[PlaylistDetail] Auto-save reorder failed:', err);
+              }
             }
           }
         }
@@ -114,9 +112,10 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         dragStartIndexRef.current = null;
         setDraggingIndex(null);
         setScrollEnabled(true);
+        dragTranslateY.setValue(0);
       },
     }).panHandlers;
-  }, [playlistId]);
+  }, [playlistId, dragTranslateY]);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -349,18 +348,6 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             <Shuffle size={20} color={colors.primary} />
           </TouchableOpacity>
 
-          {/* Reorder / Arrange Button */}
-          {playlistId !== 'downloaded-tracks' && tracks.length > 1 && (
-            <TouchableOpacity
-              style={[styles.actionIcon, isReordering && styles.actionIconActive]}
-              onPress={() => setIsReordering((prev) => !prev)}
-              delayPressIn={0}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <ArrowUpDown size={20} color={isReordering ? colors.primary : colors.textSecondary} />
-            </TouchableOpacity>
-          )}
-
           <TouchableOpacity
             style={styles.actionIcon}
             onPress={handlePlaylistMore}
@@ -383,26 +370,6 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           </TouchableOpacity>
         </View>
       </View>
-
-      {/* Rearrange / Order Helper Banner */}
-      {isReordering && (
-        <View style={styles.reorderBanner}>
-          <View style={styles.bannerHandleRow}>
-            <View style={styles.bannerDragHandle}>
-              <View style={styles.bannerDragBar} />
-              <View style={styles.bannerDragBar} />
-            </View>
-            <Text style={styles.reorderBannerText}>Arranging • Drag ＝ to move songs</Text>
-          </View>
-          <TouchableOpacity
-            style={styles.reorderDoneBtn}
-            onPress={() => setIsReordering(false)}
-          >
-            <Check size={14} color={colors.textDark} />
-            <Text style={styles.reorderDoneText}>Done</Text>
-          </TouchableOpacity>
-        </View>
-      )}
     </>
   );
 
@@ -414,18 +381,22 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         scrollEnabled={scrollEnabled}
         data={tracks}
         keyExtractor={(track, idx) => track.youtubeId || (track as any).id || String(idx)}
-        renderItem={({ item, index }) => (
-          <TrackItem
-            track={item}
-            index={index}
-            queue={tracks}
-            playlistId={playlistId}
-            onTrackRemoved={loadPlaylist}
-            isReordering={isReordering}
-            isDragging={draggingIndex === index}
-            dragHandlers={getDragHandlers(index)}
-          />
-        )}
+        renderItem={({ item, index }) => {
+          const isItemDragging = draggingIndex === index;
+          return (
+            <TrackItem
+              track={item}
+              index={index}
+              queue={tracks}
+              playlistId={playlistId}
+              onTrackRemoved={loadPlaylist}
+              isReordering={playlistId !== 'downloaded-tracks'}
+              isDragging={isItemDragging}
+              dragHandlers={getDragHandlers(index)}
+              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }] } : undefined}
+            />
+          );
+        }}
         ListHeaderComponent={renderHeader}
         initialNumToRender={14}
         maxToRenderPerBatch={10}
@@ -533,59 +504,6 @@ const styles = StyleSheet.create({
   },
   actionIconPinned: {
     backgroundColor: colors.primaryMuted,
-  },
-  actionIconActive: {
-    backgroundColor: colors.primaryMuted,
-  },
-  reorderBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(25, 198, 106, 0.12)',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginHorizontal: 16,
-    marginBottom: 8,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    borderColor: 'rgba(25, 198, 106, 0.25)',
-  },
-  reorderBannerText: {
-    color: colors.primary,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  bannerHandleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  bannerDragHandle: {
-    width: 14,
-    height: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  bannerDragBar: {
-    width: 13,
-    height: 2,
-    backgroundColor: colors.primary,
-    borderRadius: 1,
-    marginVertical: 1.2,
-  },
-  reorderDoneBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radii.full,
-  },
-  reorderDoneText: {
-    color: colors.textDark,
-    fontSize: 12,
-    fontWeight: '700',
   },
   downloadBadge: {
     flexDirection: 'row',

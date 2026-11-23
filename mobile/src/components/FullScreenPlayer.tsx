@@ -273,14 +273,16 @@ export const FullScreenPlayer: React.FC = () => {
           Math.min(initialQueueRef.current.length - 1, fromIdx + slotOffset)
         );
 
-        if (targetIdx !== currentHoverQueueIdxRef.current) {
-          usePlayerStore.getState().reorderUpcomingTrackRange(currentHoverQueueIdxRef.current!, targetIdx);
-          currentHoverQueueIdxRef.current = targetIdx;
-        }
+        currentHoverQueueIdxRef.current = targetIdx;
       },
       onPanResponderRelease: () => {
+        const fromIdx = dragStartQueueIdxRef.current;
+        const toIdx = currentHoverQueueIdxRef.current;
         dragStartQueueIdxRef.current = null;
         setDraggingQueueIdx(null);
+        if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
+          usePlayerStore.getState().reorderUpcomingTrackRange(fromIdx, toIdx);
+        }
       },
       onPanResponderTerminate: () => {
         dragStartQueueIdxRef.current = null;
@@ -1186,18 +1188,17 @@ const styles = StyleSheet.create({
     marginVertical: 1.6,
   },
   queueDragBarActive: {
-    backgroundColor: colors.primary,
+    backgroundColor: '#fff',
   },
   queueRowDragging: {
-    backgroundColor: 'rgba(25, 198, 106, 0.16)',
-    borderColor: colors.primary,
-    borderWidth: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: radii.md,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.5,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
     elevation: 8,
+    zIndex: 999,
   },
   queueMoreBtn: {
     padding: 6,

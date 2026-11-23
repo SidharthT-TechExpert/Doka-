@@ -16,6 +16,7 @@ interface TrackItemProps {
   isReordering?: boolean;
   isDragging?: boolean;
   dragHandlers?: any;
+  style?: any;
 }
 
 export const TrackItem: React.FC<TrackItemProps> = React.memo(({
@@ -27,6 +28,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   isReordering = false,
   isDragging = false,
   dragHandlers,
+  style,
 }) => {
   const trackId = track.youtubeId || (track as any).id || (track as any)._id || '';
 
@@ -96,13 +98,14 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
         styles.container,
         isCurrent && styles.activeContainer,
         isDragging && styles.containerDragging,
+        style,
       ]}
-      activeOpacity={isReordering ? 0.95 : 0.7}
+      activeOpacity={0.7}
       delayPressIn={0}
-      onPress={isReordering ? undefined : handleItemPress}
+      onPress={handleItemPress}
     >
       {/* Active Track Left Indicator Bar */}
-      {isCurrent && !isReordering && <View style={styles.activeBar} />}
+      {isCurrent && <View style={styles.activeBar} />}
 
       {/* YouTube-style Drag Handle (on left edge) */}
       {isReordering && (
@@ -360,7 +363,7 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   dragBarActive: {
-    backgroundColor: colors.primary,
+    backgroundColor: '#fff',
   },
   thumbDurationBadge: {
     position: 'absolute',
@@ -377,13 +380,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   containerDragging: {
-    backgroundColor: 'rgba(25, 198, 106, 0.16)',
-    borderColor: colors.primary,
-    borderWidth: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.5,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
     elevation: 8,
+    zIndex: 999,
   },
 });
