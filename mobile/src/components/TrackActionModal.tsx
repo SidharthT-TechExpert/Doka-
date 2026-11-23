@@ -104,6 +104,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
   };
 
   const loadPlaylists = async () => {
+    if (!track) return;
     try {
       setLoadingPlaylists(true);
       const data = await MusicApi.getPlaylists();
@@ -111,14 +112,25 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
 
       // Map which playlists contain this track
       const map: Record<string, boolean> = {};
-      if (trackId) {
-        data.forEach((p) => {
-          const hasTrack = (p.tracks || []).some(
-            (t: any) => (t.youtubeId || t._id || t.id) === trackId,
+      const targetYtId = track.youtubeId || (track as any).id || '';
+      const targetMongoId = (track as any)._id ? String((track as any)._id) : '';
+
+      data.forEach((p) => {
+        const hasTrack = (p.tracks || []).some((t: any) => {
+          if (!t) return false;
+          if (typeof t === 'string') {
+            return t === targetMongoId || t === targetYtId;
+          }
+          const tYt = t.youtubeId || t.id || '';
+          const tMongo = t._id ? String(t._id) : '';
+          return (
+            (targetYtId && tYt === targetYtId) ||
+            (targetMongoId && tMongo === targetMongoId) ||
+            (targetYtId && tMongo === targetYtId)
           );
-          map[p._id] = hasTrack;
         });
-      }
+        map[p._id] = hasTrack;
+      });
       setPlaylistTrackMap(map);
     } catch (e) {
       console.warn('Failed to load playlists:', e);
@@ -184,21 +196,30 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
     showFeedback('Sleep timer turned off');
   };
 
-  // 7. Toggle Track in Playlist
+  // 7. Toggle Track in Playlist (Instant Optimistic Feedback)
   const handleTogglePlaylistTrack = async (playlist: PlaylistData) => {
     const isCurrentlyIn = !!playlistTrackMap[playlist._id];
+    const nextState = !isCurrentlyIn;
+
+    // 0ms optimistic UI toggle
+    setPlaylistTrackMap((prev) => ({ ...prev, [playlist._id]: nextState }));
+    setFeedbackMessage(nextState ? `Added to "${playlist.title}"` : `Removed from "${playlist.title}"`);
+
     try {
       if (isCurrentlyIn) {
         await MusicApi.removeTrackFromPlaylist(playlist._id, trackId);
-        setPlaylistTrackMap((prev) => ({ ...prev, [playlist._id]: false }));
-        setFeedbackMessage(`Removed from "${playlist.title}"`);
       } else {
-        await MusicApi.addTrackToPlaylist(playlist._id, trackId);
-        setPlaylistTrackMap((prev) => ({ ...prev, [playlist._id]: true }));
-        setFeedbackMessage(`Added to "${playlist.title}"`);
+        await MusicApi.addTrackToPlaylist(playlist._id, trackId, {
+          title: track.title,
+          artist: track.artist,
+          duration: track.duration,
+          thumbnailUrl: track.thumbnailUrl,
+        });
       }
-      setTimeout(() => setFeedbackMessage(null), 1500);
+      setTimeout(() => setFeedbackMessage(null), 1800);
     } catch (err: any) {
+      // Revert state if failed
+      setPlaylistTrackMap((prev) => ({ ...prev, [playlist._id]: isCurrentlyIn }));
       Alert.alert('Playlist Update Failed', err.response?.data?.message || err.message);
     }
   };

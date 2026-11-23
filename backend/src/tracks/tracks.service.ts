@@ -18,9 +18,33 @@ export class TracksService {
   /**
    * Find a track by youtubeId, or fetch and upsert from YouTube if not yet in MongoDB.
    */
-  async getOrCreateTrack(youtubeId: string): Promise<TrackDocument> {
+  async getOrCreateTrack(
+    youtubeId: string,
+    details?: { title?: string; artist?: string; duration?: number; thumbnailUrl?: string },
+  ): Promise<TrackDocument> {
     let track = await this.trackModel.findOne({ youtubeId }).exec();
     if (track) {
+      if (details?.title && (track.title === 'Track ' + youtubeId || track.artist === 'Various Artists')) {
+        track.title = details.title;
+        if (details.artist) track.artist = details.artist;
+        if (details.duration) track.duration = details.duration;
+        if (details.thumbnailUrl) track.thumbnailUrl = details.thumbnailUrl;
+        await track.save();
+      }
+      return track;
+    }
+
+    // If client supplied details, create immediately without depending on external YouTube audio stream resolution
+    if (details?.title) {
+      const dur = details.duration || 0;
+      track = await this.trackModel.create({
+        youtubeId,
+        title: details.title,
+        artist: details.artist || 'Various Artists',
+        duration: dur,
+        durationFormatted: dur > 0 ? `${Math.floor(dur / 60)}:${(dur % 60).toString().padStart(2, '0')}` : '3:30',
+        thumbnailUrl: details.thumbnailUrl || `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
+      });
       return track;
     }
 
@@ -39,8 +63,16 @@ export class TracksService {
       });
       return track;
     } catch (err: any) {
-      this.logger.error(`Error creating track ${youtubeId}: ${err.message}`);
-      throw err;
+      this.logger.warn(`Could not get stream info for track ${youtubeId}, creating with default metadata: ${err.message}`);
+      track = await this.trackModel.create({
+        youtubeId,
+        title: 'Track ' + youtubeId,
+        artist: 'Various Artists',
+        duration: 210,
+        durationFormatted: '3:30',
+        thumbnailUrl: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
+      });
+      return track;
     }
   }
 

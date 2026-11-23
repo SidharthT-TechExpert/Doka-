@@ -306,47 +306,97 @@ export class PlaylistsService {
   }
 
   /**
-   * Add track to playlist
+   * Add track to playlist (Atomic & Resilient)
    */
-  async addTrack(playlistId: string, youtubeId: string): Promise<PlaylistDocument> {
+  async addTrack(
+    playlistId: string,
+    youtubeId: string,
+    details?: { title?: string; artist?: string; duration?: number; thumbnailUrl?: string },
+  ): Promise<PlaylistDocument> {
     const playlist = await this.getById(playlistId);
-    const track = await this.tracksService.getOrCreateTrack(youtubeId);
-
+    const track = await this.tracksService.getOrCreateTrack(youtubeId, details);
     const trackId = track._id as Types.ObjectId;
-    const exists = (playlist.tracks as Types.ObjectId[]).some(
-      (id) => id.toString() === trackId.toString(),
+
+    // Atomic $addToSet directly on MongoDB ensures zero document corruption
+    await this.playlistModel.updateOne(
+      { _id: playlist._id },
+      { $addToSet: { tracks: trackId } },
     );
 
-    if (!exists) {
-      (playlist.tracks as Types.ObjectId[]).push(trackId);
-      playlist.trackCount = playlist.tracks.length;
-      await playlist.save();
-      await this.redis.del('playlists:all');
+    // Update trackCount and set coverUrl if not yet set
+    const updated = await this.playlistModel.findById(playlist._id).exec();
+    if (updated) {
+      updated.trackCount = updated.tracks.length;
+      if (!updated.coverUrl && track.thumbnailUrl) {
+        updated.coverUrl = track.thumbnailUrl;
+      }
+      await updated.save();
     }
 
-    return this.getById(playlistId);
+    await this.redis.del('playlists:all');
+    return this.getById(playlist._id.toString());
   }
 
   /**
-   * Remove track from playlist
+   * Remove track from playlist (Atomic & Resilient)
    */
   async removeTrack(playlistId: string, trackIdOrYtId: string): Promise<PlaylistDocument> {
     const playlist = await this.getById(playlistId);
-    let targetMongoIdStr = '';
+    let targetMongoId: Types.ObjectId | null = null;
+
     if (Types.ObjectId.isValid(trackIdOrYtId)) {
-      targetMongoIdStr = trackIdOrYtId;
+      targetMongoId = new Types.ObjectId(trackIdOrYtId);
     } else {
       const track = await this.tracksService.getOrCreateTrack(trackIdOrYtId);
-      targetMongoIdStr = track._id.toString();
+      if (track) {
+        targetMongoId = track._id as Types.ObjectId;
+      }
     }
 
-    playlist.tracks = (playlist.tracks as any[]).filter(
-      (id) => (id._id ? id._id.toString() : id.toString()) !== targetMongoIdStr,
+    if (targetMongoId) {
+      await this.playlistModel.updateOne(
+        { _id: playlist._id },
+        { $pull: { tracks: targetMongoId } },
+      );
+      const updated = await this.playlistModel.findById(playlist._id).exec();
+      if (updated) {
+        updated.trackCount = updated.tracks.length;
+        await updated.save();
+      }
+      await this.redis.del('playlists:all');
+    }
+
+    return this.getById(playlist._id.toString());
+  }
+
+  /**
+   * Reorder tracks in a playlist
+   */
+  async reorderTracks(playlistId: string, trackIds: string[]): Promise<PlaylistDocument> {
+    const playlist = await this.getById(playlistId);
+    if (!Array.isArray(trackIds) || trackIds.length === 0) {
+      return playlist;
+    }
+
+    const orderedObjectIds: Types.ObjectId[] = [];
+    for (const tid of trackIds) {
+      if (Types.ObjectId.isValid(tid)) {
+        orderedObjectIds.push(new Types.ObjectId(tid));
+      } else {
+        const trk = await this.tracksService.getOrCreateTrack(tid);
+        if (trk) {
+          orderedObjectIds.push(trk._id as Types.ObjectId);
+        }
+      }
+    }
+
+    await this.playlistModel.updateOne(
+      { _id: playlist._id },
+      { $set: { tracks: orderedObjectIds, trackCount: orderedObjectIds.length } },
     );
-    playlist.trackCount = playlist.tracks.length;
-    await playlist.save();
+
     await this.redis.del('playlists:all');
-    return this.getById(playlistId);
+    return this.getById(playlist._id.toString());
   }
 
   /**

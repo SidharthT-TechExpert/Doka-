@@ -4,7 +4,7 @@ import { TrackData } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
-import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
+import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music, ChevronUp, ChevronDown } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 interface TrackItemProps {
@@ -13,6 +13,11 @@ interface TrackItemProps {
   queue?: TrackData[];
   playlistId?: string;
   onTrackRemoved?: (trackId: string) => void;
+  isReordering?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 }
 
 export const TrackItem: React.FC<TrackItemProps> = React.memo(({
@@ -21,6 +26,11 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   queue,
   playlistId,
   onTrackRemoved,
+  isReordering = false,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMoveUp,
+  onMoveDown,
 }) => {
   const trackId = track.youtubeId || (track as any).id || (track as any)._id || '';
 
@@ -150,45 +160,72 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
         </View>
       </View>
 
-      {/* Actions: Download, Favorite, More */}
-      <View style={styles.actionsRow}>
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={handleToggleDownload}
-          delayPressIn={0}
-          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-        >
-          {isDownloading ? (
-            <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
-          ) : isDownloaded ? (
-            <CheckCircle2 size={17} color={colors.primary} />
-          ) : (
-            <ArrowDownToLine size={17} color={colors.textMuted} />
-          )}
-        </TouchableOpacity>
+      {/* Actions: Download, Favorite, More OR Reorder Controls */}
+      {isReordering ? (
+        <View style={styles.reorderControls}>
+          <TouchableOpacity
+            style={[styles.reorderBtn, !canMoveUp && styles.reorderBtnDisabled]}
+            disabled={!canMoveUp}
+            onPress={(e) => {
+              e.stopPropagation();
+              onMoveUp?.();
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronUp size={18} color={canMoveUp ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.reorderBtn, !canMoveDown && styles.reorderBtnDisabled]}
+            disabled={!canMoveDown}
+            onPress={(e) => {
+              e.stopPropagation();
+              onMoveDown?.();
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronDown size={18} color={canMoveDown ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.actionsRow}>
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={handleToggleDownload}
+            delayPressIn={0}
+            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+          >
+            {isDownloading ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
+            ) : isDownloaded ? (
+              <CheckCircle2 size={17} color={colors.primary} />
+            ) : (
+              <ArrowDownToLine size={17} color={colors.textMuted} />
+            )}
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={() => toggleLike(trackId)}
-          delayPressIn={0}
-          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-        >
-          <Heart
-            size={17}
-            color={isLiked ? colors.primary : colors.textMuted}
-            fill={isLiked ? colors.primary : 'transparent'}
-          />
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={() => toggleLike(trackId)}
+            delayPressIn={0}
+            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+          >
+            <Heart
+              size={17}
+              color={isLiked ? colors.primary : colors.textMuted}
+              fill={isLiked ? colors.primary : 'transparent'}
+            />
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={handleMorePress}
-          delayPressIn={0}
-          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-        >
-          <MoreVertical size={17} color={colors.textMuted} />
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={handleMorePress}
+            delayPressIn={0}
+            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+          >
+            <MoreVertical size={17} color={colors.textMuted} />
+          </TouchableOpacity>
+        </View>
+      )}
     </TouchableOpacity>
   );
 });
@@ -307,5 +344,23 @@ const styles = StyleSheet.create({
     padding: 7,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  reorderControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginRight: 4,
+  },
+  reorderBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reorderBtnDisabled: {
+    opacity: 0.25,
+    backgroundColor: 'transparent',
   },
 });

@@ -16,6 +16,21 @@ class AudioEngine {
   private onStatusUpdateCallback: ((status: any) => void) | null = null;
   private currentOperationId: number = 0;
   private isPlaying: boolean = false;
+  private remoteListeners: {
+    onPlay?: () => void;
+    onPause?: () => void;
+    onNext?: () => void;
+    onPrevious?: () => void;
+  } | null = null;
+
+  setRemoteListeners(listeners: {
+    onPlay?: () => void;
+    onPause?: () => void;
+    onNext?: () => void;
+    onPrevious?: () => void;
+  }) {
+    this.remoteListeners = listeners;
+  }
 
   async init() {
     if (this.isInitialized) return;
@@ -63,6 +78,22 @@ class AudioEngine {
         });
       });
 
+      let lastEndedTime = 0;
+      const triggerEnded = () => {
+        const now = Date.now();
+        if (now - lastEndedTime > 1500) {
+          lastEndedTime = now;
+          this.isPlaying = false;
+          this.onStatusUpdateCallback?.({
+            isLoaded: true,
+            positionMillis: 0,
+            durationMillis: 0,
+            isPlaying: false,
+            didJustFinish: true,
+          });
+        }
+      };
+
       TrackPlayer.addEventListener(Event.PlaybackState, async ({ state }) => {
         this.isPlaying = state === State.Playing;
         let pos = 0;
@@ -77,37 +108,35 @@ class AudioEngine {
           }
         } catch {}
 
-        this.onStatusUpdateCallback?.({
-          isLoaded: true,
-          positionMillis: Math.max(0, pos),
-          durationMillis: Math.max(0, dur),
-          isPlaying: this.isPlaying,
-          didJustFinish: state === State.Ended,
-        });
-      });
-
-      TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, (e) => {
-        // When TrackPlayer natively moves to index 1 or beyond
-        if (e.index !== undefined && e.index !== null && e.index > 0) {
+        if (state === State.Ended) {
+          triggerEnded();
+        } else {
           this.onStatusUpdateCallback?.({
             isLoaded: true,
-            positionMillis: 0,
-            durationMillis: 0,
-            isPlaying: true,
-            didJustFinish: true,
+            positionMillis: Math.max(0, pos),
+            durationMillis: Math.max(0, dur),
+            isPlaying: this.isPlaying,
+            didJustFinish: false,
           });
         }
       });
 
       TrackPlayer.addEventListener(Event.PlaybackQueueEnded, () => {
-        this.isPlaying = false;
-        this.onStatusUpdateCallback?.({
-          isLoaded: true,
-          positionMillis: 0,
-          durationMillis: 0,
-          isPlaying: false,
-          didJustFinish: true,
-        });
+        triggerEnded();
+      });
+
+      // Remote lockscreen & notification media controls
+      TrackPlayer.addEventListener(Event.RemotePlay, () => {
+        this.remoteListeners?.onPlay?.();
+      });
+      TrackPlayer.addEventListener(Event.RemotePause, () => {
+        this.remoteListeners?.onPause?.();
+      });
+      TrackPlayer.addEventListener(Event.RemoteNext, () => {
+        this.remoteListeners?.onNext?.();
+      });
+      TrackPlayer.addEventListener(Event.RemotePrevious, () => {
+        this.remoteListeners?.onPrevious?.();
       });
 
       this.useNativeTrackPlayer = true;
@@ -198,29 +227,8 @@ class AudioEngine {
           headers,
         };
 
-        const tracksToAdd: any[] = [currentTrackItem];
-
-        // Register next track only when not in repeat-one mode
-        if (nextTrack && repeatMode !== 'one') {
-          const nextTrackId =
-            nextTrack.youtubeId ||
-            (nextTrack as any)?.id ||
-            `next-${Date.now()}`;
-          const localUri = DownloadService.getLocalUri(nextTrackId);
-          const nextTrackUrl =
-            localUri || MusicApi.getProxyStreamUrl(nextTrackId);
-          tracksToAdd.push({
-            id: nextTrackId,
-            url: nextTrackUrl,
-            title: nextTrack.title || 'Next Track',
-            artist: nextTrack.artist || 'Doga Pure Audio',
-            artwork: nextTrack.thumbnailUrl || undefined,
-            duration: nextTrack.duration || 0,
-            headers: undefined,
-          });
-        }
-
-        await TrackPlayer.add(tracksToAdd);
+        // Load exactly the active track to eliminate audio overlap and premature-restart bugs
+        await TrackPlayer.add([currentTrackItem]);
 
         const tpMode =
           repeatMode === 'one'

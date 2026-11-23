@@ -27,6 +27,8 @@ import {
   Pin,
   ArrowDownToLine,
   CheckCircle2,
+  ArrowUpDown,
+  Check,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
@@ -40,9 +42,35 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const [isPinned, setIsPinned] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState('');
+  const [isReordering, setIsReordering] = useState(false);
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
+
+  const handleMoveTrack = useCallback(async (fromIndex: number, direction: 'up' | 'down') => {
+    if (!playlist || !playlist.tracks) return;
+    const toIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
+    if (toIndex < 0 || toIndex >= playlist.tracks.length) return;
+
+    const newTracks = [...playlist.tracks];
+    const [moved] = newTracks.splice(fromIndex, 1);
+    newTracks.splice(toIndex, 0, moved);
+
+    // Instant optimistic update for silky smooth feedback
+    setPlaylist({ ...playlist, tracks: newTracks });
+
+    // Save persisted order to MongoDB backend
+    if (playlistId !== 'downloaded-tracks') {
+      try {
+        const trackIds = newTracks
+          .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
+          .filter(Boolean);
+        await MusicApi.reorderPlaylistTracks(playlistId, trackIds);
+      } catch (err) {
+        console.warn('Failed to save reordered playlist:', err);
+      }
+    }
+  }, [playlist, playlistId]);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -275,6 +303,18 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             <Shuffle size={20} color={colors.primary} />
           </TouchableOpacity>
 
+          {/* Reorder / Arrange Button */}
+          {playlistId !== 'downloaded-tracks' && tracks.length > 1 && (
+            <TouchableOpacity
+              style={[styles.actionIcon, isReordering && styles.actionIconActive]}
+              onPress={() => setIsReordering((prev) => !prev)}
+              delayPressIn={0}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <ArrowUpDown size={20} color={isReordering ? colors.primary : colors.textSecondary} />
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity
             style={styles.actionIcon}
             onPress={handlePlaylistMore}
@@ -297,6 +337,20 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Rearrange / Order Helper Banner */}
+      {isReordering && (
+        <View style={styles.reorderBanner}>
+          <Text style={styles.reorderBannerText}>Arranging • Tap ▲ / ▼ to reorder songs</Text>
+          <TouchableOpacity
+            style={styles.reorderDoneBtn}
+            onPress={() => setIsReordering(false)}
+          >
+            <Check size={14} color={colors.textDark} />
+            <Text style={styles.reorderDoneText}>Done</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </>
   );
 
@@ -314,6 +368,11 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             queue={tracks}
             playlistId={playlistId}
             onTrackRemoved={loadPlaylist}
+            isReordering={isReordering}
+            canMoveUp={index > 0}
+            canMoveDown={index < tracks.length - 1}
+            onMoveUp={() => handleMoveTrack(index, 'up')}
+            onMoveDown={() => handleMoveTrack(index, 'down')}
           />
         )}
         ListHeaderComponent={renderHeader}
@@ -423,6 +482,41 @@ const styles = StyleSheet.create({
   },
   actionIconPinned: {
     backgroundColor: colors.primaryMuted,
+  },
+  actionIconActive: {
+    backgroundColor: colors.primaryMuted,
+  },
+  reorderBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.25)',
+  },
+  reorderBannerText: {
+    color: colors.primary,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  reorderDoneBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.full,
+  },
+  reorderDoneText: {
+    color: colors.textDark,
+    fontSize: 12,
+    fontWeight: '700',
   },
   downloadBadge: {
     flexDirection: 'row',

@@ -41,6 +41,8 @@ interface PlayerState {
   addToQueue: (track: TrackData) => void;
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
+  reorderUpcomingTrack: (upcomingIndex: number, direction: 'up' | 'down') => void;
+  reorderQueue: (fromIndex: number, toIndex: number) => void;
   startMix: (track: TrackData) => Promise<void>;
   updatePlaybackStatus: (position: number, duration: number, isPlaying: boolean, didJustFinish?: boolean) => void;
 }
@@ -111,6 +113,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         status.didJustFinish,
       );
     }
+  });
+
+  // Hook up lockscreen & notification media actions
+  AudioService.setRemoteListeners({
+    onPlay: () => get().togglePlayPause(),
+    onPause: () => get().togglePlayPause(),
+    onNext: () => get().nextTrack(true),
+    onPrevious: () => get().previousTrack(),
   });
 
   return {
@@ -508,6 +518,45 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         originalQueue: currentTrack ? [currentTrack] : [],
         currentIndex: 0,
       });
+    },
+
+    reorderUpcomingTrack: (upcomingIndex: number, direction: 'up' | 'down') => {
+      const { queue, originalQueue, currentTrack } = get();
+      if (!currentTrack || queue.length <= 1) return;
+
+      const curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) return;
+
+      const actualIndex = curIdx + 1 + upcomingIndex;
+      const targetIndex = direction === 'up' ? actualIndex - 1 : actualIndex + 1;
+
+      // Keep within the upcoming tracks boundary (cannot displace now playing track)
+      if (targetIndex <= curIdx || targetIndex >= queue.length) return;
+
+      const newQueue = [...queue];
+      const [movedItem] = newQueue.splice(actualIndex, 1);
+      newQueue.splice(targetIndex, 0, movedItem);
+
+      // Also sync originalQueue if present
+      let newOriginal = [...originalQueue];
+      const origActual = getTrackIndex(originalQueue, movedItem);
+      const neighborItem = queue[targetIndex];
+      const origTarget = getTrackIndex(originalQueue, neighborItem);
+      if (origActual >= 0 && origTarget >= 0) {
+        newOriginal.splice(origActual, 1);
+        newOriginal.splice(origTarget, 0, movedItem);
+      }
+
+      set({ queue: newQueue, originalQueue: newOriginal });
+    },
+
+    reorderQueue: (fromIndex: number, toIndex: number) => {
+      const { queue } = get();
+      if (fromIndex < 0 || toIndex < 0 || fromIndex >= queue.length || toIndex >= queue.length) return;
+      const newQueue = [...queue];
+      const [movedItem] = newQueue.splice(fromIndex, 1);
+      newQueue.splice(toIndex, 0, movedItem);
+      set({ queue: newQueue });
     },
 
     startMix: async (track: TrackData) => {

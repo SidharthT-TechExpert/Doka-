@@ -19,6 +19,7 @@ import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { MusicApi, TrackData } from '../api/client';
 import {
   ChevronDown,
+  ChevronUp,
   MoreVertical,
   Heart,
   Shuffle,
@@ -49,16 +50,28 @@ type PlayerTab = 'song' | 'queue' | 'similar' | 'lyrics';
 
 interface QueueTrackRowProps {
   track: TrackData;
+  index?: number;
   isActive?: boolean;
   onPress: () => void;
   onMorePress?: () => void;
+  canReorder?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 }
 
 const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
   track,
+  index,
   isActive = false,
   onPress,
   onMorePress,
+  canReorder = false,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMoveUp,
+  onMoveDown,
 }) => {
   const [imgErr, setImgErr] = useState(false);
   const tId = getTrackIdentifier(track);
@@ -72,6 +85,14 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
       delayPressIn={0}
       onPress={onPress}
     >
+      {typeof index === 'number' && (
+        <View style={styles.queueIndexWrapper}>
+          <Text style={[styles.queueIndexText, isActive && styles.queueIndexTextActive]}>
+            {index}
+          </Text>
+        </View>
+      )}
+
       <View style={styles.queueThumbWrapper}>
         {uri ? (
           <Image source={{ uri, cache: 'force-cache' as const }} style={styles.queueThumb} onError={() => setImgErr(true)} />
@@ -97,6 +118,34 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
       <Text style={styles.queueDuration}>
         {track.durationFormatted || (track.duration ? `${Math.floor(track.duration / 60)}:${(track.duration % 60).toString().padStart(2, '0')}` : '')}
       </Text>
+
+      {canReorder && (
+        <View style={styles.queueReorderArrows}>
+          <TouchableOpacity
+            style={[styles.reorderArrowBtn, !canMoveUp && styles.reorderArrowBtnDisabled]}
+            disabled={!canMoveUp}
+            onPress={(e) => {
+              e.stopPropagation();
+              onMoveUp?.();
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronUp size={16} color={canMoveUp ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.reorderArrowBtn, !canMoveDown && styles.reorderArrowBtnDisabled]}
+            disabled={!canMoveDown}
+            onPress={(e) => {
+              e.stopPropagation();
+              onMoveDown?.();
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronDown size={16} color={canMoveDown ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {onMorePress && (
         <TouchableOpacity
           style={styles.queueMoreBtn}
@@ -138,6 +187,7 @@ export const FullScreenPlayer: React.FC = () => {
     toggleRepeat,
     startMix,
     addToQueue,
+    reorderUpcomingTrack,
   } = usePlayerStore();
 
   const [activeTab, setActiveTab] = useState<PlayerTab>('song');
@@ -516,9 +566,15 @@ export const FullScreenPlayer: React.FC = () => {
                       upcomingQueueTracks.slice(0, 4).map((t, idx) => (
                         <QueueTrackRow
                           key={getTrackIdentifier(t) || idx}
+                          index={idx + 1}
                           track={t}
                           onPress={() => playTrack(t, queue)}
                           onMorePress={() => handleOpenTrackModal(t)}
+                          canReorder={true}
+                          canMoveUp={idx > 0}
+                          canMoveDown={idx < upcomingQueueTracks.length - 1}
+                          onMoveUp={() => reorderUpcomingTrack(idx, 'up')}
+                          onMoveDown={() => reorderUpcomingTrack(idx, 'down')}
                         />
                       ))
                     ) : (
@@ -608,9 +664,15 @@ export const FullScreenPlayer: React.FC = () => {
                 upcomingQueueTracks.map((t, idx) => (
                   <QueueTrackRow
                     key={getTrackIdentifier(t) || idx}
+                    index={idx + 1}
                     track={t}
                     onPress={() => playTrack(t, queue)}
                     onMorePress={() => handleOpenTrackModal(t)}
+                    canReorder={true}
+                    canMoveUp={idx > 0}
+                    canMoveDown={idx < upcomingQueueTracks.length - 1}
+                    onMoveUp={() => reorderUpcomingTrack(idx, 'up')}
+                    onMoveDown={() => reorderUpcomingTrack(idx, 'down')}
                   />
                 ))
               ) : (
@@ -1020,6 +1082,20 @@ const styles = StyleSheet.create({
   queueRowActive: {
     backgroundColor: colors.primaryMuted,
   },
+  queueIndexWrapper: {
+    width: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 6,
+  },
+  queueIndexText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  queueIndexTextActive: {
+    color: colors.primary,
+  },
   queueThumbWrapper: {
     position: 'relative',
     width: 42,
@@ -1068,6 +1144,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     marginRight: 4,
+  },
+  queueReorderArrows: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginHorizontal: 4,
+  },
+  reorderArrowBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reorderArrowBtnDisabled: {
+    opacity: 0.3,
+    backgroundColor: 'transparent',
   },
   queueMoreBtn: {
     padding: 6,

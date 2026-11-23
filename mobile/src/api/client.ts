@@ -145,14 +145,24 @@ export const MusicApi = {
   },
 
   // Add track to playlist
-  addTrackToPlaylist: async (playlistId: string, youtubeId: string): Promise<PlaylistData> => {
-    const res = await api.post(`/playlists/${playlistId}/tracks`, { youtubeId });
+  addTrackToPlaylist: async (
+    playlistId: string,
+    youtubeId: string,
+    details?: { title?: string; artist?: string; duration?: number; thumbnailUrl?: string },
+  ): Promise<PlaylistData> => {
+    const res = await api.post(`/playlists/${playlistId}/tracks`, { youtubeId, ...details });
     return res.data;
   },
 
   // Remove track from playlist
   removeTrackFromPlaylist: async (playlistId: string, trackIdOrYtId: string): Promise<PlaylistData> => {
     const res = await api.delete(`/playlists/${playlistId}/tracks/${trackIdOrYtId}`);
+    return res.data;
+  },
+
+  // Reorder tracks in a playlist
+  reorderPlaylistTracks: async (playlistId: string, trackIds: string[]): Promise<PlaylistData> => {
+    const res = await api.put(`/playlists/${playlistId}/reorder`, { trackIds });
     return res.data;
   },
 

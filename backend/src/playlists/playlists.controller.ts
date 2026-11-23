@@ -1,11 +1,11 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { PlaylistsService } from './playlists.service';
 import { PlaylistImportDto } from '../youtube/dto/playlist-import.dto';
 import { ValidatePlaylistIdPipe } from '../common/pipes/validate-playlist-id.pipe';
 import { ValidateVideoIdPipe } from '../common/pipes/validate-video-id.pipe';
-import { IsNotEmpty, IsString, MaxLength, IsOptional } from 'class-validator';
+import { IsNotEmpty, IsString, MaxLength, IsOptional, IsArray } from 'class-validator';
 
 class CreatePlaylistDto {
   @IsNotEmpty()
@@ -28,6 +28,27 @@ class AddTrackDto {
   @IsNotEmpty()
   @IsString()
   youtubeId: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  artist?: string;
+
+  @IsOptional()
+  duration?: number;
+
+  @IsOptional()
+  @IsString()
+  thumbnailUrl?: string;
+}
+
+class ReorderPlaylistDto {
+  @IsNotEmpty()
+  @IsArray()
+  trackIds: string[];
 }
 
 @ApiTags('Playlists')
@@ -69,7 +90,22 @@ export class PlaylistsController {
     @Param('id', ValidatePlaylistIdPipe) id: string,
     @Body() dto: AddTrackDto,
   ) {
-    return this.playlistsService.addTrack(id, dto.youtubeId);
+    return this.playlistsService.addTrack(id, dto.youtubeId, {
+      title: dto.title,
+      artist: dto.artist,
+      duration: dto.duration,
+      thumbnailUrl: dto.thumbnailUrl,
+    });
+  }
+
+  @Put(':id/reorder')
+  @ApiOperation({ summary: 'Reorder tracks in a playlist' })
+  @ApiParam({ name: 'id' })
+  async reorderTracks(
+    @Param('id', ValidatePlaylistIdPipe) id: string,
+    @Body() dto: ReorderPlaylistDto,
+  ) {
+    return this.playlistsService.reorderTracks(id, dto.trackIds);
   }
 
   @Delete(':id/tracks/:trackId')
