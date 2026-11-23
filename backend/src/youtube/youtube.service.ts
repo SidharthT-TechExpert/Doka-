@@ -112,9 +112,11 @@ export class YoutubeService implements OnModuleInit {
     targetDuration?: number,
     candidateAlbum?: string,
   ): boolean {
-    // 1. Duration Guard: If target duration is known, candidate must be within 15s
+    // 1. Duration Guard: If target duration is known, candidate must match within sensible bounds.
+    // YouTube music videos often have 15-95s of intro/outro storyline dialogue or end credits.
     if (targetDuration && targetDuration > 0 && candidateDuration && candidateDuration > 0) {
-      if (Math.abs(candidateDuration - targetDuration) > 15) {
+      const diff = targetDuration - candidateDuration;
+      if (diff > 95 || diff < -20) {
         return false;
       }
     }
@@ -131,13 +133,12 @@ export class YoutubeService implements OnModuleInit {
       }
     }
 
-    // 3. Movie/Album Guard: If target mentions a specific movie name, candidate album must not contradict
-    // e.g. "Lokah Chapter 1" vs "Something Something Unakkum Enakkum"
+    // 3. Movie Guard: If target explicitly specifies a movie name via "from ...", candidate album must not contradict
     if (candidateAlbum && targetTitle) {
       const normCandAlbum = this.normalizeSongText(candidateAlbum);
-      const movieMatch = targetTitle.match(/(?:from\s+["']?([^"'|]+)["']?|\|\s*([^|]+)\s*\|)/i);
+      const movieMatch = targetTitle.match(/(?:from\s+["']?([^"'|()]+)["']?)/i);
       if (movieMatch) {
-        const targetMovie = this.normalizeSongText(movieMatch[1] || movieMatch[2] || '');
+        const targetMovie = this.normalizeSongText(movieMatch[1] || '');
         const targetMovieTokens = targetMovie.split(' ').filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
         if (targetMovieTokens.length > 0) {
           const hasMovieMatch = targetMovieTokens.some((tok) => normCandAlbum.includes(tok));
@@ -335,8 +336,11 @@ export class YoutubeService implements OnModuleInit {
               const directUrl = this.decryptSaavnMediaUrl(winner.encrypted_media_url);
               if (directUrl) {
                 const duration = parseInt(winner.duration || '210', 10);
-                if (targetDuration && targetDuration > 0 && Math.abs(duration - targetDuration) > 15) {
-                  continue;
+                if (targetDuration && targetDuration > 0) {
+                  const diff = targetDuration - duration;
+                  if (diff > 95 || diff < -20) {
+                    continue;
+                  }
                 }
                 return {
                   url: directUrl,
@@ -431,11 +435,17 @@ export class YoutubeService implements OnModuleInit {
     const cacheKey = `stream:${videoId}`;
     const cached = await this.redis.get<AudioStreamResult>(cacheKey);
     if (cached) {
-      if (targetDuration && targetDuration > 0 && cached.duration && Math.abs(cached.duration - targetDuration) > 15) {
-        this.logger.warn(
-          `[Redis EVICT] Stream cache for ${videoId} rejected due to duration mismatch (${cached.duration}s vs target ${targetDuration}s). Evicting corrupted cache.`,
-        );
-        await this.redis.del(cacheKey);
+      if (targetDuration && targetDuration > 0 && cached.duration) {
+        const diff = targetDuration - cached.duration;
+        if (diff > 95 || diff < -20) {
+          this.logger.warn(
+            `[Redis EVICT] Stream cache for ${videoId} rejected due to duration mismatch (${cached.duration}s vs target ${targetDuration}s). Evicting corrupted cache.`,
+          );
+          await this.redis.del(cacheKey);
+        } else {
+          this.logger.log(`[Redis HIT] Stream URL for ${videoId} retrieved in 0ms`);
+          return cached;
+        }
       } else {
         this.logger.log(`[Redis HIT] Stream URL for ${videoId} retrieved in 0ms`);
         return cached;

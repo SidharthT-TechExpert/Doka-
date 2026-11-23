@@ -53,16 +53,17 @@ class AudioEngine {
           Capability.SkipToPrevious,
           Capability.SeekTo,
         ],
-        compactCapabilities: [
-          Capability.SkipToPrevious,
-          Capability.Play,
-          Capability.SkipToNext,
-        ],
         notificationCapabilities: [
           Capability.SkipToPrevious,
           Capability.Play,
+          Capability.Pause,
           Capability.SkipToNext,
           Capability.SeekTo,
+        ],
+        compactCapabilities: [
+          Capability.Play,
+          Capability.Pause,
+          Capability.SkipToNext,
         ],
       });
 
@@ -169,7 +170,7 @@ class AudioEngine {
   }
 
   async setRepeatMode(mode: 'off' | 'all' | 'one') {
-    if (this.useNativeTrackPlayer) {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         const tpMode =
           mode === 'one'
@@ -217,13 +218,16 @@ class AudioEngine {
         const trackArtwork = track?.thumbnailUrl || undefined;
         const trackDuration = track?.duration || 0;
 
-        const currentTrackItem = {
+        const currentTrackItem: any = {
           id: track?.youtubeId || (track as any)?.id || `track-${Date.now()}`,
           url: audioUrl,
           title: trackTitle,
           artist: trackArtist,
           artwork: trackArtwork,
           duration: trackDuration,
+          userAgent: isGoogleVideo
+            ? 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)'
+            : undefined,
           headers,
         };
 
@@ -279,6 +283,7 @@ class AudioEngine {
         return;
       }
       this.sound = sound;
+      this.isPlaying = true;
       return;
     } catch {
       const { sound } = await Audio.Sound.createAsync(
@@ -294,11 +299,12 @@ class AudioEngine {
         return;
       }
       this.sound = sound;
+      this.isPlaying = true;
     }
   }
 
   async resume() {
-    if (this.useNativeTrackPlayer) {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.play();
         this.isPlaying = true;
@@ -307,11 +313,12 @@ class AudioEngine {
     }
     if (this.sound) {
       await this.sound.playAsync();
+      this.isPlaying = true;
     }
   }
 
   async pause() {
-    if (this.useNativeTrackPlayer) {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.pause();
         this.isPlaying = false;
@@ -320,11 +327,12 @@ class AudioEngine {
     }
     if (this.sound) {
       await this.sound.pauseAsync();
+      this.isPlaying = false;
     }
   }
 
   async seekTo(positionMillis: number) {
-    if (this.useNativeTrackPlayer) {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.seekTo(positionMillis / 1000);
         return;
@@ -337,7 +345,7 @@ class AudioEngine {
 
   async stop() {
     this.currentOperationId++;
-    if (this.useNativeTrackPlayer) {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.reset();
         this.isPlaying = false;
