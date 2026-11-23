@@ -98,19 +98,19 @@ class OfflineDownloadEngine {
     }
 
     try {
-      // 1. Resolve audio stream URL: prefer verified high-speed Akamai 320k stream first
+      // 1. Resolve audio stream URL: prefer 100% authentic original YouTube audio first
       let streamUrl: string | null = null;
       try {
-        const info = await MusicApi.getStreamUrl(trackId);
-        if (info?.url) streamUrl = info.url;
+        const directUrl = await MusicApi.getDirectAudioUrl(trackId, true);
+        if (directUrl && !directUrl.includes('/proxy/')) {
+          streamUrl = directUrl;
+        }
       } catch {}
 
       if (!streamUrl) {
         try {
-          const directUrl = await MusicApi.getDirectAudioUrl(trackId, true);
-          if (directUrl && !directUrl.includes('/proxy/')) {
-            streamUrl = directUrl;
-          }
+          const info = await MusicApi.getStreamUrl(trackId, track.duration);
+          if (info?.url) streamUrl = info.url;
         } catch {}
       }
 

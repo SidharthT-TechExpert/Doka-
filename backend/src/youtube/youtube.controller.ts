@@ -24,8 +24,13 @@ export class YoutubeController {
   @Get('stream/:videoId')
   @ApiOperation({ summary: 'Get direct ad-free audio stream URL for a track' })
   @ApiParam({ name: 'videoId', example: 'xYwCwdIbUmg' })
-  async getStream(@Param('videoId', ValidateVideoIdPipe) videoId: string) {
-    return this.youtubeService.getAudioStream(videoId);
+  @ApiQuery({ name: 'd', required: false, description: 'Expected track duration in seconds for strict match validation', example: '210' })
+  async getStream(
+    @Param('videoId', ValidateVideoIdPipe) videoId: string,
+    @Query('d') duration?: string,
+  ) {
+    const targetDuration = duration ? parseInt(duration, 10) : undefined;
+    return this.youtubeService.getAudioStream(videoId, isNaN(targetDuration!) ? undefined : targetDuration);
   }
 
   @Get('proxy/:videoId')

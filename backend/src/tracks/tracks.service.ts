@@ -50,7 +50,7 @@ export class TracksService {
 
     // Fetch from YouTube Engine
     try {
-      const streamInfo = await this.youtubeService.getAudioStream(youtubeId);
+      const streamInfo = await this.youtubeService.getAudioStream(youtubeId, details?.duration);
       track = await this.trackModel.create({
         youtubeId,
         title: 'Track ' + youtubeId,

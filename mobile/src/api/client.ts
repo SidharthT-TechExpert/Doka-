@@ -47,9 +47,11 @@ export const MusicApi = {
     return res.data;
   },
 
-  // Get direct stream URL from backend
-  getStreamUrl: async (videoId: string): Promise<{ url: string; bitrate: number; duration: number }> => {
-    const res = await api.get(`/youtube/stream/${videoId}`);
+  // Get direct stream URL from backend (with optional duration parameter for strict matching)
+  getStreamUrl: async (videoId: string, duration?: number): Promise<{ url: string; bitrate: number; duration: number }> => {
+    const res = await api.get(`/youtube/stream/${videoId}`, {
+      params: duration ? { d: duration } : undefined,
+    });
     return res.data;
   },
 

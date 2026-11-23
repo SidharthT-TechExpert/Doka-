@@ -102,7 +102,52 @@ export class YoutubeService implements OnModuleInit {
       .trim();
   }
 
-  private isStrictMatch(candidateTitle: string, candidateSingers: string, targetTitle: string, targetArtist: string): boolean {
+  private isStrictMatch(
+    candidateTitle: string,
+    candidateSingers: string,
+    targetTitle: string,
+    targetArtist: string,
+    candidateLanguage?: string,
+    candidateDuration?: number,
+    targetDuration?: number,
+    candidateAlbum?: string,
+  ): boolean {
+    // 1. Duration Guard: If target duration is known, candidate must be within 15s
+    if (targetDuration && targetDuration > 0 && candidateDuration && candidateDuration > 0) {
+      if (Math.abs(candidateDuration - targetDuration) > 15) {
+        return false;
+      }
+    }
+
+    // 2. Language Guard: If target author or title mentions an Indian language, candidate must match that language
+    const fullTargetText = `${targetTitle} ${targetArtist}`.toLowerCase();
+    const INDIAN_LANGS = ['malayalam', 'tamil', 'telugu', 'hindi', 'punjabi', 'kannada', 'bhojpuri', 'bengali', 'marathi', 'gujarati', 'odia'];
+    if (candidateLanguage) {
+      const candLang = candidateLanguage.toLowerCase().trim();
+      for (const lang of INDIAN_LANGS) {
+        if (fullTargetText.includes(lang) && candLang !== lang) {
+          return false;
+        }
+      }
+    }
+
+    // 3. Movie/Album Guard: If target mentions a specific movie name, candidate album must not contradict
+    // e.g. "Lokah Chapter 1" vs "Something Something Unakkum Enakkum"
+    if (candidateAlbum && targetTitle) {
+      const normCandAlbum = this.normalizeSongText(candidateAlbum);
+      const movieMatch = targetTitle.match(/(?:from\s+["']?([^"'|]+)["']?|\|\s*([^|]+)\s*\|)/i);
+      if (movieMatch) {
+        const targetMovie = this.normalizeSongText(movieMatch[1] || movieMatch[2] || '');
+        const targetMovieTokens = targetMovie.split(' ').filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
+        if (targetMovieTokens.length > 0) {
+          const hasMovieMatch = targetMovieTokens.some((tok) => normCandAlbum.includes(tok));
+          if (!hasMovieMatch && normCandAlbum.length > 3) {
+            return false;
+          }
+        }
+      }
+    }
+
     const cleanCand = (candidateTitle || '')
       .replace(/\([^)]*\)/g, '')
       .replace(/\[[^\]]*\]/g, '')
@@ -126,7 +171,7 @@ export class YoutubeService implements OnModuleInit {
     // Check if author/channel is a generic publisher, Topic channel, or record label
     const isGenericTargetAuthor =
       !targetArtist ||
-      /(- topic|topic|vevo|various|artist|lyrics|series|records|music|entertainment|aesthetic|channel|life|company|production|studios?|label|audio|sound|media|films?|official|release)/i.test(targetArtist);
+      /(- topic|topic|vevo|various|artist|lyrics|series|records|music|entertainment|aesthetic|channel|life|company|production|studios?|label|audio|sound|media|films?|official|release|saregama|t-series|sony|zeemusic|aditya)/i.test(targetArtist);
 
     if (candRatio >= 0.6) {
       if (normCandSingers && !normCandSingers.includes('various artists')) {
@@ -135,7 +180,7 @@ export class YoutubeService implements OnModuleInit {
           const fullTarget = `${normTargetTitle} ${normTargetArtist}`;
           const hasArtistMatch = candArtistTokens.some((a) => fullTarget.includes(a));
           if (!hasArtistMatch) {
-            if (isGenericTargetAuthor && (normCandTitle === normTargetTitle || candRatio >= 0.8)) {
+            if (isGenericTargetAuthor && (normCandTitle === normTargetTitle || candRatio >= 0.85)) {
               return true;
             }
             return false;
@@ -228,7 +273,7 @@ export class YoutubeService implements OnModuleInit {
     return Array.from(new Set(queries.map((q) => q.trim()))).filter((q) => q.length > 1);
   }
 
-  async resolveCdnAudioStream(videoId: string): Promise<AudioStreamResult | null> {
+  async resolveCdnAudioStream(videoId: string, targetDuration?: number): Promise<AudioStreamResult | null> {
     try {
       const oembedRes = await fetch(
         `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
@@ -266,7 +311,19 @@ export class YoutubeService implements OnModuleInit {
             const valid: { item: any; score: number }[] = [];
             for (const item of saavnData.results) {
               const rawSong = (item.song || '').replace(/&quot;/g, '"');
-              if (this.isStrictMatch(rawSong, item.singers || item.primary_artists || '', title, author)) {
+              const candDur = parseInt(item.duration || '0', 10);
+              if (
+                this.isStrictMatch(
+                  rawSong,
+                  item.singers || item.primary_artists || '',
+                  title,
+                  author,
+                  item.language,
+                  candDur,
+                  targetDuration,
+                  item.album,
+                )
+              ) {
                 const score = this.rankCandidate(item, title, author);
                 valid.push({ item, score });
               }
@@ -278,6 +335,9 @@ export class YoutubeService implements OnModuleInit {
               const directUrl = this.decryptSaavnMediaUrl(winner.encrypted_media_url);
               if (directUrl) {
                 const duration = parseInt(winner.duration || '210', 10);
+                if (targetDuration && targetDuration > 0 && Math.abs(duration - targetDuration) > 15) {
+                  continue;
+                }
                 return {
                   url: directUrl,
                   bitrate: 320000,
@@ -367,22 +427,29 @@ export class YoutubeService implements OnModuleInit {
    * Uses strictly verified 320kbps Akamai CDN stream if available.
    * If not on CDN, resolves direct unthrottled YouTube stream.
    */
-  async getAudioStream(videoId: string): Promise<AudioStreamResult> {
+  async getAudioStream(videoId: string, targetDuration?: number): Promise<AudioStreamResult> {
     const cacheKey = `stream:${videoId}`;
     const cached = await this.redis.get<AudioStreamResult>(cacheKey);
     if (cached) {
-      this.logger.log(`[Redis HIT] Stream URL for ${videoId} retrieved in 0ms`);
-      return cached;
+      if (targetDuration && targetDuration > 0 && cached.duration && Math.abs(cached.duration - targetDuration) > 15) {
+        this.logger.warn(
+          `[Redis EVICT] Stream cache for ${videoId} rejected due to duration mismatch (${cached.duration}s vs target ${targetDuration}s). Evicting corrupted cache.`,
+        );
+        await this.redis.del(cacheKey);
+      } else {
+        this.logger.log(`[Redis HIT] Stream URL for ${videoId} retrieved in 0ms`);
+        return cached;
+      }
     }
 
-    // Tier 1: High-Speed Akamai CDN Stream
-    const cdnStream = await this.resolveCdnAudioStream(videoId);
+    // Tier 1: High-Speed Akamai CDN Stream (strictly matching original song, language, movie & duration)
+    const cdnStream = await this.resolveCdnAudioStream(videoId, targetDuration);
     if (cdnStream) {
       await this.redis.set(cacheKey, cdnStream, 86400 * 7); // Cache for 7 days
       return cdnStream;
     }
 
-    // Tier 2: Universal Direct YouTube Audio Stream (100% track coverage)
+    // Tier 2: Universal Direct YouTube Audio Stream (100% authentic track coverage)
     const ytStream = await this.resolveYouTubeAudioStream(videoId);
     if (ytStream) {
       await this.redis.set(cacheKey, ytStream, 3600 * 4); // Cache for 4 hours

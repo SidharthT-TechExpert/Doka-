@@ -81,10 +81,9 @@ const prefetchNextTrack = (queue: TrackData[], currentTrackId: string) => {
       const next = queue[curIdx + 1];
       const nextId = next.youtubeId || (next as any).id;
       if (nextId && !DownloadService.isDownloaded(nextId)) {
-        // Pre-warm backend Redis cache and phone HTTP DNS in background
-        MusicApi.getStreamUrl(nextId).catch(() => {
-          // If not on CDN, pre-warm client direct YouTube URL into memory
-          MusicApi.getDirectAudioUrl(nextId).catch(() => {});
+        // Pre-warm client direct YouTube URL into memory first (guarantees authentic audio)
+        MusicApi.getDirectAudioUrl(nextId).catch(() => {
+          MusicApi.getStreamUrl(nextId, next.duration).catch(() => {});
         });
       }
     }
@@ -208,24 +207,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
 
-        // Tier 1: Verified High-Speed CDN Stream (strictly matching original song & artist, 0ms latency)
-        try {
-          const streamInfo = await MusicApi.getStreamUrl(trackId);
-          if (streamInfo?.url) {
-            if (requestId !== activePlaybackRequestId) return;
-            console.log('[Player] Playing verified backend CDN stream:', streamInfo.url);
-            await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode);
-            if (requestId !== activePlaybackRequestId) return;
-            set({ isPlaying: true, isLoading: false });
-            MusicApi.logPlay(trackId);
-            prefetchNextTrack(queue, trackId);
-            return;
-          }
-        } catch (streamErr) {
-          console.warn('[Player] Backend CDN stream resolution skipped/failed, attempting client direct resolution:', streamErr);
-        }
-
-        // Tier 2: Client Direct Resolution (100% authentic YouTube audio directly on device, zero bot block on mobile IP)
+        // Tier 1: Client Direct Resolution (100% authentic original YouTube audio directly on device, zero bot block on mobile IP)
         try {
           if (requestId !== activePlaybackRequestId) return;
           const directUrl = await MusicApi.getDirectAudioUrl(trackId);
@@ -253,7 +235,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             }
           }
         } catch (directErr) {
-          console.warn('[Player] Client direct stream resolution failed, attempting proxy:', directErr);
+          console.warn('[Player] Client direct stream resolution failed, attempting backend resolution:', directErr);
+        }
+
+        // Tier 2: Backend Verified Stream (with duration & language validation guard)
+        try {
+          if (requestId !== activePlaybackRequestId) return;
+          const streamInfo = await MusicApi.getStreamUrl(trackId, track.duration);
+          if (streamInfo?.url) {
+            if (requestId !== activePlaybackRequestId) return;
+            console.log('[Player] Playing verified backend stream:', streamInfo.url);
+            await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode);
+            if (requestId !== activePlaybackRequestId) return;
+            set({ isPlaying: true, isLoading: false });
+            MusicApi.logPlay(trackId);
+            prefetchNextTrack(queue, trackId);
+            return;
+          }
+        } catch (streamErr) {
+          console.warn('[Player] Backend stream resolution skipped/failed, attempting proxy fallback:', streamErr);
         }
 
         // Tier 3: High-speed authentic stream proxy
