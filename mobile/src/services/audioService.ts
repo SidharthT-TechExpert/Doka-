@@ -1,8 +1,17 @@
+import TrackPlayer, {
+  Capability,
+  AppKilledPlaybackBehavior,
+  State,
+  Event,
+  RepeatMode,
+} from 'react-native-track-player';
 import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 import { TrackData } from '../api/client';
+import { DownloadService } from './downloadService';
 
 class AudioEngine {
   private isInitialized: boolean = false;
+  private useNativeTrackPlayer: boolean = true;
   private sound: Audio.Sound | null = null;
   private onStatusUpdateCallback: ((status: any) => void) | null = null;
   private currentOperationId: number = 0;
@@ -25,6 +34,128 @@ class AudioEngine {
 
   async init() {
     if (this.isInitialized) return;
+
+    try {
+      await TrackPlayer.setupPlayer({
+        autoHandleInterruptions: true,
+      });
+
+      await TrackPlayer.updateOptions({
+        android: {
+          appKilledPlaybackBehavior:
+            AppKilledPlaybackBehavior.StopPlaybackAndRemoveNotification,
+        },
+        progressUpdateEventInterval: 1,
+        capabilities: [
+          Capability.Play,
+          Capability.Pause,
+          Capability.SkipToNext,
+          Capability.SkipToPrevious,
+          Capability.SeekTo,
+        ],
+        notificationCapabilities: [
+          Capability.SkipToPrevious,
+          Capability.Play,
+          Capability.Pause,
+          Capability.SkipToNext,
+          Capability.SeekTo,
+        ],
+        compactCapabilities: [
+          Capability.SkipToPrevious,
+          Capability.Play,
+          Capability.Pause,
+          Capability.SkipToNext,
+        ],
+      });
+
+      TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, (e) => {
+        const pos = typeof e.position === 'number' && !isNaN(e.position) ? Math.round(e.position * 1000) : 0;
+        const dur = typeof e.duration === 'number' && !isNaN(e.duration) ? Math.round(e.duration * 1000) : 0;
+        this.onStatusUpdateCallback?.({
+          isLoaded: true,
+          positionMillis: Math.max(0, pos),
+          durationMillis: Math.max(0, dur),
+          isPlaying: this.isPlaying,
+          didJustFinish: false,
+        });
+      });
+
+      let lastEndedTime = 0;
+      const triggerEnded = () => {
+        const now = Date.now();
+        if (now - lastEndedTime > 2500) {
+          lastEndedTime = now;
+          this.isPlaying = false;
+          this.onStatusUpdateCallback?.({
+            isLoaded: true,
+            positionMillis: 0,
+            durationMillis: 0,
+            isPlaying: false,
+            didJustFinish: true,
+          });
+        }
+      };
+
+      TrackPlayer.addEventListener(Event.PlaybackState, async ({ state }) => {
+        this.isPlaying = state === State.Playing;
+        let pos = 0;
+        let dur = 0;
+        try {
+          const progress = await TrackPlayer.getProgress();
+          if (progress && typeof progress.position === 'number' && !isNaN(progress.position)) {
+            pos = Math.round(progress.position * 1000);
+          }
+          if (progress && typeof progress.duration === 'number' && !isNaN(progress.duration)) {
+            dur = Math.round(progress.duration * 1000);
+          }
+        } catch {}
+
+        if (state === State.Ended) {
+          triggerEnded();
+        } else {
+          this.onStatusUpdateCallback?.({
+            isLoaded: true,
+            positionMillis: Math.max(0, pos),
+            durationMillis: Math.max(0, dur),
+            isPlaying: this.isPlaying,
+            didJustFinish: false,
+          });
+        }
+      });
+
+      TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, (e) => {
+        // When TrackPlayer advances past index 0 (current item finished, next started)
+        if (e.index !== undefined && e.index !== null && e.index > 0) {
+          triggerEnded();
+        }
+      });
+
+      TrackPlayer.addEventListener(Event.PlaybackQueueEnded, () => {
+        triggerEnded();
+      });
+
+      // Remote notification media controls
+      TrackPlayer.addEventListener(Event.RemotePlay, () => {
+        this.remoteListeners?.onPlay?.();
+      });
+      TrackPlayer.addEventListener(Event.RemotePause, () => {
+        this.remoteListeners?.onPause?.();
+      });
+      TrackPlayer.addEventListener(Event.RemoteNext, () => {
+        this.remoteListeners?.onNext?.();
+      });
+      TrackPlayer.addEventListener(Event.RemotePrevious, () => {
+        this.remoteListeners?.onPrevious?.();
+      });
+
+      this.useNativeTrackPlayer = true;
+      this.isInitialized = true;
+      console.log('[AudioEngine] TrackPlayer initialized with native MediaSession');
+      return;
+    } catch (tpErr) {
+      console.warn('[AudioEngine] TrackPlayer setup skipped, falling back to expo-av:', tpErr);
+      this.useNativeTrackPlayer = false;
+    }
 
     try {
       await Audio.setAudioModeAsync({
@@ -51,6 +182,17 @@ class AudioEngine {
   }
 
   async setRepeatMode(mode: 'off' | 'all' | 'one') {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
+      try {
+        const tpMode =
+          mode === 'one'
+            ? RepeatMode.Track
+            : mode === 'all'
+            ? RepeatMode.Queue
+            : RepeatMode.Off;
+        await TrackPlayer.setRepeatMode(tpMode);
+      } catch {}
+    }
     if (this.sound) {
       try {
         await this.sound.setIsLoopingAsync(mode === 'one');
@@ -78,7 +220,70 @@ class AudioEngine {
         }
       : undefined;
 
-    // Stop and unload any existing sound cleanly
+    if (this.useNativeTrackPlayer) {
+      try {
+        await TrackPlayer.reset();
+        if (operationId !== this.currentOperationId) return;
+
+        const trackTitle = track?.title || 'Unknown Title';
+        const trackArtist = track?.artist || 'Doga Pure Audio';
+        const trackArtwork = track?.thumbnailUrl || undefined;
+        const trackDuration = track?.duration || 0;
+
+        const currentTrackItem: any = {
+          id: track?.youtubeId || (track as any)?.id || `track-${Date.now()}`,
+          url: audioUrl,
+          title: trackTitle,
+          artist: trackArtist,
+          artwork: trackArtwork,
+          duration: trackDuration,
+          userAgent: isGoogleVideo
+            ? 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)'
+            : undefined,
+          headers,
+        };
+
+        const tracksToAdd: any[] = [currentTrackItem];
+
+        // Register next track so Android Notification & Lock Screen shows the Next button >>|
+        if (nextTrack) {
+          const nextTrackId =
+            nextTrack.youtubeId ||
+            (nextTrack as any)?.id ||
+            `next-${Date.now()}`;
+          const localUri = DownloadService.getLocalUri(nextTrackId);
+          tracksToAdd.push({
+            id: nextTrackId,
+            url: localUri || audioUrl,
+            title: nextTrack.title || 'Next Track',
+            artist: nextTrack.artist || 'Doga Pure Audio',
+            artwork: nextTrack.thumbnailUrl || undefined,
+            duration: nextTrack.duration || 0,
+            headers,
+          });
+        }
+
+        await TrackPlayer.add(tracksToAdd);
+
+        const tpMode =
+          repeatMode === 'one'
+            ? RepeatMode.Track
+            : repeatMode === 'all'
+            ? RepeatMode.Queue
+            : RepeatMode.Off;
+        await TrackPlayer.setRepeatMode(tpMode);
+
+        if (operationId !== this.currentOperationId) return;
+        await TrackPlayer.play();
+        this.isPlaying = true;
+        console.log('[AudioEngine] TrackPlayer playing with MediaStyle notification and Next button');
+        return;
+      } catch (err) {
+        console.warn('[AudioEngine] TrackPlayer play error, trying fallback to expo-av:', err);
+      }
+    }
+
+    // Fallback: expo-av
     if (this.sound) {
       const prevSound = this.sound;
       this.sound = null;
@@ -129,7 +334,7 @@ class AudioEngine {
       if (repeatMode === 'one') {
         await sound.setIsLoopingAsync(true);
       }
-      console.log('[AudioEngine] Audio stream playing successfully:', audioUrl);
+      console.log('[AudioEngine] Audio stream playing successfully with expo-av:', audioUrl);
       return;
     } catch (primaryErr) {
       if (headers) {
@@ -151,7 +356,6 @@ class AudioEngine {
           if (repeatMode === 'one') {
             await sound.setIsLoopingAsync(true);
           }
-          console.log('[AudioEngine] Audio stream playing successfully without headers:', audioUrl);
           return;
         } catch {}
       }
@@ -161,6 +365,13 @@ class AudioEngine {
   }
 
   async resume() {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
+      try {
+        await TrackPlayer.play();
+        this.isPlaying = true;
+        return;
+      } catch {}
+    }
     if (this.sound) {
       try {
         await this.sound.playAsync();
@@ -172,6 +383,13 @@ class AudioEngine {
   }
 
   async pause() {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
+      try {
+        await TrackPlayer.pause();
+        this.isPlaying = false;
+        return;
+      } catch {}
+    }
     if (this.sound) {
       try {
         await this.sound.pauseAsync();
@@ -183,6 +401,12 @@ class AudioEngine {
   }
 
   async seekTo(positionMillis: number) {
+    if (this.useNativeTrackPlayer && this.isInitialized) {
+      try {
+        await TrackPlayer.seekTo(positionMillis / 1000);
+        return;
+      } catch {}
+    }
     if (this.sound) {
       try {
         await this.sound.setPositionAsync(positionMillis);
@@ -195,6 +419,11 @@ class AudioEngine {
   async stop() {
     this.currentOperationId++;
     this.isPlaying = false;
+    if (this.useNativeTrackPlayer && this.isInitialized) {
+      try {
+        await TrackPlayer.reset();
+      } catch {}
+    }
     if (this.sound) {
       const prevSound = this.sound;
       this.sound = null;
