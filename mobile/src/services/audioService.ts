@@ -56,11 +56,13 @@ class AudioEngine {
         compactCapabilities: [
           Capability.SkipToPrevious,
           Capability.Play,
+          Capability.Pause,
           Capability.SkipToNext,
         ],
         notificationCapabilities: [
           Capability.SkipToPrevious,
           Capability.Play,
+          Capability.Pause,
           Capability.SkipToNext,
           Capability.SeekTo,
         ],
@@ -118,13 +120,6 @@ class AudioEngine {
             isPlaying: this.isPlaying,
             didJustFinish: false,
           });
-        }
-      });
-
-      TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, (e) => {
-        // When TrackPlayer advances past index 0 (item 0 finished)
-        if (e.index !== undefined && e.index !== null && e.index > 0) {
-          triggerEnded();
         }
       });
 
@@ -234,27 +229,8 @@ class AudioEngine {
           headers,
         };
 
-        const tracksToAdd: any[] = [currentTrackItem];
-
-        // Register next track so Android Notification & Lock Screen shows the Next button >>|
-        if (nextTrack) {
-          const nextTrackId =
-            nextTrack.youtubeId ||
-            (nextTrack as any)?.id ||
-            `next-${Date.now()}`;
-          const localUri = DownloadService.getLocalUri(nextTrackId);
-          tracksToAdd.push({
-            id: nextTrackId,
-            url: localUri || audioUrl,
-            title: nextTrack.title || 'Next Track',
-            artist: nextTrack.artist || 'Doga Pure Audio',
-            artwork: nextTrack.thumbnailUrl || undefined,
-            duration: nextTrack.duration || 0,
-            headers,
-          });
-        }
-
-        await TrackPlayer.add(tracksToAdd);
+        // Load exactly the active track to eliminate audio overlap and duplicate stream errors
+        await TrackPlayer.add([currentTrackItem]);
 
         const tpMode =
           repeatMode === 'one'
