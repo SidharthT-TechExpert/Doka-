@@ -40,10 +40,23 @@ export interface PlaylistData {
 // In-memory cache for resolved direct YouTube audio stream URLs
 const directAudioCache = new Map<string, { url: string; expiresAt: number }>();
 
+// High-speed response caching for instantaneous navigation (0ms UI transitions)
+const searchCache = new Map<string, { data: TrackData[]; timestamp: number }>();
+let playlistsCache: { data: PlaylistData[]; timestamp: number } | null = null;
+let topTracksCache: { data: TrackData[]; timestamp: number } | null = null;
+
 export const MusicApi = {
-  // Search YouTube Music
+  // Search YouTube Music with in-memory caching
   search: async (query: string): Promise<TrackData[]> => {
+    const key = query.trim().toLowerCase();
+    const cached = searchCache.get(key);
+    if (cached && Date.now() - cached.timestamp < 180000) {
+      return cached.data;
+    }
     const res = await api.get('/youtube/search', { params: { q: query } });
+    if (res.data && Array.isArray(res.data)) {
+      searchCache.set(key, { data: res.data, timestamp: Date.now() });
+    }
     return res.data;
   },
 
@@ -132,10 +145,21 @@ export const MusicApi = {
     return res.data;
   },
 
-  // Fetch all saved playlists
-  getPlaylists: async (): Promise<PlaylistData[]> => {
+  // Fetch all saved playlists (cached for 60s for 0ms tab switching)
+  getPlaylists: async (forceFresh = false): Promise<PlaylistData[]> => {
+    if (!forceFresh && playlistsCache && Date.now() - playlistsCache.timestamp < 60000) {
+      return playlistsCache.data;
+    }
     const res = await api.get('/playlists');
+    if (res.data && Array.isArray(res.data)) {
+      playlistsCache = { data: res.data, timestamp: Date.now() };
+    }
     return res.data;
+  },
+
+  // Invalidate playlists cache when mutations occur
+  invalidatePlaylistsCache: () => {
+    playlistsCache = null;
   },
 
   // Fetch single playlist with tracks
@@ -146,6 +170,7 @@ export const MusicApi = {
 
   // Create custom playlist
   createPlaylist: async (title: string, description?: string, coverUrl?: string): Promise<PlaylistData> => {
+    playlistsCache = null;
     const res = await api.post('/playlists', { title, description, coverUrl });
     return res.data;
   },
@@ -156,37 +181,48 @@ export const MusicApi = {
     youtubeId: string,
     details?: { title?: string; artist?: string; duration?: number; thumbnailUrl?: string },
   ): Promise<PlaylistData> => {
+    playlistsCache = null;
     const res = await api.post(`/playlists/${playlistId}/tracks`, { youtubeId, ...details });
     return res.data;
   },
 
   // Remove track from playlist
   removeTrackFromPlaylist: async (playlistId: string, trackIdOrYtId: string): Promise<PlaylistData> => {
+    playlistsCache = null;
     const res = await api.delete(`/playlists/${playlistId}/tracks/${trackIdOrYtId}`);
     return res.data;
   },
 
   // Reorder tracks in a playlist
   reorderPlaylistTracks: async (playlistId: string, trackIds: string[]): Promise<PlaylistData> => {
+    playlistsCache = null;
     const res = await api.put(`/playlists/${playlistId}/reorder`, { trackIds });
     return res.data;
   },
 
   // Delete playlist
   deletePlaylist: async (playlistId: string): Promise<any> => {
+    playlistsCache = null;
     const res = await api.delete(`/playlists/${playlistId}`);
     return res.data;
   },
 
   // Toggle playlist favorite
   togglePlaylistFavorite: async (playlistId: string): Promise<PlaylistData> => {
+    playlistsCache = null;
     const res = await api.patch(`/playlists/${playlistId}/favorite`);
     return res.data;
   },
 
-  // Get popular / top tracks from MongoDB
-  getTopTracks: async (): Promise<TrackData[]> => {
+  // Get popular / top tracks from MongoDB (cached for 60s)
+  getTopTracks: async (forceFresh = false): Promise<TrackData[]> => {
+    if (!forceFresh && topTracksCache && Date.now() - topTracksCache.timestamp < 60000) {
+      return topTracksCache.data;
+    }
     const res = await api.get('/tracks/top');
+    if (res.data && Array.isArray(res.data)) {
+      topTracksCache = { data: res.data, timestamp: Date.now() };
+    }
     return res.data;
   },
 

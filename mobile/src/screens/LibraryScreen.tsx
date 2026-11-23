@@ -27,9 +27,9 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
 
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
-  const loadPlaylists = useCallback(async () => {
+  const loadPlaylists = useCallback(async (isRefresh = false) => {
     try {
-      const data = await MusicApi.getPlaylists();
+      const data = await MusicApi.getPlaylists(isRefresh);
       setPlaylists(data);
       setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     } catch (err) {
@@ -38,7 +38,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
   }, []);
 
   useEffect(() => {
-    loadPlaylists();
+    loadPlaylists(false);
 
     const unsubscribe = DownloadService.subscribe(() => {
       setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
@@ -50,7 +50,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadPlaylists();
+    await loadPlaylists(true);
     setRefreshing(false);
   };
 

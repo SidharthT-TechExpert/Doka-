@@ -86,9 +86,9 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
         }).start();
 
         if (!__DEV__ && Updates.isEnabled) {
-          // Generous timeout of 7.5 seconds to guarantee over-the-air updates apply reliably
+          // Fast timeout of 1800ms for swift app startup while retaining reliable OTA checks
           const timeoutPromise = new Promise<{ timeout: boolean }>((resolve) =>
-            setTimeout(() => resolve({ timeout: true }), 7500)
+            setTimeout(() => resolve({ timeout: true }), 1800)
           );
 
           const checkPromise = (async () => {
@@ -145,16 +145,16 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
           setSubMessage('100% Ad-Free • 320kbps Audio');
         }
 
-        // Guarantee a minimum display time of 1200ms so transition is polished, not jarring
+        // Fast polished transition (minimum 350ms so brand splash is visible without stalling user)
         const elapsed = Date.now() - startTime;
-        const delay = Math.max(0, 1200 - elapsed);
+        const delay = Math.max(0, 350 - elapsed);
 
         setTimeout(() => {
           if (!isMounted) return;
-          // Cinematic smooth fade out transition into app
+          // Smooth fade out transition into app
           Animated.timing(fadeOutAnim, {
             toValue: 0,
-            duration: 350,
+            duration: 220,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: true,
           }).start(() => {

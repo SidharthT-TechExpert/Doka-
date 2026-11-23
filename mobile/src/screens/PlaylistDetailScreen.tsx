@@ -100,7 +100,8 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
                 const trackIds = updated
                   .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
                   .filter(Boolean);
-                await MusicApi.reorderPlaylistTracks(playlistId, trackIds);
+                const targetId = playlistRef.current?._id || playlistId;
+                await MusicApi.reorderPlaylistTracks(targetId, trackIds);
               } catch (err) {
                 console.warn('[PlaylistDetail] Auto-save reorder failed:', err);
               }
@@ -398,10 +399,9 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           );
         }}
         ListHeaderComponent={renderHeader}
-        initialNumToRender={14}
-        maxToRenderPerBatch={10}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
         windowSize={5}
-        getItemLayout={(data, index) => ({ length: 64, offset: 64 * index, index })}
         removeClippedSubviews={Platform.OS === 'android' && draggingIndex === null}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}

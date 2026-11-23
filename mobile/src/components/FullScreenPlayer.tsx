@@ -60,7 +60,7 @@ interface QueueTrackRowProps {
   dragHandlers?: any;
 }
 
-const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
+const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
   track,
   index,
   isActive = false,
@@ -143,7 +143,7 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
       )}
     </TouchableOpacity>
   );
-};
+});
 
 export const FullScreenPlayer: React.FC = () => {
   const {

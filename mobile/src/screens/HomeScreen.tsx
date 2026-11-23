@@ -54,11 +54,11 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     });
   }, [playlists, pinnedPlaylistIds]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (isRefresh = false) => {
     try {
       const [plist, tracks] = await Promise.all([
-        MusicApi.getPlaylists(),
-        MusicApi.getTopTracks(),
+        MusicApi.getPlaylists(isRefresh),
+        MusicApi.getTopTracks(isRefresh),
       ]);
       setPlaylists(plist);
       setTopTracks(tracks);
@@ -70,12 +70,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   }, []);
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, [loadData]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadData();
+    await loadData(true);
     setRefreshing(false);
   }, [loadData]);
 

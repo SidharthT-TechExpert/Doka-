@@ -2,9 +2,9 @@ import { PipeTransform, Injectable, BadRequestException } from '@nestjs/common';
 
 @Injectable()
 export class ValidatePlaylistIdPipe implements PipeTransform<string, string> {
-  // MongoDB 24-hex ObjectId OR YouTube playlist/mix identifier (10 to 60 characters)
+  // MongoDB 24-hex ObjectId OR YouTube/Spotify playlist identifier
   private readonly mongoIdRegex = /^[a-fA-F0-9]{24}$/;
-  private readonly ytPlaylistRegex = /^[a-zA-Z0-9_-]{10,64}$/;
+  private readonly ytPlaylistRegex = /^[a-zA-Z0-9_:-]{5,100}$/;
 
   transform(value: string): string {
     if (!value || typeof value !== 'string') {
