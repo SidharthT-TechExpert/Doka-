@@ -3,6 +3,7 @@ import TrackPlayer, {
   AppKilledPlaybackBehavior,
   State,
   Event,
+  RepeatMode,
 } from 'react-native-track-player';
 import { Audio } from 'expo-av';
 import { TrackData, MusicApi } from '../api/client';
@@ -138,7 +139,33 @@ class AudioEngine {
     }
   }
 
-  async playStream(audioUrl: string, track?: TrackData | null, nextTrack?: TrackData | null) {
+  async setRepeatMode(mode: 'off' | 'all' | 'one') {
+    if (this.useNativeTrackPlayer) {
+      try {
+        const tpMode =
+          mode === 'one'
+            ? RepeatMode.Track
+            : mode === 'all'
+            ? RepeatMode.Queue
+            : RepeatMode.Off;
+        await TrackPlayer.setRepeatMode(tpMode);
+      } catch (e) {
+        console.warn('Set repeat mode error:', e);
+      }
+    }
+    if (this.sound) {
+      try {
+        await this.sound.setIsLoopingAsync(mode === 'one');
+      } catch {}
+    }
+  }
+
+  async playStream(
+    audioUrl: string,
+    track?: TrackData | null,
+    nextTrack?: TrackData | null,
+    repeatMode: 'off' | 'all' | 'one' = 'off',
+  ) {
     const operationId = ++this.currentOperationId;
     await this.init();
     if (operationId !== this.currentOperationId) return;
@@ -173,8 +200,8 @@ class AudioEngine {
 
         const tracksToAdd: any[] = [currentTrackItem];
 
-        // Always register the next track so Android notification/lockscreen media card displays the Next (>>|) button
-        if (nextTrack) {
+        // Register next track only when not in repeat-one mode
+        if (nextTrack && repeatMode !== 'one') {
           const nextTrackId =
             nextTrack.youtubeId ||
             (nextTrack as any)?.id ||
@@ -194,6 +221,14 @@ class AudioEngine {
         }
 
         await TrackPlayer.add(tracksToAdd);
+
+        const tpMode =
+          repeatMode === 'one'
+            ? RepeatMode.Track
+            : repeatMode === 'all'
+            ? RepeatMode.Queue
+            : RepeatMode.Off;
+        await TrackPlayer.setRepeatMode(tpMode);
 
         if (operationId !== this.currentOperationId) return;
         await TrackPlayer.play();
