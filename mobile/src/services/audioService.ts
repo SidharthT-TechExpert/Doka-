@@ -56,13 +56,11 @@ class AudioEngine {
         compactCapabilities: [
           Capability.SkipToPrevious,
           Capability.Play,
-          Capability.Pause,
           Capability.SkipToNext,
         ],
         notificationCapabilities: [
           Capability.SkipToPrevious,
           Capability.Play,
-          Capability.Pause,
           Capability.SkipToNext,
           Capability.SeekTo,
         ],
