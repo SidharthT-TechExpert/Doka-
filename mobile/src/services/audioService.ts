@@ -1,4 +1,4 @@
-import { Audio } from 'expo-av';
+import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 import { TrackData } from '../api/client';
 
 class AudioEngine {
@@ -30,7 +30,9 @@ class AudioEngine {
       await Audio.setAudioModeAsync({
         playsInSilentModeIOS: true,
         staysActiveInBackground: true,
+        interruptionModeIOS: InterruptionModeIOS.DoNotMix,
         shouldDuckAndroid: true,
+        interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
         playThroughEarpieceAndroid: false,
       });
       this.isInitialized = true;
@@ -87,7 +89,11 @@ class AudioEngine {
     }
     if (operationId !== this.currentOperationId) return;
 
-    const extensionHint = audioUrl.includes('.webm') ? 'webm' : 'mp4';
+    const source: any = { uri: audioUrl };
+    if (headers) {
+      source.headers = headers;
+    }
+
     const safeStatusUpdate = (status: any) => {
       if (this.currentOperationId === operationId) {
         if (status.isLoaded) {
@@ -99,13 +105,15 @@ class AudioEngine {
             isPlaying: status.isPlaying,
             didJustFinish: status.didJustFinish || false,
           });
+        } else if (status.error) {
+          console.warn('[AudioEngine] Playback error reported by native player:', status.error);
         }
       }
     };
 
     try {
       const { sound } = await Audio.Sound.createAsync(
-        { uri: audioUrl, overrideFileExtensionAndroid: extensionHint, headers },
+        source,
         { shouldPlay: true, progressUpdateIntervalMillis: 500 },
         safeStatusUpdate,
       );
@@ -121,26 +129,11 @@ class AudioEngine {
       if (repeatMode === 'one') {
         await sound.setIsLoopingAsync(true);
       }
+      console.log('[AudioEngine] Audio stream playing successfully:', audioUrl);
       return;
     } catch (primaryErr) {
-      console.warn('[AudioEngine] Primary audio create failed, retrying without extension hint:', primaryErr);
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: audioUrl, headers },
-        { shouldPlay: true, progressUpdateIntervalMillis: 500 },
-        safeStatusUpdate,
-      );
-      if (operationId !== this.currentOperationId) {
-        try {
-          await sound.stopAsync();
-          await sound.unloadAsync();
-        } catch {}
-        return;
-      }
-      this.sound = sound;
-      this.isPlaying = true;
-      if (repeatMode === 'one') {
-        await sound.setIsLoopingAsync(true);
-      }
+      console.warn('[AudioEngine] Primary audio create failed:', primaryErr);
+      throw primaryErr;
     }
   }
 

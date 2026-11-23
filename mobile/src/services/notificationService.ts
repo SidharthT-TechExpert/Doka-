@@ -117,10 +117,7 @@ class MediaNotificationEngine {
       // Ensure permission is granted (critical on Android 13+)
       const { status } = await Notifications.getPermissionsAsync();
       if (status !== 'granted') {
-        const req = await Notifications.requestPermissionsAsync();
-        if (req.status !== 'granted') {
-          return;
-        }
+        return;
       }
 
       const category = isPlaying

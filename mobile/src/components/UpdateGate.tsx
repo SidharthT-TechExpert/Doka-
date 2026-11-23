@@ -250,7 +250,9 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
         {/* Footer info */}
         <View style={styles.footer}>
           <Text style={styles.footerText}>High-Fidelity Lossless • Ultra-Fast Stream</Text>
-          <Text style={styles.footerVersion}>v1.0.0 Production</Text>
+          <Text style={styles.footerVersion}>
+            v1.0.0 {Updates.updateId ? `(OTA: ${Updates.updateId.slice(0, 8)})` : '(Production)'}
+          </Text>
         </View>
       </Animated.View>
     </View>
