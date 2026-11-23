@@ -42,6 +42,7 @@ interface PlayerState {
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
   reorderUpcomingTrack: (upcomingIndex: number, direction: 'up' | 'down') => void;
+  reorderUpcomingTrackRange: (fromUpcomingIdx: number, toUpcomingIdx: number) => void;
   reorderQueue: (fromIndex: number, toIndex: number) => void;
   startMix: (track: TrackData) => Promise<void>;
   updatePlaybackStatus: (position: number, duration: number, isPlaying: boolean, didJustFinish?: boolean) => void;
@@ -554,6 +555,34 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       let newOriginal = [...originalQueue];
       const origActual = getTrackIndex(originalQueue, movedItem);
       const neighborItem = queue[targetIndex];
+      const origTarget = getTrackIndex(originalQueue, neighborItem);
+      if (origActual >= 0 && origTarget >= 0) {
+        newOriginal.splice(origActual, 1);
+        newOriginal.splice(origTarget, 0, movedItem);
+      }
+
+      set({ queue: newQueue, originalQueue: newOriginal });
+    },
+
+    reorderUpcomingTrackRange: (fromUpcomingIdx: number, toUpcomingIdx: number) => {
+      const { queue, originalQueue, currentTrack } = get();
+      if (!currentTrack || queue.length <= 1) return;
+
+      const curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) return;
+
+      const actualFrom = curIdx + 1 + fromUpcomingIdx;
+      const actualTo = curIdx + 1 + toUpcomingIdx;
+
+      if (actualFrom <= curIdx || actualFrom >= queue.length || actualTo <= curIdx || actualTo >= queue.length) return;
+
+      const newQueue = [...queue];
+      const [movedItem] = newQueue.splice(actualFrom, 1);
+      newQueue.splice(actualTo, 0, movedItem);
+
+      let newOriginal = [...originalQueue];
+      const origActual = getTrackIndex(originalQueue, movedItem);
+      const neighborItem = queue[actualTo];
       const origTarget = getTrackIndex(originalQueue, neighborItem);
       if (origActual >= 0 && origTarget >= 0) {
         newOriginal.splice(origActual, 1);

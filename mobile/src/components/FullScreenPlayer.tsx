@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Dimensions,
   ActivityIndicator,
   Platform,
+  PanResponder,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
@@ -55,10 +56,8 @@ interface QueueTrackRowProps {
   onPress: () => void;
   onMorePress?: () => void;
   canReorder?: boolean;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
+  isDragging?: boolean;
+  dragHandlers?: any;
 }
 
 const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
@@ -68,10 +67,8 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
   onPress,
   onMorePress,
   canReorder = false,
-  canMoveUp = false,
-  canMoveDown = false,
-  onMoveUp,
-  onMoveDown,
+  isDragging = false,
+  dragHandlers,
 }) => {
   const [imgErr, setImgErr] = useState(false);
   const tId = getTrackIdentifier(track);
@@ -80,11 +77,27 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
 
   return (
     <TouchableOpacity
-      style={[styles.queueRow, isActive && styles.queueRowActive]}
+      style={[
+        styles.queueRow,
+        isActive && styles.queueRowActive,
+        isDragging && styles.queueRowDragging,
+      ]}
       activeOpacity={0.75}
       delayPressIn={0}
       onPress={onPress}
     >
+      {/* YouTube-style drag handle */}
+      {canReorder && (
+        <View
+          {...(dragHandlers || {})}
+          style={styles.queueDragHandle}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
+          <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
+        </View>
+      )}
+
       {typeof index === 'number' && (
         <View style={styles.queueIndexWrapper}>
           <Text style={[styles.queueIndexText, isActive && styles.queueIndexTextActive]}>
@@ -118,33 +131,6 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = ({
       <Text style={styles.queueDuration}>
         {track.durationFormatted || (track.duration ? `${Math.floor(track.duration / 60)}:${(track.duration % 60).toString().padStart(2, '0')}` : '')}
       </Text>
-
-      {canReorder && (
-        <View style={styles.queueReorderArrows}>
-          <TouchableOpacity
-            style={[styles.reorderArrowBtn, !canMoveUp && styles.reorderArrowBtnDisabled]}
-            disabled={!canMoveUp}
-            onPress={(e) => {
-              e.stopPropagation();
-              onMoveUp?.();
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <ChevronUp size={16} color={canMoveUp ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.reorderArrowBtn, !canMoveDown && styles.reorderArrowBtnDisabled]}
-            disabled={!canMoveDown}
-            onPress={(e) => {
-              e.stopPropagation();
-              onMoveDown?.();
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <ChevronDown size={16} color={canMoveDown ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
-          </TouchableOpacity>
-        </View>
-      )}
 
       {onMorePress && (
         <TouchableOpacity
@@ -258,6 +244,50 @@ export const FullScreenPlayer: React.FC = () => {
     return getTrackIdentifier(t) === trackId;
   });
   const upcomingQueueTracks = curIdx >= 0 ? queue.slice(curIdx + 1) : [];
+
+  const [draggingQueueIdx, setDraggingQueueIdx] = useState<number | null>(null);
+  const dragStartQueueIdxRef = useRef<number | null>(null);
+  const currentHoverQueueIdxRef = useRef<number | null>(null);
+  const initialQueueRef = useRef<TrackData[]>([]);
+
+  const getQueueDragHandlers = useCallback((idx: number) => {
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponderCapture: () => true,
+      onPanResponderGrant: () => {
+        dragStartQueueIdxRef.current = idx;
+        currentHoverQueueIdxRef.current = idx;
+        initialQueueRef.current = [...upcomingQueueTracks];
+        setDraggingQueueIdx(idx);
+      },
+      onPanResponderMove: (_, gesture) => {
+        const fromIdx = dragStartQueueIdxRef.current;
+        if (fromIdx === null || initialQueueRef.current.length === 0) return;
+
+        const ITEM_HEIGHT = 56;
+        const slotOffset = Math.round(gesture.dy / ITEM_HEIGHT);
+        const targetIdx = Math.max(
+          0,
+          Math.min(initialQueueRef.current.length - 1, fromIdx + slotOffset)
+        );
+
+        if (targetIdx !== currentHoverQueueIdxRef.current) {
+          usePlayerStore.getState().reorderUpcomingTrackRange(currentHoverQueueIdxRef.current!, targetIdx);
+          currentHoverQueueIdxRef.current = targetIdx;
+        }
+      },
+      onPanResponderRelease: () => {
+        dragStartQueueIdxRef.current = null;
+        setDraggingQueueIdx(null);
+      },
+      onPanResponderTerminate: () => {
+        dragStartQueueIdxRef.current = null;
+        setDraggingQueueIdx(null);
+      },
+    }).panHandlers;
+  }, [upcomingQueueTracks]);
 
   const handleOpenTrackModal = (trackToManage: TrackData) => {
     useModalStore.getState().openTrackModal(trackToManage);
@@ -571,10 +601,8 @@ export const FullScreenPlayer: React.FC = () => {
                           onPress={() => playTrack(t, queue)}
                           onMorePress={() => handleOpenTrackModal(t)}
                           canReorder={true}
-                          canMoveUp={idx > 0}
-                          canMoveDown={idx < upcomingQueueTracks.length - 1}
-                          onMoveUp={() => reorderUpcomingTrack(idx, 'up')}
-                          onMoveDown={() => reorderUpcomingTrack(idx, 'down')}
+                          isDragging={draggingQueueIdx === idx}
+                          dragHandlers={getQueueDragHandlers(idx)}
                         />
                       ))
                     ) : (
@@ -669,10 +697,8 @@ export const FullScreenPlayer: React.FC = () => {
                     onPress={() => playTrack(t, queue)}
                     onMorePress={() => handleOpenTrackModal(t)}
                     canReorder={true}
-                    canMoveUp={idx > 0}
-                    canMoveDown={idx < upcomingQueueTracks.length - 1}
-                    onMoveUp={() => reorderUpcomingTrack(idx, 'up')}
-                    onMoveDown={() => reorderUpcomingTrack(idx, 'down')}
+                    isDragging={draggingQueueIdx === idx}
+                    dragHandlers={getQueueDragHandlers(idx)}
                   />
                 ))
               ) : (
@@ -1145,23 +1171,33 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginRight: 4,
   },
-  queueReorderArrows: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginHorizontal: 4,
-  },
-  reorderArrowBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  queueDragHandle: {
+    width: 24,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 6,
   },
-  reorderArrowBtnDisabled: {
-    opacity: 0.3,
-    backgroundColor: 'transparent',
+  queueDragBar: {
+    width: 15,
+    height: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.45)',
+    borderRadius: 1,
+    marginVertical: 1.6,
+  },
+  queueDragBarActive: {
+    backgroundColor: colors.primary,
+  },
+  queueRowDragging: {
+    backgroundColor: 'rgba(25, 198, 106, 0.16)',
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+    borderRadius: radii.md,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
+    elevation: 8,
   },
   queueMoreBtn: {
     padding: 6,

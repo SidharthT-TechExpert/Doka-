@@ -4,7 +4,7 @@ import { TrackData } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
-import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music, ChevronUp, ChevronDown } from 'lucide-react-native';
+import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 interface TrackItemProps {
@@ -14,10 +14,8 @@ interface TrackItemProps {
   playlistId?: string;
   onTrackRemoved?: (trackId: string) => void;
   isReordering?: boolean;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
+  isDragging?: boolean;
+  dragHandlers?: any;
 }
 
 export const TrackItem: React.FC<TrackItemProps> = React.memo(({
@@ -27,10 +25,8 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   playlistId,
   onTrackRemoved,
   isReordering = false,
-  canMoveUp = false,
-  canMoveDown = false,
-  onMoveUp,
-  onMoveDown,
+  isDragging = false,
+  dragHandlers,
 }) => {
   const trackId = track.youtubeId || (track as any).id || (track as any)._id || '';
 
@@ -96,13 +92,29 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
 
   return (
     <TouchableOpacity
-      style={[styles.container, isCurrent && styles.activeContainer]}
-      activeOpacity={0.7}
+      style={[
+        styles.container,
+        isCurrent && styles.activeContainer,
+        isDragging && styles.containerDragging,
+      ]}
+      activeOpacity={isReordering ? 0.95 : 0.7}
       delayPressIn={0}
-      onPress={handleItemPress}
+      onPress={isReordering ? undefined : handleItemPress}
     >
       {/* Active Track Left Indicator Bar */}
-      {isCurrent && <View style={styles.activeBar} />}
+      {isCurrent && !isReordering && <View style={styles.activeBar} />}
+
+      {/* YouTube-style Drag Handle (on left edge) */}
+      {isReordering && (
+        <View
+          {...(dragHandlers || {})}
+          style={styles.dragHandleWrapper}
+          hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+        >
+          <View style={[styles.dragBar, isDragging && styles.dragBarActive]} />
+          <View style={[styles.dragBar, isDragging && styles.dragBarActive]} />
+        </View>
+      )}
 
       {/* Album Artwork or Index */}
       <View style={styles.artworkWrapper}>
@@ -123,6 +135,13 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
             <Music size={20} color={colors.textMuted} />
           </View>
         )}
+
+        {/* YouTube style duration overlay on thumbnail */}
+        {track.durationFormatted ? (
+          <View style={styles.thumbDurationBadge}>
+            <Text style={styles.thumbDurationText}>{track.durationFormatted}</Text>
+          </View>
+        ) : null}
 
         {/* Live Audio Waves / Playing Overlay */}
         {isCurrent && (
@@ -154,38 +173,19 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
           <Text style={styles.artist} numberOfLines={1}>
             {track.artist || 'Unknown Artist'}
           </Text>
-          {track.durationFormatted ? (
-            <Text style={styles.duration}> • {track.durationFormatted}</Text>
-          ) : null}
         </View>
       </View>
 
-      {/* Actions: Download, Favorite, More OR Reorder Controls */}
+      {/* Actions: Reordering mode shows 3-dot More button like YouTube */}
       {isReordering ? (
-        <View style={styles.reorderControls}>
-          <TouchableOpacity
-            style={[styles.reorderBtn, !canMoveUp && styles.reorderBtnDisabled]}
-            disabled={!canMoveUp}
-            onPress={(e) => {
-              e.stopPropagation();
-              onMoveUp?.();
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <ChevronUp size={18} color={canMoveUp ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.reorderBtn, !canMoveDown && styles.reorderBtnDisabled]}
-            disabled={!canMoveDown}
-            onPress={(e) => {
-              e.stopPropagation();
-              onMoveDown?.();
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <ChevronDown size={18} color={canMoveDown ? colors.textPrimary : 'rgba(255,255,255,0.2)'} />
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          style={styles.actionButton}
+          onPress={handleMorePress}
+          delayPressIn={0}
+          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+        >
+          <MoreVertical size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
       ) : (
         <View style={styles.actionsRow}>
           <TouchableOpacity
@@ -345,22 +345,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  reorderControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginRight: 4,
-  },
-  reorderBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  dragHandleWrapper: {
+    width: 26,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 8,
   },
-  reorderBtnDisabled: {
-    opacity: 0.25,
-    backgroundColor: 'transparent',
+  dragBar: {
+    width: 17,
+    height: 2.2,
+    backgroundColor: 'rgba(255, 255, 255, 0.45)',
+    borderRadius: 1.5,
+    marginVertical: 2,
+  },
+  dragBarActive: {
+    backgroundColor: colors.primary,
+  },
+  thumbDurationBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    paddingHorizontal: 3.5,
+    paddingVertical: 1,
+    borderRadius: 2.5,
+  },
+  thumbDurationText: {
+    color: '#fff',
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  containerDragging: {
+    backgroundColor: 'rgba(25, 198, 106, 0.16)',
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
+    elevation: 8,
   },
 });
