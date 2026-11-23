@@ -222,23 +222,6 @@ export const FullScreenPlayer: React.FC = () => {
     }
   }, [trackId]);
 
-  if (!currentTrack) return null;
-
-  const formatTime = (ms: number | null | undefined): string => {
-    if (typeof ms !== 'number' || isNaN(ms) || !isFinite(ms) || ms < 0) {
-      return '0:00';
-    }
-    const totalSeconds = Math.floor(ms / 1000);
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const rawPosition = isDragging ? dragValue : positionMs;
-  const displayPosition = typeof rawPosition === 'number' && !isNaN(rawPosition) && isFinite(rawPosition)
-    ? Math.max(0, rawPosition)
-    : 0;
-
   // Calculate upcoming playlist queue items
   const curIdx = currentIndex >= 0 ? currentIndex : queue.findIndex((t) => {
     return getTrackIdentifier(t) === trackId;
@@ -299,6 +282,23 @@ export const FullScreenPlayer: React.FC = () => {
     relatedTracks.forEach((t) => addToQueue(t));
     setActiveTab('queue');
   };
+
+  if (!currentTrack) return null;
+
+  const formatTime = (ms: number | null | undefined): string => {
+    if (typeof ms !== 'number' || isNaN(ms) || !isFinite(ms) || ms < 0) {
+      return '0:00';
+    }
+    const totalSeconds = Math.floor(ms / 1000);
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const rawPosition = isDragging ? dragValue : positionMs;
+  const displayPosition = typeof rawPosition === 'number' && !isNaN(rawPosition) && isFinite(rawPosition)
+    ? Math.max(0, rawPosition)
+    : 0;
 
   return (
     <Modal

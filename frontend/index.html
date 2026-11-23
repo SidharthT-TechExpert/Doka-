@@ -2614,23 +2614,62 @@
         })
         .catch(() => {});
 
-      // 3. Load & Stream Audio/Video with Direct Clean Parameters
+      // 3. Load & Stream Audio via Backend Stream API (Song mode) + YouTube Embed (Video mode)
       const frame = document.getElementById('np-video');
-      const targetSrc = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0&iv_load_policy=3&modestbranding=1`;
-      
-      if (!frame.src || !frame.src.includes(videoId)) {
-        frame.src = targetSrc;
-      } else {
-        sendPlayerCommand('playVideo');
-      }
 
-      // If user was in video mode, ensure viewport is widescreen
       if (currentMediaMode === 'video') {
+        // Video mode: use YouTube embed iframe, pause native audio
+        audio.pause();
+        const targetSrc = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0&iv_load_policy=3&modestbranding=1`;
+        if (!frame.src || !frame.src.includes(videoId)) {
+          frame.src = targetSrc;
+        } else {
+          sendPlayerCommand('playVideo');
+        }
         const viewport = document.getElementById('media-viewport-container');
         if (viewport) viewport.classList.add('video-mode');
         frame.classList.add('active');
         frame.style.zIndex = '5';
         frame.style.pointerEvents = 'auto';
+      } else {
+        // Song mode: use native <audio> element with backend stream API
+        // Stop any playing iframe audio
+        if (frame.src && frame.src.includes('youtube.com')) {
+          sendPlayerCommand('pauseVideo');
+        }
+
+        // Resolve audio stream URL from backend
+        try {
+          const streamRes = await fetch(`/api/youtube/stream/${videoId}${track.duration ? '?d=' + track.duration : ''}`);
+          if (streamRes.ok) {
+            const streamData = await streamRes.json();
+            if (streamData && streamData.url) {
+              audio.src = streamData.url;
+              audio.volume = isMuted ? 0 : currentVolume;
+              audio.play().catch(e => {
+                console.warn('Audio autoplay blocked, trying with user gesture:', e.message);
+                // Fallback: use proxy endpoint which handles redirects server-side
+                audio.src = `/api/youtube/proxy/${videoId}`;
+                audio.play().catch(() => {});
+              });
+            } else {
+              // Fallback to proxy stream
+              audio.src = `/api/youtube/proxy/${videoId}`;
+              audio.volume = isMuted ? 0 : currentVolume;
+              audio.play().catch(() => {});
+            }
+          } else {
+            // Fallback to proxy stream
+            audio.src = `/api/youtube/proxy/${videoId}`;
+            audio.volume = isMuted ? 0 : currentVolume;
+            audio.play().catch(() => {});
+          }
+        } catch (e) {
+          console.warn('Stream API error, falling back to proxy:', e);
+          audio.src = `/api/youtube/proxy/${videoId}`;
+          audio.volume = isMuted ? 0 : currentVolume;
+          audio.play().catch(() => {});
+        }
       }
 
       isPlaying = true;
@@ -2669,10 +2708,18 @@
         return;
       }
       if (isPlaying) {
-        sendPlayerCommand('pauseVideo');
+        if (currentMediaMode === 'video') {
+          sendPlayerCommand('pauseVideo');
+        } else {
+          audio.pause();
+        }
         isPlaying = false;
       } else {
-        sendPlayerCommand('playVideo');
+        if (currentMediaMode === 'video') {
+          sendPlayerCommand('playVideo');
+        } else {
+          audio.play().catch(() => {});
+        }
         isPlaying = true;
       }
       updatePlayPauseButton();
@@ -2697,7 +2744,11 @@
     function prevTrack() {
       if (playbackCurrentSeconds > 3) {
         playbackCurrentSeconds = 0;
-        sendPlayerCommand('seekTo', [0, true]);
+        if (currentMediaMode === 'video') {
+          sendPlayerCommand('seekTo', [0, true]);
+        } else {
+          audio.currentTime = 0;
+        }
         updateTimelineUI();
         return;
       }
@@ -2751,6 +2802,39 @@
         videoFrame.classList.remove('active');
         videoFrame.style.zIndex = '1';
         videoFrame.style.pointerEvents = 'none';
+
+        // Pause iframe and start native audio for the current track
+        sendPlayerCommand('pauseVideo');
+        const currentTrack = playbackQueue[currentIndex];
+        if (currentTrack && isPlaying) {
+          const videoId = currentTrack.youtubeId || currentTrack.id;
+          if (!audio.src || !audio.src.includes(videoId)) {
+            fetch(`/api/youtube/stream/${videoId}${currentTrack.duration ? '?d=' + currentTrack.duration : ''}`)
+              .then(r => r.json())
+              .then(data => {
+                if (data && data.url) {
+                  audio.src = data.url;
+                  audio.volume = isMuted ? 0 : currentVolume;
+                  audio.currentTime = playbackCurrentSeconds;
+                  audio.play().catch(() => {
+                    audio.src = `/api/youtube/proxy/${videoId}`;
+                    audio.play().catch(() => {});
+                  });
+                } else {
+                  audio.src = `/api/youtube/proxy/${videoId}`;
+                  audio.volume = isMuted ? 0 : currentVolume;
+                  audio.play().catch(() => {});
+                }
+              })
+              .catch(() => {
+                audio.src = `/api/youtube/proxy/${videoId}`;
+                audio.volume = isMuted ? 0 : currentVolume;
+                audio.play().catch(() => {});
+              });
+          } else {
+            audio.play().catch(() => {});
+          }
+        }
       } else {
         btnVideo.classList.add('active');
         btnSong.classList.remove('active');
@@ -2761,6 +2845,9 @@
         videoFrame.classList.add('active');
         videoFrame.style.zIndex = '5';
         videoFrame.style.pointerEvents = 'auto';
+
+        // Pause native audio and start iframe video
+        audio.pause();
 
         // Ensure the video is playing
         const currentTrack = playbackQueue[currentIndex];
@@ -2787,16 +2874,21 @@
 
     function startPlaybackTimer() {
       if (playbackInterval) clearInterval(playbackInterval);
+      // In song mode, the native audio 'timeupdate' event handles progress.
+      // In video mode, we use a manual interval since iframe doesn't expose time info.
       playbackInterval = setInterval(() => {
         if (!isPlaying) return;
-        const currentTrack = playbackQueue[currentIndex];
-        const dur = (currentTrack && currentTrack.duration) ? currentTrack.duration : 180;
-        playbackCurrentSeconds += 0.5;
-        if (playbackCurrentSeconds >= dur) {
-          nextTrack();
-          return;
+        if (currentMediaMode === 'video') {
+          const currentTrack = playbackQueue[currentIndex];
+          const dur = (currentTrack && currentTrack.duration) ? currentTrack.duration : 180;
+          playbackCurrentSeconds += 0.5;
+          if (playbackCurrentSeconds >= dur) {
+            nextTrack();
+            return;
+          }
+          updateTimelineUI();
         }
-        updateTimelineUI();
+        // Song mode: timeupdate from <audio> handles this automatically
       }, 500);
     }
 
@@ -2809,19 +2901,74 @@
     }
 
     function setupAudioEngine() {
-      // Listen to YouTube player state events via postMessage
+      // Wire up native <audio> element events for Song mode
+      audio.addEventListener('ended', () => {
+        if (currentMediaMode === 'song') {
+          nextTrack();
+        }
+      });
+
+      audio.addEventListener('timeupdate', () => {
+        if (currentMediaMode === 'song' && isPlaying && audio.duration) {
+          playbackCurrentSeconds = audio.currentTime;
+          updateTimelineUI();
+        }
+      });
+
+      audio.addEventListener('play', () => {
+        if (currentMediaMode === 'song') {
+          isPlaying = true;
+          updatePlayPauseButton();
+        }
+      });
+
+      audio.addEventListener('pause', () => {
+        if (currentMediaMode === 'song') {
+          isPlaying = false;
+          updatePlayPauseButton();
+        }
+      });
+
+      audio.addEventListener('loadedmetadata', () => {
+        if (currentMediaMode === 'song' && audio.duration && isFinite(audio.duration)) {
+          // Update track duration from actual audio if available
+          const currentTrack = playbackQueue[currentIndex];
+          if (currentTrack && (!currentTrack.duration || currentTrack.duration === 0)) {
+            currentTrack.duration = Math.floor(audio.duration);
+          }
+          updateTimelineUI();
+        }
+      });
+
+      audio.addEventListener('error', (e) => {
+        console.error('Audio playback error:', e);
+        const currentTrack = playbackQueue[currentIndex];
+        if (currentTrack && currentMediaMode === 'song') {
+          const videoId = currentTrack.youtubeId || currentTrack.id;
+          // If stream URL failed, try proxy endpoint
+          if (audio.src && !audio.src.includes('/api/youtube/proxy/')) {
+            console.warn('Stream URL failed, falling back to proxy');
+            audio.src = `/api/youtube/proxy/${videoId}`;
+            audio.play().catch(() => {});
+          }
+        }
+      });
+
+      // Listen to YouTube player state events via postMessage (for Video mode)
       window.addEventListener('message', (event) => {
         try {
           const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
           if (data && data.event === 'onStateChange') {
-            if (data.info === 0 || data.data === 0) {
-              nextTrack();
-            } else if (data.info === 1 || data.data === 1) {
-              isPlaying = true;
-              updatePlayPauseButton();
-            } else if (data.info === 2 || data.data === 2) {
-              isPlaying = false;
-              updatePlayPauseButton();
+            if (currentMediaMode === 'video') {
+              if (data.info === 0 || data.data === 0) {
+                nextTrack();
+              } else if (data.info === 1 || data.data === 1) {
+                isPlaying = true;
+                updatePlayPauseButton();
+              } else if (data.info === 2 || data.data === 2) {
+                isPlaying = false;
+                updatePlayPauseButton();
+              }
             }
           }
         } catch (e) {}
@@ -2835,7 +2982,11 @@
       const currentTrack = playbackQueue[currentIndex];
       const dur = (currentTrack && currentTrack.duration) ? currentTrack.duration : 180;
       playbackCurrentSeconds = pct * dur;
-      sendPlayerCommand('seekTo', [playbackCurrentSeconds, true]);
+      if (currentMediaMode === 'video') {
+        sendPlayerCommand('seekTo', [playbackCurrentSeconds, true]);
+      } else {
+        audio.currentTime = playbackCurrentSeconds;
+      }
       updateTimelineUI();
     }
 
@@ -2844,6 +2995,7 @@
       const rect = track.getBoundingClientRect();
       const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       currentVolume = pct;
+      audio.volume = pct;
       sendPlayerCommand('setVolume', [pct * 100]);
       document.getElementById('volume-level-fill').style.width = `${pct * 100}%`;
     }
@@ -2851,8 +3003,10 @@
     function toggleMute() {
       isMuted = !isMuted;
       if (isMuted) {
+        audio.volume = 0;
         sendPlayerCommand('mute');
       } else {
+        audio.volume = currentVolume;
         sendPlayerCommand('unMute');
         sendPlayerCommand('setVolume', [currentVolume * 100]);
       }

@@ -59,32 +59,36 @@ class MediaNotificationEngine {
         });
       }
 
-      // Media action categories
-      await Notifications.setNotificationCategoryAsync('doga-media-controls-playing', [
-        {
-          identifier: 'pause',
-          buttonTitle: '⏸ Pause',
-          options: { opensAppToForeground: false },
-        },
-        {
-          identifier: 'next',
-          buttonTitle: '⏭ Next',
-          options: { opensAppToForeground: false },
-        },
-      ]);
+      // Media action categories (supported on iOS; gracefully handled on Android)
+      if (Platform.OS === 'ios') {
+        try {
+          await Notifications.setNotificationCategoryAsync('doga-media-controls-playing', [
+            {
+              identifier: 'pause',
+              buttonTitle: '⏸ Pause',
+              options: { opensAppToForeground: false },
+            },
+            {
+              identifier: 'next',
+              buttonTitle: '⏭ Next',
+              options: { opensAppToForeground: false },
+            },
+          ]);
 
-      await Notifications.setNotificationCategoryAsync('doga-media-controls-paused', [
-        {
-          identifier: 'play',
-          buttonTitle: '▶ Play',
-          options: { opensAppToForeground: false },
-        },
-        {
-          identifier: 'next',
-          buttonTitle: '⏭ Next',
-          options: { opensAppToForeground: false },
-        },
-      ]);
+          await Notifications.setNotificationCategoryAsync('doga-media-controls-paused', [
+            {
+              identifier: 'play',
+              buttonTitle: '▶ Play',
+              options: { opensAppToForeground: false },
+            },
+            {
+              identifier: 'next',
+              buttonTitle: '⏭ Next',
+              options: { opensAppToForeground: false },
+            },
+          ]);
+        } catch {}
+      }
 
       // Global response received listener for background / lockscreen actions
       Notifications.addNotificationResponseReceivedListener((response) => {

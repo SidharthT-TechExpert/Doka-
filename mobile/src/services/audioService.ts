@@ -132,6 +132,29 @@ class AudioEngine {
       console.log('[AudioEngine] Audio stream playing successfully:', audioUrl);
       return;
     } catch (primaryErr) {
+      if (headers) {
+        try {
+          const { sound } = await Audio.Sound.createAsync(
+            { uri: audioUrl },
+            { shouldPlay: true, progressUpdateIntervalMillis: 500 },
+            safeStatusUpdate,
+          );
+          if (operationId !== this.currentOperationId) {
+            try {
+              await sound.stopAsync();
+              await sound.unloadAsync();
+            } catch {}
+            return;
+          }
+          this.sound = sound;
+          this.isPlaying = true;
+          if (repeatMode === 'one') {
+            await sound.setIsLoopingAsync(true);
+          }
+          console.log('[AudioEngine] Audio stream playing successfully without headers:', audioUrl);
+          return;
+        } catch {}
+      }
       console.warn('[AudioEngine] Primary audio create failed:', primaryErr);
       throw primaryErr;
     }
