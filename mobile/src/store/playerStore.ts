@@ -231,12 +231,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           if (directUrl) {
             if (requestId !== activePlaybackRequestId) return;
             console.log('[Player] Playing authentic client direct stream:', directUrl);
-            await AudioService.playStream(directUrl, track, upcomingTrack, state.repeatMode);
-            if (requestId !== activePlaybackRequestId) return;
-            set({ isPlaying: true, isLoading: false });
-            MusicApi.logPlay(trackId);
-            prefetchNextTrack(queue, trackId);
-            return;
+            try {
+              await AudioService.playStream(directUrl, track, upcomingTrack, state.repeatMode);
+              if (requestId !== activePlaybackRequestId) return;
+              set({ isPlaying: true, isLoading: false });
+              MusicApi.logPlay(trackId);
+              prefetchNextTrack(queue, trackId);
+              return;
+            } catch (playErr) {
+              console.warn('[Player] Direct stream playback failed, retrying with fresh token:', playErr);
+              const freshUrl = await MusicApi.getDirectAudioUrl(trackId, true);
+              if (freshUrl && requestId === activePlaybackRequestId) {
+                await AudioService.playStream(freshUrl, track, upcomingTrack, state.repeatMode);
+                if (requestId !== activePlaybackRequestId) return;
+                set({ isPlaying: true, isLoading: false });
+                MusicApi.logPlay(trackId);
+                prefetchNextTrack(queue, trackId);
+                return;
+              }
+            }
           }
         } catch (directErr) {
           console.warn('[Player] Client direct stream resolution failed, attempting proxy:', directErr);

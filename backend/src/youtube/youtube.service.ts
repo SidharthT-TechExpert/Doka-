@@ -123,6 +123,11 @@ export class YoutubeService implements OnModuleInit {
     const overlap = candTokens.filter((t) => targetTokens.includes(t));
     const candRatio = overlap.length / candTokens.length;
 
+    // Check if author/channel is a generic publisher, Topic channel, or record label
+    const isGenericTargetAuthor =
+      !targetArtist ||
+      /(- topic|topic|vevo|various|artist|lyrics|series|records|music|entertainment|aesthetic|channel|life|company|production|studios?|label|audio|sound|media|films?|official|release)/i.test(targetArtist);
+
     if (candRatio >= 0.6) {
       if (normCandSingers && !normCandSingers.includes('various artists')) {
         const candArtistTokens = normCandSingers.split(' ').filter((w) => w.length > 2);
@@ -130,22 +135,6 @@ export class YoutubeService implements OnModuleInit {
           const fullTarget = `${normTargetTitle} ${normTargetArtist}`;
           const hasArtistMatch = candArtistTokens.some((a) => fullTarget.includes(a));
           if (!hasArtistMatch) {
-            const isGenericTargetAuthor =
-              !normTargetArtist ||
-              normTargetArtist.includes('topic') ||
-              normTargetArtist.includes('release') ||
-              normTargetArtist.includes('vevo') ||
-              normTargetArtist.includes('various') ||
-              normTargetArtist.includes('artist') ||
-              normTargetArtist.includes('lyrics') ||
-              normTargetArtist.includes('series') ||
-              normTargetArtist.includes('records') ||
-              normTargetArtist.includes('music') ||
-              normTargetArtist.includes('entertainment') ||
-              normTargetArtist.includes('aesthetic') ||
-              normTargetArtist.includes('channel') ||
-              normTargetArtist.includes('life');
-
             if (isGenericTargetAuthor && (normCandTitle === normTargetTitle || candRatio >= 0.8)) {
               return true;
             }
@@ -167,7 +156,7 @@ export class YoutubeService implements OnModuleInit {
     const normArtist = this.cleanArtistText(targetArtist);
 
     if (normCand === normTarget) score += 50;
-    else if (normCand.includes(normTarget)) score += 30;
+    else if (normCand.includes(normTarget) || normTarget.includes(normCand)) score += 30;
 
     if (rawTitle.includes('telugu') || rawTitle.includes('hindi') || rawTitle.includes('kannada')) {
       score -= 20;
@@ -216,6 +205,7 @@ export class YoutubeService implements OnModuleInit {
 
     if (validParts.length >= 2) {
       queries.unshift(`${validParts[0]} ${validParts[1]}`);
+      queries.push(`${validParts[1]} ${validParts[0]}`);
     }
     if (validParts.length > 0 && cleanAuthor) {
       queries.unshift(`${validParts[0]} ${cleanAuthor}`);

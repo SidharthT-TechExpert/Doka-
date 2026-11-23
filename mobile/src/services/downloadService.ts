@@ -107,15 +107,11 @@ class OfflineDownloadEngine {
 
       if (!streamUrl) {
         try {
-          const directUrl = await MusicApi.getDirectAudioUrl(trackId);
+          const directUrl = await MusicApi.getDirectAudioUrl(trackId, true);
           if (directUrl && !directUrl.includes('/proxy/')) {
             streamUrl = directUrl;
           }
         } catch {}
-      }
-
-      if (!streamUrl) {
-        streamUrl = MusicApi.getProxyStreamUrl(trackId);
       }
 
       if (!streamUrl) {
@@ -135,19 +131,40 @@ class OfflineDownloadEngine {
       const sanitizedId = trackId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const targetUri = `${DOWNLOAD_DIR}${sanitizedId}.mp4`;
 
-      const isGoogleVideo = streamUrl.includes('googlevideo.com');
-      const downloadOptions: FileSystem.DownloadOptions = isGoogleVideo
-        ? {
-            headers: {
-              'User-Agent':
-                'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
-            },
-          }
-        : {};
+      const buildOptions = (url: string): FileSystem.DownloadOptions => {
+        const isGVideo = url.includes('googlevideo.com');
+        return isGVideo
+          ? {
+              headers: {
+                'User-Agent':
+                  'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+                'Range': 'bytes=0-',
+                'Accept': '*/*',
+              },
+            }
+          : {};
+      };
 
-      const downloadRes = await FileSystem.downloadAsync(streamUrl, targetUri, downloadOptions);
-      if (downloadRes.status !== 200) {
+      let downloadRes = await FileSystem.downloadAsync(streamUrl, targetUri, buildOptions(streamUrl));
+
+      // If initial download returned non-success, retry once with fresh client direct URL
+      if (downloadRes.status !== 200 && downloadRes.status !== 206) {
+        try {
+          const freshDirectUrl = await MusicApi.getDirectAudioUrl(trackId, true);
+          if (freshDirectUrl && freshDirectUrl !== streamUrl) {
+            streamUrl = freshDirectUrl;
+            downloadRes = await FileSystem.downloadAsync(streamUrl, targetUri, buildOptions(streamUrl));
+          }
+        } catch {}
+      }
+
+      if (downloadRes.status !== 200 && downloadRes.status !== 206) {
         throw new Error(`Download failed with HTTP status ${downloadRes.status}`);
+      }
+
+      const fileInfo = await FileSystem.getInfoAsync(targetUri);
+      if (!fileInfo.exists || (fileInfo as any).size === 0) {
+        throw new Error('Downloaded file is empty or corrupted');
       }
 
       // 4. Save to local state and AsyncStorage

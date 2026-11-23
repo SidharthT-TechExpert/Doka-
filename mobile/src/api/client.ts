@@ -60,10 +60,14 @@ export const MusicApi = {
 
   // Resolve direct unthrottled audio stream URL directly on client device
   // (Bypasses datacenter bot blocks by streaming directly through client's residential/mobile network)
-  getDirectAudioUrl: async (videoId: string): Promise<string | null> => {
-    const cached = directAudioCache.get(videoId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.url;
+  getDirectAudioUrl: async (videoId: string, forceFresh = false): Promise<string | null> => {
+    if (!forceFresh) {
+      const cached = directAudioCache.get(videoId);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.url;
+      }
+    } else {
+      directAudioCache.delete(videoId);
     }
 
     try {
@@ -84,7 +88,7 @@ export const MusicApi = {
       };
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
+      const timer = setTimeout(() => controller.abort(), 12000);
 
       const response = await fetch(
         'https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
