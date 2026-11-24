@@ -209,6 +209,8 @@ export const FullScreenPlayer: React.FC = () => {
 
   useEffect(() => {
     setArtworkErrorLevel(0);
+    setIsDragging(false);
+    setDragValue(0);
   }, [trackId]);
 
   const getArtworkUri = (): string | null => {
@@ -547,10 +549,15 @@ export const FullScreenPlayer: React.FC = () => {
                   maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
                   thumbTintColor={colors.textPrimary}
                   onSlidingStart={() => setIsDragging(true)}
-                  onValueChange={(val) => setDragValue(val)}
+                  onValueChange={(val) => {
+                    setIsDragging(true);
+                    setDragValue(val);
+                  }}
                   onSlidingComplete={async (val) => {
-                    setIsDragging(false);
-                    await seekTo(val);
+                    if (isDragging) {
+                      setIsDragging(false);
+                      await seekTo(val);
+                    }
                   }}
                 />
                 <View style={styles.timeRow}>

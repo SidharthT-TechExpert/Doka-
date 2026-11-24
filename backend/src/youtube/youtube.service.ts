@@ -119,7 +119,6 @@ export class YoutubeService implements OnModuleInit {
     'star maa': 'telugu',
     'zee telugu': 'telugu',
     'etv telugu': 'telugu',
-    'aditya music': 'telugu',
     'surya tv': 'malayalam',
     'sun surya': 'malayalam',
     'asianet': 'malayalam',
@@ -167,24 +166,21 @@ export class YoutubeService implements OnModuleInit {
     const fullTargetText = `${targetTitle} ${targetArtist}`.toLowerCase();
     const INDIAN_LANGS = ['malayalam', 'tamil', 'telugu', 'hindi', 'punjabi', 'kannada', 'bhojpuri', 'bengali', 'marathi', 'gujarati', 'odia'];
 
-    // 2a. Inferred language from channel/broadcaster (e.g. Sun TV -> Tamil, Gemini TV -> Telugu, Divo Music -> Tamil)
+    // 2a. Explicit language in target title takes ABSOLUTE priority over inferred channel language
+    const explicitLangInTarget = INDIAN_LANGS.find((l) => fullTargetText.includes(l));
     const normTargetArtist = this.cleanArtistText(targetArtist);
     const rawTargetArtist = (targetArtist || '').toLowerCase().trim();
     const inferredLang = YoutubeService.CHANNEL_LANGUAGES[normTargetArtist] || YoutubeService.CHANNEL_LANGUAGES[rawTargetArtist];
-    if (inferredLang && candidateLanguage) {
+
+    if (explicitLangInTarget && candidateLanguage) {
+      const candLang = candidateLanguage.toLowerCase().trim();
+      if (candLang !== explicitLangInTarget) {
+        return false;
+      }
+    } else if (inferredLang && candidateLanguage) {
       const candLang = candidateLanguage.toLowerCase().trim();
       if (candLang !== inferredLang) {
         return false;
-      }
-    }
-
-    // 2b. Explicit language in target title/artist
-    if (candidateLanguage) {
-      const candLang = candidateLanguage.toLowerCase().trim();
-      for (const lang of INDIAN_LANGS) {
-        if (fullTargetText.includes(lang) && candLang !== lang) {
-          return false;
-        }
       }
     }
 
@@ -280,12 +276,33 @@ export class YoutubeService implements OnModuleInit {
        stripPrimaryTarget.includes(stripCandPrimary) ||
        stripCandPrimary.includes(stripPrimaryTarget));
 
-    // If target has primary song tokens, candidate MUST overlap with at least one primary song token OR match stripped!
+    // Check if candidate matches segment 0, OR matches any other target segment (e.g. when segment 0 is movie like "#AnguVaikuntapurathu")
+    const hasAnySegmentOverlap = targetSegments.some((seg) => {
+      const normSeg = this.normalizeSongText(seg);
+      const segTokens = normSeg
+        .split(' ')
+        .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track', '8k', '4k', 'hd', 'malayalam', 'tamil', 'telugu', 'hindi'].includes(w));
+      const strippedSeg = normSeg.replace(/\s+/g, '');
+      const strippedCand = normCandTitle.replace(/\s+/g, '');
+      if (strippedCand && (strippedCand === strippedSeg || strippedCand.includes(strippedSeg) || strippedSeg.includes(strippedCand))) {
+        return true;
+      }
+      return candTokens.some((t) => segTokens.includes(t));
+    });
+
+    const stripCandAlbum = this.cleanText(candidateAlbum || '').replace(/\s+/g, '');
+    const albumMatchesMovie = stripCandAlbum.length > 3 && targetSegments.some((seg) => {
+      const stripSeg = this.cleanText(seg).replace(/\s+/g, '');
+      return stripSeg.includes(stripCandAlbum) || stripCandAlbum.includes(stripSeg);
+    });
+
+    // If target has primary song tokens, candidate MUST overlap with at least one primary song token OR match stripped OR match segment!
     if (primaryTargetTokens.length > 0) {
       const hasPrimaryOverlap =
         isStrippedPrimaryMatch ||
         candTokens.some((t) => primaryTargetTokens.includes(t)) ||
-        primaryTargetTokens.some((pt) => stripCand.includes(pt));
+        primaryTargetTokens.some((pt) => stripCand.includes(pt)) ||
+        (hasAnySegmentOverlap && (albumMatchesMovie || !normCandSingers.includes('various artists')));
       if (!hasPrimaryOverlap) {
         // Candidate does not match the actual song name (e.g. matched movie title track "Beast" instead of song "Arabic Kuthu")
         return false;
@@ -307,6 +324,26 @@ export class YoutubeService implements OnModuleInit {
     const isGenericTargetAuthor =
       !targetArtist ||
       /(- topic|topic|vevo|various|artist|lyrics|series|records|music|entertainment|aesthetic|channel|life|company|production|studios?|label|audio|sound|media|films?|official|release|saregama|t-series|sony|zeemusic|aditya|divo)/i.test(targetArtist);
+
+    // Check if candidate matches ANY segment of the target title (e.g. "#AnguVaikuntapurathu - Aanddava Aanddava")
+    const cleanCandText = (cleanCand || candidateTitle).toLowerCase();
+    const matchesAnySegment = targetSegments.some((seg) => {
+      const normSeg = this.normalizeSongText(seg);
+      const segTokens = normSeg
+        .split(' ')
+        .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track', '8k', '4k', 'hd', 'malayalam', 'tamil', 'telugu', 'hindi'].includes(w));
+      if (segTokens.length === 0) return false;
+      const strippedSeg = normSeg.replace(/\s+/g, '');
+      const strippedCand = normCandTitle.replace(/\s+/g, '');
+      if (strippedCand && (strippedCand === strippedSeg || strippedCand.includes(strippedSeg) || strippedSeg.includes(strippedCand))) {
+        return true;
+      }
+      return segTokens.some((tok) => normCandTitle.includes(tok) || cleanCandText.includes(tok));
+    });
+
+    if (matchesAnySegment && (albumMatchesMovie || candRatio >= 0.4 || isStrippedPrimaryMatch)) {
+      return true;
+    }
 
     if (candRatio >= 0.6) {
       if (normCandSingers && !normCandSingers.includes('various artists')) {
@@ -369,8 +406,11 @@ export class YoutubeService implements OnModuleInit {
       score -= 50;
     }
 
-    if (rawTitle.includes('telugu') || rawTitle.includes('hindi') || rawTitle.includes('kannada')) {
-      score -= 20;
+    const fullTargetLower = `${targetTitle} ${targetArtist}`.toLowerCase();
+    for (const l of ['telugu', 'hindi', 'kannada', 'malayalam', 'tamil', 'punjabi', 'bhojpuri']) {
+      if (rawTitle.includes(l) && !fullTargetLower.includes(l)) {
+        score -= 25;
+      }
     }
 
     const rawTargetArtist = (targetArtist || '').toLowerCase().trim();
@@ -448,6 +488,12 @@ export class YoutubeService implements OnModuleInit {
       // 5. Inverted Movie + Song (in case title was "Beast - Arabic Kuthu")
       if (validParts.length >= 2) {
         queries.push(`${validParts[1]} ${songName}`);
+        if (validParts[1].length > 2) {
+          queries.push(validParts[1]);
+          if (cleanAuthor && !validParts[1].includes(cleanAuthor)) {
+            queries.push(`${validParts[1]} ${cleanAuthor}`);
+          }
+        }
       }
     }
 
@@ -527,6 +573,9 @@ export class YoutubeService implements OnModuleInit {
               const directUrl = this.decryptSaavnMediaUrl(winner.encrypted_media_url);
               if (directUrl) {
                 const duration = parseInt(winner.duration || '210', 10);
+                if (duration > 600 && (!targetDuration || targetDuration <= 600)) {
+                  continue;
+                }
                 if (targetDuration && targetDuration > 0) {
                   const diff = targetDuration - duration;
                   if (diff > 95 || diff < -65) {

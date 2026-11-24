@@ -368,6 +368,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const { queue, currentTrack, repeatMode, playTrack } = get();
       if (!queue || queue.length === 0) return;
 
+      // Always reset position to 0 immediately so UI and player start clean from 0:00
+      set({ positionMs: 0 });
+
       // When repeat-one is on:
       // If song naturally ended (auto advance), repeat the same track
       // If user tapped Skip Next (manual), advance to the next track in queue!
@@ -411,6 +414,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     previousTrack: async () => {
       const { queue, currentTrack, positionMs, playTrack, seekTo, repeatMode } = get();
       if (!queue || queue.length === 0) return;
+
+      // Always reset position to 0 immediately so UI and player start clean from 0:00
+      set({ positionMs: 0 });
 
       // If already playing more than 3s, restart current song
       if (positionMs > 3000) {
@@ -774,6 +780,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     updatePlaybackStatus: (position: number, duration: number, isPlaying: boolean, didJustFinish?: boolean) => {
+      // Stale event guard: when switching tracks (isLoading is true), ignore lingering position events from previous track!
+      if (get().isLoading) {
+        return;
+      }
       const currentPos = get().positionMs || 0;
       const validPosition = (typeof position === 'number' && !isNaN(position) && isFinite(position))
         ? Math.max(0, position)

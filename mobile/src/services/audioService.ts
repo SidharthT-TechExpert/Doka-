@@ -273,7 +273,7 @@ class AudioEngine {
     try {
       const { sound } = await Audio.Sound.createAsync(
         source,
-        { shouldPlay: true, progressUpdateIntervalMillis: 500 },
+        { shouldPlay: true, progressUpdateIntervalMillis: 500, positionMillis: 0 },
         safeStatusUpdate,
       );
       if (operationId !== this.currentOperationId) {
@@ -285,6 +285,9 @@ class AudioEngine {
       }
       this.sound = sound;
       this.isPlaying = true;
+      try {
+        await sound.setPositionAsync(0);
+      } catch {}
       if (repeatMode === 'one') {
         await sound.setIsLoopingAsync(true);
       }
@@ -295,7 +298,7 @@ class AudioEngine {
         try {
           const { sound } = await Audio.Sound.createAsync(
             { uri: audioUrl },
-            { shouldPlay: true, progressUpdateIntervalMillis: 500 },
+            { shouldPlay: true, progressUpdateIntervalMillis: 500, positionMillis: 0 },
             safeStatusUpdate,
           );
           if (operationId !== this.currentOperationId) {
@@ -307,6 +310,9 @@ class AudioEngine {
           }
           this.sound = sound;
           this.isPlaying = true;
+          try {
+            await sound.setPositionAsync(0);
+          } catch {}
           if (repeatMode === 'one') {
             await sound.setIsLoopingAsync(true);
           }
@@ -392,6 +398,9 @@ class AudioEngine {
         await TrackPlayer.setRepeatMode(tpMode);
 
         if (operationId !== this.currentOperationId) return;
+        try {
+          await TrackPlayer.seekTo(0);
+        } catch {}
         await TrackPlayer.play();
         this.isPlaying = true;
         console.log('[AudioEngine] TrackPlayer playing with MediaStyle notification and Next button');
@@ -461,6 +470,8 @@ class AudioEngine {
     this.isPlaying = false;
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
+        await TrackPlayer.pause();
+        await TrackPlayer.seekTo(0);
         await TrackPlayer.reset();
       } catch {}
     }
