@@ -408,13 +408,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     toggleLike: (trackOrId: TrackData | string) => {
       const { likedTrackIds, likedTracks, queue, currentTrack } = get();
-      const targetId = typeof trackOrId === 'string' ? trackOrId : (trackOrId.youtubeId || (trackOrId as any).id);
+      const targetId = typeof trackOrId === 'string' ? trackOrId : getTrackIdentifier(trackOrId);
       if (!targetId) return;
 
       const isLiked = likedTrackIds.includes(targetId);
       if (isLiked) {
         const newIds = likedTrackIds.filter((id) => id !== targetId);
-        const newTracks = likedTracks.filter((t) => (t.youtubeId || (t as any).id) !== targetId);
+        const newTracks = likedTracks.filter((t) => getTrackIdentifier(t) !== targetId);
         set({ likedTrackIds: newIds, likedTracks: newTracks });
         AsyncStorage.setItem(STORAGE_KEY_LIKED_TRACKS, JSON.stringify(newTracks)).catch(() => {});
       } else {
@@ -423,9 +423,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           trackObj = trackOrId;
         } else {
           trackObj =
-            (currentTrack && (currentTrack.youtubeId || (currentTrack as any).id) === targetId ? currentTrack : undefined) ||
-            queue.find((t) => (t.youtubeId || (t as any).id) === targetId) ||
-            DownloadService.getAllDownloadedTracks().find((t) => (t.youtubeId || (t as any).id) === targetId) ||
+            (currentTrack && getTrackIdentifier(currentTrack) === targetId ? currentTrack : undefined) ||
+            queue.find((t) => getTrackIdentifier(t) === targetId) ||
+            DownloadService.getAllDownloadedTracks().find((t) => getTrackIdentifier(t) === targetId) ||
             {
               youtubeId: targetId,
               title: 'Liked Song',
@@ -436,7 +436,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             };
         }
         const newIds = [targetId, ...likedTrackIds.filter((id) => id !== targetId)];
-        const newTracks = [trackObj, ...likedTracks.filter((t) => (t.youtubeId || (t as any).id) !== targetId)];
+        const newTracks = [trackObj, ...likedTracks.filter((t) => getTrackIdentifier(t) !== targetId)];
         set({ likedTrackIds: newIds, likedTracks: newTracks });
         AsyncStorage.setItem(STORAGE_KEY_LIKED_TRACKS, JSON.stringify(newTracks)).catch(() => {});
       }

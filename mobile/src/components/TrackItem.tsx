@@ -193,52 +193,15 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
         </View>
       </View>
 
-      {/* Actions: Reordering mode shows 3-dot More button like YouTube */}
-      {isReordering ? (
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={handleMorePress}
-          delayPressIn={0}
-          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-        >
-          <MoreVertical size={18} color={colors.textSecondary} />
-        </TouchableOpacity>
-      ) : (
-        <View style={styles.actionsRow}>
-          {isDownloading ? (
-            <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }], padding: 4 }} />
-          ) : isDownloaded ? (
-            <TouchableOpacity
-              style={styles.actionButton}
-              onPress={handleToggleDownload}
-              delayPressIn={0}
-              hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-            >
-              <CheckCircle2 size={16} color={colors.primary} />
-            </TouchableOpacity>
-          ) : null}
-
-          {isLiked && (
-            <TouchableOpacity
-              style={styles.actionButton}
-              onPress={() => toggleLike(trackId)}
-              delayPressIn={0}
-              hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-            >
-              <Heart size={16} color={colors.primary} fill={colors.primary} />
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={handleMorePress}
-            delayPressIn={0}
-            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-          >
-            <MoreVertical size={18} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
-      )}
+      {/* Actions: Streamlined YouTube Music style 3-dot More button */}
+      <TouchableOpacity
+        style={styles.actionButton}
+        onPress={handleMorePress}
+        delayPressIn={0}
+        hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+      >
+        <MoreVertical size={18} color={colors.textSecondary} />
+      </TouchableOpacity>
     </AnimatedTouchable>
   );
 });
