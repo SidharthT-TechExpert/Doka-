@@ -14,6 +14,7 @@ import {
   Platform,
   PanResponder,
   Animated,
+  Easing,
   Vibration,
   Alert,
 } from 'react-native';
@@ -55,6 +56,31 @@ const ARTWORK_SIZE = Math.min(width - 64, height < 750 ? 270 : 320);
 
 type PlayerTab = 'song' | 'queue' | 'similar' | 'lyrics';
 
+const QUEUE_ROW_HEIGHT = 68; // 64px row + 4px vertical margin
+
+const getQueueShiftOffset = (
+  idx?: number,
+  draggingIdx?: number | null,
+  hoverIdx?: number | null
+): number => {
+  if (
+    idx === undefined ||
+    draggingIdx === null ||
+    draggingIdx === undefined ||
+    hoverIdx === null ||
+    hoverIdx === undefined
+  ) {
+    return 0;
+  }
+  if (idx === draggingIdx) return 0;
+  if (draggingIdx < hoverIdx) {
+    if (idx > draggingIdx && idx <= hoverIdx) return -QUEUE_ROW_HEIGHT;
+  } else if (draggingIdx > hoverIdx) {
+    if (idx >= hoverIdx && idx < draggingIdx) return QUEUE_ROW_HEIGHT;
+  }
+  return 0;
+};
+
 interface QueueTrackRowProps {
   track: TrackData;
   index?: number;
@@ -73,7 +99,7 @@ interface QueueTrackRowProps {
 
 const AnimatedQueueTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
-const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
+const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
   track,
   index,
   itemIndex,
@@ -91,7 +117,7 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
   const [imgErr, setImgErr] = useState(false);
   const tId = getTrackIdentifier(track);
   
-  // Smooth displacement spring animation when another item is dragged over
+  // Silky smooth displacement animation with native cubic easing (matches YouTube Music)
   const shiftAnim = React.useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -103,36 +129,21 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
       itemIndex === undefined ||
       isDragging
     ) {
-      Animated.spring(shiftAnim, {
+      Animated.timing(shiftAnim, {
         toValue: 0,
-        tension: 140,
-        friction: 14,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
       return;
     }
 
-    const ITEM_HEIGHT = 68;
-    let targetOffset = 0;
+    const targetOffset = getQueueShiftOffset(itemIndex, draggingQueueIdx, dragTargetIdx);
 
-    if (draggingQueueIdx !== null && dragTargetIdx !== null) {
-      if (draggingQueueIdx < dragTargetIdx) {
-        // Dragging DOWNWARDS: items strictly between draggingQueueIdx and dragTargetIdx slide UP
-        if (itemIndex > draggingQueueIdx && itemIndex <= dragTargetIdx) {
-          targetOffset = -ITEM_HEIGHT;
-        }
-      } else if (draggingQueueIdx > dragTargetIdx) {
-        // Dragging UPWARDS: items strictly between dragTargetIdx and draggingQueueIdx slide DOWN
-        if (itemIndex >= dragTargetIdx && itemIndex < draggingQueueIdx) {
-          targetOffset = ITEM_HEIGHT;
-        }
-      }
-    }
-
-    Animated.spring(shiftAnim, {
+    Animated.timing(shiftAnim, {
       toValue: targetOffset,
-      tension: 200,
-      friction: 18,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
   }, [draggingQueueIdx, dragTargetIdx, itemIndex, isDragging, shiftAnim]);
@@ -216,6 +227,26 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
       )}
     </AnimatedQueueTouchable>
   );
+};
+
+const QueueTrackRow = React.memo(QueueTrackRowComponent, (prev, next) => {
+  if (prev.isActive !== next.isActive) return false;
+  if (prev.canReorder !== next.canReorder) return false;
+  if (prev.isDragging !== next.isDragging) return false;
+  if (prev.isDropTarget !== next.isDropTarget) return false;
+  if (prev.index !== next.index) return false;
+  if (prev.itemIndex !== next.itemIndex) return false;
+  if (prev.animatedStyle !== next.animatedStyle) return false;
+
+  const prevId = getTrackIdentifier(prev.track);
+  const nextId = getTrackIdentifier(next.track);
+  if (prevId !== nextId || prev.track.title !== next.track.title) return false;
+
+  const prevShift = getQueueShiftOffset(prev.itemIndex, prev.draggingQueueIdx, prev.dragTargetIdx);
+  const nextShift = getQueueShiftOffset(next.itemIndex, next.draggingQueueIdx, next.dragTargetIdx);
+  if (prevShift !== nextShift) return false;
+
+  return true;
 });
 
 export const FullScreenPlayer: React.FC = () => {
@@ -378,6 +409,7 @@ export const FullScreenPlayer: React.FC = () => {
   const upcomingQueueRef = useRef<TrackData[]>(upcomingQueueTracks);
   upcomingQueueRef.current = upcomingQueueTracks;
   const dragTranslateY = useRef(new Animated.Value(0)).current;
+  const queuePanRespondersRef = useRef<{ [key: number]: any }>({});
 
   const stopQueueAutoScroll = useCallback(() => {
     if (queueAutoScrollTimerRef.current) {
@@ -461,14 +493,17 @@ export const FullScreenPlayer: React.FC = () => {
   }, [setFullScreen]);
 
   const getQueueDragHandlers = useCallback((idx: number) => {
-    return PanResponder.create({
+    if (queuePanRespondersRef.current[idx]) {
+      return queuePanRespondersRef.current[idx];
+    }
+    const responder = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onStartShouldSetPanResponderCapture: () => true,
       onMoveShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponderCapture: () => true,
       onPanResponderGrant: () => {
         try {
-          Vibration.vibrate(35);
+          Vibration.vibrate(25);
         } catch {}
         setScrollEnabled(false);
         dragStartQueueIdxRef.current = idx;
@@ -494,16 +529,41 @@ export const FullScreenPlayer: React.FC = () => {
         stopQueueAutoScroll();
         const fromIdx = dragStartQueueIdxRef.current;
         const toIdx = currentHoverQueueIdxRef.current;
-        dragStartQueueIdxRef.current = null;
-        setDraggingQueueIdx(null);
-        setDragTargetIdx(null);
-        setScrollEnabled(true);
-        dragTranslateY.setValue(0);
+
         if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
-          try {
-            Vibration.vibrate(25);
-          } catch {}
-          usePlayerStore.getState().reorderUpcomingTrackRange(fromIdx, toIdx);
+          // Magnetic docking animation: glide smoothly into destination slot before state commit
+          const targetDropOffset = (toIdx - fromIdx) * QUEUE_ROW_HEIGHT;
+          Animated.spring(dragTranslateY, {
+            toValue: targetDropOffset,
+            tension: 280,
+            friction: 24,
+            useNativeDriver: true,
+          }).start(() => {
+            dragStartQueueIdxRef.current = null;
+            setDraggingQueueIdx(null);
+            setDragTargetIdx(null);
+            setScrollEnabled(true);
+            dragTranslateY.setValue(0);
+            queuePanRespondersRef.current = {};
+            try {
+              Vibration.vibrate(20);
+            } catch {}
+            usePlayerStore.getState().reorderUpcomingTrackRange(fromIdx, toIdx);
+          });
+        } else {
+          // Snap back smoothly to original position
+          Animated.spring(dragTranslateY, {
+            toValue: 0,
+            tension: 280,
+            friction: 24,
+            useNativeDriver: true,
+          }).start(() => {
+            dragStartQueueIdxRef.current = null;
+            setDraggingQueueIdx(null);
+            setDragTargetIdx(null);
+            setScrollEnabled(true);
+            dragTranslateY.setValue(0);
+          });
         }
       },
       onPanResponderTerminate: () => {
@@ -515,6 +575,9 @@ export const FullScreenPlayer: React.FC = () => {
         dragTranslateY.setValue(0);
       },
     }).panHandlers;
+
+    queuePanRespondersRef.current[idx] = responder;
+    return responder;
   }, [dragTranslateY, stopQueueAutoScroll, updateQueueHoverWithDelta, checkQueueAutoScroll]);
 
   const handleOpenTrackModal = (trackToManage: TrackData, contextPlaylistId?: string) => {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Animated } from 'react-native';
+import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Animated, Easing } from 'react-native';
 import { TrackData, MusicApi } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
@@ -8,6 +8,31 @@ import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } fr
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+const ITEM_ROW_HEIGHT = 68; // 64px row + 4px vertical margin
+
+const getTrackShiftOffset = (
+  idx?: number,
+  draggingIdx?: number | null,
+  hoverIdx?: number | null
+): number => {
+  if (
+    idx === undefined ||
+    draggingIdx === null ||
+    draggingIdx === undefined ||
+    hoverIdx === null ||
+    hoverIdx === undefined
+  ) {
+    return 0;
+  }
+  if (idx === draggingIdx) return 0;
+  if (draggingIdx < hoverIdx) {
+    if (idx > draggingIdx && idx <= hoverIdx) return -ITEM_ROW_HEIGHT;
+  } else if (draggingIdx > hoverIdx) {
+    if (idx >= hoverIdx && idx < draggingIdx) return ITEM_ROW_HEIGHT;
+  }
+  return 0;
+};
 
 interface TrackItemProps {
   track: TrackData;
@@ -24,7 +49,7 @@ interface TrackItemProps {
   hoverIndex?: number | null;
 }
 
-export const TrackItem: React.FC<TrackItemProps> = React.memo(({
+const TrackItemComponent: React.FC<TrackItemProps> = ({
   track,
   index,
   queue,
@@ -40,11 +65,10 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
 }) => {
   const trackId = track.youtubeId || (track as any).id || (track as any)._id || '';
 
-  // Smooth displacement spring animation when another item is dragged over
+  // Silky smooth displacement animation with native cubic easing (matches YouTube Music)
   const shiftAnim = React.useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    // If no drag in progress, or this item is the one being dragged, keep offset at 0
     if (
       draggingIndex === null ||
       draggingIndex === undefined ||
@@ -53,36 +77,21 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       index === undefined ||
       isDragging
     ) {
-      Animated.spring(shiftAnim, {
+      Animated.timing(shiftAnim, {
         toValue: 0,
-        tension: 140,
-        friction: 14,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
       return;
     }
 
-    const ITEM_HEIGHT = 68; // 64px row + 4px vertical margin
-    let targetOffset = 0;
+    const targetOffset = getTrackShiftOffset(index, draggingIndex, hoverIndex);
 
-    if (draggingIndex !== null && hoverIndex !== null) {
-      if (draggingIndex < hoverIndex) {
-        // Dragging DOWNWARDS: items strictly between draggingIndex and hoverIndex slide UP to open slot
-        if (index > draggingIndex && index <= hoverIndex) {
-          targetOffset = -ITEM_HEIGHT;
-        }
-      } else if (draggingIndex > hoverIndex) {
-        // Dragging UPWARDS: items strictly between hoverIndex and draggingIndex slide DOWN to open slot
-        if (index >= hoverIndex && index < draggingIndex) {
-          targetOffset = ITEM_HEIGHT;
-        }
-      }
-    }
-
-    Animated.spring(shiftAnim, {
+    Animated.timing(shiftAnim, {
       toValue: targetOffset,
-      tension: 200,
-      friction: 18,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
   }, [draggingIndex, hoverIndex, index, isDragging, shiftAnim]);
@@ -285,6 +294,25 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       </TouchableOpacity>
     </AnimatedTouchable>
   );
+};
+
+export const TrackItem = React.memo(TrackItemComponent, (prev, next) => {
+  if (prev.isReordering !== next.isReordering) return false;
+  if (prev.isDragging !== next.isDragging) return false;
+  if (prev.isDropTarget !== next.isDropTarget) return false;
+  if (prev.index !== next.index) return false;
+  if (prev.playlistId !== next.playlistId) return false;
+  if (prev.style !== next.style) return false;
+
+  const prevId = prev.track.youtubeId || (prev.track as any).id || (prev.track as any)._id;
+  const nextId = next.track.youtubeId || (next.track as any).id || (next.track as any)._id;
+  if (prevId !== nextId || prev.track.title !== next.track.title) return false;
+
+  const prevShift = getTrackShiftOffset(prev.index, prev.draggingIndex, prev.hoverIndex);
+  const nextShift = getTrackShiftOffset(next.index, next.draggingIndex, next.hoverIndex);
+  if (prevShift !== nextShift) return false;
+
+  return true;
 });
 
 const styles = StyleSheet.create({

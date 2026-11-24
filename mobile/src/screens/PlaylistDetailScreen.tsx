@@ -89,6 +89,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const dragStartIndexRef = useRef<number | null>(null);
   const currentHoverIndexRef = useRef<number | null>(null);
   const dragTranslateY = useRef(new Animated.Value(0)).current;
+  const panRespondersRef = useRef<{ [key: number]: any }>({});
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const isShuffled = usePlayerStore((s) => s.isShuffled);
@@ -159,14 +160,17 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   }, [SCREEN_HEIGHT, stopAutoScroll, updateHoverWithDelta, dragTranslateY]);
 
   const getDragHandlers = useCallback((index: number) => {
-    return PanResponder.create({
+    if (panRespondersRef.current[index]) {
+      return panRespondersRef.current[index];
+    }
+    const responder = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onStartShouldSetPanResponderCapture: () => true,
       onMoveShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponderCapture: () => true,
       onPanResponderGrant: () => {
         try {
-          Vibration.vibrate(35);
+          Vibration.vibrate(25);
         } catch {}
         setScrollEnabled(false);
         dragStartIndexRef.current = index;
@@ -186,41 +190,67 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         updateHoverWithDelta(contentDelta);
         checkAutoScroll(gesture.moveY);
       },
-      onPanResponderRelease: async () => {
+      onPanResponderRelease: () => {
         stopAutoScroll();
         const fromIdx = dragStartIndexRef.current;
         const toIdx = currentHoverIndexRef.current;
-        dragStartIndexRef.current = null;
-        setDraggingIndex(null);
-        setHoverIndex(null);
-        setScrollEnabled(true);
-        dragTranslateY.setValue(0);
 
         if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
-          try {
-            Vibration.vibrate(25);
-          } catch {}
-          const currentTracks = playlistRef.current?.tracks || [];
-          if (fromIdx < currentTracks.length && toIdx < currentTracks.length) {
-            const updated = [...currentTracks];
-            const [moved] = updated.splice(fromIdx, 1);
-            updated.splice(toIdx, 0, moved);
-            setPlaylist((prev) => (prev ? { ...prev, tracks: updated } : null));
-            showToast(`Moved to position ${toIdx + 1}`);
+          // Magnetic docking animation: glide smoothly into destination slot before state commit
+          const targetDropOffset = (toIdx - fromIdx) * ITEM_HEIGHT;
+          Animated.spring(dragTranslateY, {
+            toValue: targetDropOffset,
+            tension: 280,
+            friction: 24,
+            useNativeDriver: true,
+          }).start(async () => {
+            dragStartIndexRef.current = null;
+            setDraggingIndex(null);
+            setHoverIndex(null);
+            setScrollEnabled(true);
+            dragTranslateY.setValue(0);
 
-            // Auto-save immediately to database
-            if (playlistId !== 'downloaded-tracks') {
-              try {
-                const trackIds = updated
-                  .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
-                  .filter(Boolean);
-                const targetId = playlistRef.current?._id || playlistId;
-                await MusicApi.reorderPlaylistTracks(targetId, trackIds);
-              } catch (err) {
-                console.warn('[PlaylistDetail] Auto-save reorder failed:', err);
+            try {
+              Vibration.vibrate(20);
+            } catch {}
+
+            const currentTracks = playlistRef.current?.tracks || [];
+            if (fromIdx < currentTracks.length && toIdx < currentTracks.length) {
+              const updated = [...currentTracks];
+              const [moved] = updated.splice(fromIdx, 1);
+              updated.splice(toIdx, 0, moved);
+              panRespondersRef.current = {};
+              setPlaylist((prev) => (prev ? { ...prev, tracks: updated } : null));
+              showToast(`Moved to position ${toIdx + 1}`);
+
+              // Auto-save immediately to database
+              if (playlistId !== 'downloaded-tracks') {
+                try {
+                  const trackIds = updated
+                    .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
+                    .filter(Boolean);
+                  const targetId = playlistRef.current?._id || playlistId;
+                  await MusicApi.reorderPlaylistTracks(targetId, trackIds);
+                } catch (err) {
+                  console.warn('[PlaylistDetail] Auto-save reorder failed:', err);
+                }
               }
             }
-          }
+          });
+        } else {
+          // Snap back smoothly to original position
+          Animated.spring(dragTranslateY, {
+            toValue: 0,
+            tension: 280,
+            friction: 24,
+            useNativeDriver: true,
+          }).start(() => {
+            dragStartIndexRef.current = null;
+            setDraggingIndex(null);
+            setHoverIndex(null);
+            setScrollEnabled(true);
+            dragTranslateY.setValue(0);
+          });
         }
       },
       onPanResponderTerminate: () => {
@@ -232,6 +262,9 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         dragTranslateY.setValue(0);
       },
     }).panHandlers;
+
+    panRespondersRef.current[index] = responder;
+    return responder;
   }, [playlistId, dragTranslateY, stopAutoScroll, updateHoverWithDelta, checkAutoScroll, showToast]);
 
   const loadPlaylist = useCallback(async () => {
