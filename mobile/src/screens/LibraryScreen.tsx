@@ -125,18 +125,11 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
               Offline Storage • {downloadedCount} songs
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.pinButton}
-            delayPressIn={0}
-            onPress={() => handleTogglePin('downloaded-tracks')}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Pin
-              size={17}
-              color={isDownloadedPinned ? colors.primary : colors.textMuted}
-              fill={isDownloadedPinned ? colors.primary : 'transparent'}
-            />
-          </TouchableOpacity>
+          {isDownloadedPinned && (
+            <View style={styles.pinButton}>
+              <Pin size={16} color={colors.primary} fill={colors.primary} />
+            </View>
+          )}
         </TouchableOpacity>
 
         {/* Liked Songs Special Row */}
@@ -144,9 +137,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
           style={styles.playlistRow}
           activeOpacity={0.78}
           delayPressIn={0}
-          onPress={() => {
-            // Can show modal or alert
-          }}
+          onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'liked-songs' })}
         >
           <View style={styles.likedIconBox}>
             <Heart size={22} color="#FFFFFF" fill="#FFFFFF" />
@@ -211,18 +202,11 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
                   </Text>
                 </View>
 
-                <TouchableOpacity
-                  style={styles.pinButton}
-                  delayPressIn={0}
-                  onPress={() => handleTogglePin(pl._id)}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                >
-                  <Pin
-                    size={17}
-                    color={isPinned ? colors.primary : colors.textMuted}
-                    fill={isPinned ? colors.primary : 'transparent'}
-                  />
-                </TouchableOpacity>
+                {isPinned && (
+                  <View style={styles.pinButton}>
+                    <Pin size={16} color={colors.primary} fill={colors.primary} />
+                  </View>
+                )}
               </TouchableOpacity>
             );
           })

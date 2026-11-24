@@ -47,7 +47,7 @@ export const spacing = {
   xl: 20,
   xxl: 24,
   xxxl: 32,
-  bottomInset: 130, // Space to clear persistent MiniPlayer + Bottom Navigation
+  bottomInset: 148, // Generous space to clear persistent MiniPlayer + Bottom Navigation
 };
 
 export const radii = {

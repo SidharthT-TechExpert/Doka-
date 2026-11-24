@@ -51,14 +51,23 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   const [isDownloading, setIsDownloading] = useState(false);
   const [imageError, setImageError] = useState(false);
 
+  const optimizeThumbnailUrl = (url?: string): string | undefined => {
+    if (!url) return undefined;
+    if (url.includes('googleusercontent.com') && url.includes('=w1200')) {
+      return url.replace('=w1200-h1200', '=w180-h180');
+    }
+    return url;
+  };
+
   const localArtworkUri = isDownloaded ? DownloadService.getLocalArtworkUri(trackId) : null;
   const fallbackUri = trackId ? `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` : null;
+  const optimizedRemote = optimizeThumbnailUrl(track.thumbnailUrl);
   const imageSource = localArtworkUri
     ? { uri: localArtworkUri }
     : imageError && fallbackUri
       ? { uri: fallbackUri, cache: 'force-cache' as const }
-      : track.thumbnailUrl
-        ? { uri: track.thumbnailUrl, cache: 'force-cache' as const }
+      : optimizedRemote
+        ? { uri: optimizedRemote, cache: 'force-cache' as const }
         : fallbackUri
           ? { uri: fallbackUri, cache: 'force-cache' as const }
           : null;
@@ -196,33 +205,29 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
         </TouchableOpacity>
       ) : (
         <View style={styles.actionsRow}>
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={handleToggleDownload}
-            delayPressIn={0}
-            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-          >
-            {isDownloading ? (
-              <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
-            ) : isDownloaded ? (
-              <CheckCircle2 size={17} color={colors.primary} />
-            ) : (
-              <ArrowDownToLine size={17} color={colors.textMuted} />
-            )}
-          </TouchableOpacity>
+          {isDownloading ? (
+            <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }], padding: 4 }} />
+          ) : isDownloaded ? (
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={handleToggleDownload}
+              delayPressIn={0}
+              hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+            >
+              <CheckCircle2 size={16} color={colors.primary} />
+            </TouchableOpacity>
+          ) : null}
 
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={() => toggleLike(trackId)}
-            delayPressIn={0}
-            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-          >
-            <Heart
-              size={17}
-              color={isLiked ? colors.primary : colors.textMuted}
-              fill={isLiked ? colors.primary : 'transparent'}
-            />
-          </TouchableOpacity>
+          {isLiked && (
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => toggleLike(trackId)}
+              delayPressIn={0}
+              hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+            >
+              <Heart size={16} color={colors.primary} fill={colors.primary} />
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             style={styles.actionButton}
@@ -230,7 +235,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
             delayPressIn={0}
             hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
           >
-            <MoreVertical size={17} color={colors.textMuted} />
+            <MoreVertical size={18} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
       )}

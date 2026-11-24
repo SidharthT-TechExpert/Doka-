@@ -47,8 +47,8 @@ import {
 import { colors, radii, spacing, typography } from '../theme/theme';
 import { useModalStore } from '../store/modalStore';
 
-const { width } = Dimensions.get('window');
-const ARTWORK_SIZE = Math.min(width - 56, 360);
+const { width, height } = Dimensions.get('window');
+const ARTWORK_SIZE = Math.min(width - 64, height < 750 ? 270 : 320);
 
 type PlayerTab = 'song' | 'queue' | 'similar' | 'lyrics';
 

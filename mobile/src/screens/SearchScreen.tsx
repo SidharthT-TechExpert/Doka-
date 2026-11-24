@@ -10,6 +10,7 @@ import {
   StatusBar,
   FlatList,
   Platform,
+  Keyboard,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, TrackData } from '../api/client';
@@ -74,9 +75,11 @@ export const SearchScreen: React.FC = () => {
     setQuery('');
     setResults([]);
     setLoading(false);
+    Keyboard.dismiss();
   };
 
   const handleCategoryPress = (categoryName: string) => {
+    Keyboard.dismiss();
     setQuery(categoryName);
     executeSearch(categoryName);
   };
@@ -157,6 +160,7 @@ export const SearchScreen: React.FC = () => {
             value={query}
             onChangeText={handleChangeText}
             returnKeyType="search"
+            onSubmitEditing={() => Keyboard.dismiss()}
             autoCorrect={false}
           />
           {query.length > 0 && (

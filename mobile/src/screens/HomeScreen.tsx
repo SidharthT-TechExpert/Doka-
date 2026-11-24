@@ -148,7 +148,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             style={styles.gridItem}
             delayPressIn={0}
             activeOpacity={0.8}
-            onPress={() => navigation.navigate('Library')}
+            onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'liked-songs' })}
           >
             <View style={[styles.gridImage, styles.likedSongsBox]}>
               <Heart size={20} color="#FFFFFF" fill="#FFFFFF" />

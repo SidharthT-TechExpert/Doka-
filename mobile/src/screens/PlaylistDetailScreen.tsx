@@ -144,6 +144,38 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         return;
       }
 
+      // Handle virtual Liked Songs playlist
+      if (playlistId === 'liked-songs') {
+        const likedIds = usePlayerStore.getState().likedTrackIds;
+        const allTracksMap = new Map<string, TrackData>();
+        DownloadService.getAllDownloadedTracks().forEach((t) => {
+          const id = t.youtubeId || (t as any).id;
+          if (id) allTracksMap.set(id, t);
+        });
+        const currentQueue = usePlayerStore.getState().queue;
+        currentQueue.forEach((t) => {
+          const id = t.youtubeId || (t as any).id;
+          if (id) allTracksMap.set(id, t);
+        });
+
+        const likedTracks = likedIds
+          .map((id) => allTracksMap.get(id))
+          .filter(Boolean) as TrackData[];
+
+        setPlaylist({
+          _id: 'liked-songs',
+          title: 'Liked Songs',
+          description: `${likedIds.length} tracks you've loved`,
+          coverUrl: '',
+          isFavorite: true,
+          trackCount: likedTracks.length,
+          tracks: likedTracks,
+        });
+        setIsPinned(DownloadService.isPinned('liked-songs'));
+        setLoading(false);
+        return;
+      }
+
       const data = await MusicApi.getPlaylistById(playlistId);
       setPlaylist(data);
       setIsPinned(DownloadService.isPinned(playlistId));
