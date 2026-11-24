@@ -16,6 +16,35 @@ export class TracksService {
   ) {}
 
   /**
+   * Fetch official track title, artist, and cover art using YouTube's oEmbed endpoint.
+   */
+  async fetchRealMetadata(youtubeId: string): Promise<{ title: string; artist: string; thumbnailUrl: string }> {
+    try {
+      const res = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${youtubeId}&format=json`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok) {
+        const data: any = await res.json();
+        let title = (data.title || '').trim();
+        let artist = (data.author_name || '').trim();
+        if (title) {
+          return {
+            title,
+            artist: artist || 'YouTube Artist',
+            thumbnailUrl: data.thumbnail_url || `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
+          };
+        }
+      }
+    } catch {}
+
+    return {
+      title: 'YouTube Track',
+      artist: 'YouTube Artist',
+      thumbnailUrl: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
+    };
+  }
+
+  /**
    * Find a track by youtubeId, or fetch and upsert from YouTube if not yet in MongoDB.
    */
   async getOrCreateTrack(
@@ -24,56 +53,69 @@ export class TracksService {
   ): Promise<TrackDocument> {
     let track = await this.trackModel.findOne({ youtubeId }).exec();
     if (track) {
-      if (details?.title && (track.title === 'Track ' + youtubeId || track.artist === 'Various Artists')) {
-        track.title = details.title;
-        if (details.artist) track.artist = details.artist;
-        if (details.duration) track.duration = details.duration;
-        if (details.thumbnailUrl) track.thumbnailUrl = details.thumbnailUrl;
-        await track.save();
+      const isPlaceholder = !track.title || track.title.startsWith('Track ') || track.artist === 'Various Artists';
+      if (isPlaceholder) {
+        if (details?.title && !details.title.startsWith('Track ')) {
+          track.title = details.title;
+          if (details.artist) track.artist = details.artist;
+          if (details.duration) track.duration = details.duration;
+          if (details.thumbnailUrl) track.thumbnailUrl = details.thumbnailUrl;
+          await track.save();
+        } else {
+          const meta = await this.fetchRealMetadata(youtubeId);
+          if (meta.title && meta.title !== 'YouTube Track') {
+            track.title = meta.title;
+            track.artist = meta.artist;
+            track.thumbnailUrl = meta.thumbnailUrl;
+            await track.save();
+          }
+        }
       }
       return track;
     }
 
-    // If client supplied details, create immediately without depending on external YouTube audio stream resolution
-    if (details?.title) {
-      const dur = details.duration || 0;
-      track = await this.trackModel.create({
-        youtubeId,
-        title: details.title,
-        artist: details.artist || 'Various Artists',
-        duration: dur,
-        durationFormatted: dur > 0 ? `${Math.floor(dur / 60)}:${(dur % 60).toString().padStart(2, '0')}` : '3:30',
-        thumbnailUrl: details.thumbnailUrl || `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
-      });
-      return track;
+    // New track: resolve real title and artist
+    let title = details?.title;
+    let artist = details?.artist;
+    let thumbnailUrl = details?.thumbnailUrl;
+    let duration = details?.duration || 0;
+
+    if (!title || title.startsWith('Track ') || !artist || artist === 'Various Artists') {
+      const meta = await this.fetchRealMetadata(youtubeId);
+      if (meta.title && meta.title !== 'YouTube Track') {
+        title = meta.title;
+        artist = meta.artist;
+        if (!thumbnailUrl) thumbnailUrl = meta.thumbnailUrl;
+      }
     }
 
-    // Fetch from YouTube Engine
+    if (!title) title = 'YouTube Track';
+    if (!artist) artist = 'YouTube Artist';
+    if (!thumbnailUrl) thumbnailUrl = `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`;
+    if (!duration) duration = 210;
+
+    let cachedAudioUrl: string | undefined;
+    let audioUrlExpiresAt: Date | undefined;
     try {
-      const streamInfo = await this.youtubeService.getAudioStream(youtubeId, details?.duration);
-      track = await this.trackModel.create({
-        youtubeId,
-        title: 'Track ' + youtubeId,
-        artist: 'Various Artists',
-        duration: streamInfo.duration,
-        durationFormatted: `${Math.floor(streamInfo.duration / 60)}:${(streamInfo.duration % 60).toString().padStart(2, '0')}`,
-        thumbnailUrl: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
-        cachedAudioUrl: streamInfo.url,
-        audioUrlExpiresAt: streamInfo.expiresAt,
-      });
-      return track;
+      const streamInfo = await this.youtubeService.getAudioStream(youtubeId, duration);
+      if (streamInfo?.duration) duration = streamInfo.duration;
+      cachedAudioUrl = streamInfo?.url;
+      audioUrlExpiresAt = streamInfo?.expiresAt;
     } catch (err: any) {
-      this.logger.warn(`Could not get stream info for track ${youtubeId}, creating with default metadata: ${err.message}`);
-      track = await this.trackModel.create({
-        youtubeId,
-        title: 'Track ' + youtubeId,
-        artist: 'Various Artists',
-        duration: 210,
-        durationFormatted: '3:30',
-        thumbnailUrl: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
-      });
-      return track;
+      this.logger.warn(`Could not get stream info for track ${youtubeId}: ${err.message}`);
     }
+
+    track = await this.trackModel.create({
+      youtubeId,
+      title,
+      artist,
+      duration,
+      durationFormatted: `${Math.floor(duration / 60)}:${(duration % 60).toString().padStart(2, '0')}`,
+      thumbnailUrl,
+      cachedAudioUrl,
+      audioUrlExpiresAt,
+    });
+    return track;
   }
 
   /**
@@ -124,10 +166,30 @@ export class TracksService {
    * Get top trending / most played songs stored in database (real-time, no Redis caching)
    */
   async getTopPlayed(limit: number = 20): Promise<TrackDocument[]> {
-    return this.trackModel
+    const tracks = await this.trackModel
       .find()
       .sort({ playCount: -1 })
       .limit(limit)
       .exec();
+
+    // Auto-heal any legacy tracks with placeholder names immediately so user never sees Track <id>
+    for (const t of tracks) {
+      if (t.youtubeId && (!t.title || t.title.startsWith('Track ') || t.artist === 'Various Artists')) {
+        try {
+          const meta = await this.fetchRealMetadata(t.youtubeId);
+          if (meta.title && meta.title !== 'YouTube Track') {
+            t.title = meta.title;
+            t.artist = meta.artist;
+            t.thumbnailUrl = meta.thumbnailUrl;
+            await this.trackModel.updateOne(
+              { _id: t._id },
+              { $set: { title: meta.title, artist: meta.artist, thumbnailUrl: meta.thumbnailUrl } }
+            );
+          }
+        } catch {}
+      }
+    }
+
+    return tracks;
   }
 }
