@@ -223,8 +223,23 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
               setPlaylist((prev) => (prev ? { ...prev, tracks: updated } : null));
               showToast(`Moved to position ${toIdx + 1}`);
 
-              // Auto-save immediately to database
-              if (playlistId !== 'downloaded-tracks') {
+              // Auto-save immediately to database or local storage
+              if (playlistId === 'downloaded-tracks') {
+                try {
+                  const trackIds = updated
+                    .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
+                    .filter(Boolean);
+                  await DownloadService.reorderDownloadedTracks(trackIds);
+                } catch (err) {
+                  console.warn('[PlaylistDetail] Offline reorder failed:', err);
+                }
+              } else if (playlistId === 'liked-songs') {
+                try {
+                  usePlayerStore.getState().setLikedTracks(updated);
+                } catch (err) {
+                  console.warn('[PlaylistDetail] Liked tracks reorder failed:', err);
+                }
+              } else {
                 try {
                   const trackIds = updated
                     .map((t) => t.youtubeId || (t as any).id || (t as any)._id)
@@ -722,7 +737,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
               queue={tracks}
               playlistId={playlistId}
               onTrackRemoved={loadPlaylist}
-              isReordering={playlistId !== 'downloaded-tracks'}
+              isReordering={true}
               isDragging={isItemDragging}
               isDropTarget={isDropTarget}
               draggingIndex={draggingIndex}

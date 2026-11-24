@@ -37,6 +37,7 @@ interface PlayerState {
   seekBackward: (seconds?: number) => Promise<void>;
   setFullScreen: (open: boolean) => void;
   toggleLike: (trackOrId: TrackData | string) => void;
+  setLikedTracks: (tracks: TrackData[]) => void;
   clearLikedTracks: () => void;
   toggleShuffle: () => void;
   shufflePlay: (tracks: TrackData[], startIndex?: number) => Promise<void>;
@@ -497,6 +498,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({ likedTrackIds: newIds, likedTracks: newTracks });
         AsyncStorage.setItem(STORAGE_KEY_LIKED_TRACKS, JSON.stringify(newTracks)).catch(() => {});
       }
+    },
+
+    setLikedTracks: (tracks: TrackData[]) => {
+      const newIds = tracks
+        .map((t) => getTrackIdentifier(t))
+        .filter(Boolean);
+      set({ likedTracks: tracks, likedTrackIds: newIds });
+      AsyncStorage.setItem(STORAGE_KEY_LIKED_TRACKS, JSON.stringify(tracks)).catch(() => {});
     },
 
     clearLikedTracks: () => {

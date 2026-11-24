@@ -5,6 +5,7 @@ import { TrackData, PlaylistData, MusicApi } from '../api/client';
 const DOWNLOAD_DIR = `${FileSystem.documentDirectory}doga_downloads/`;
 const STORAGE_KEY_TRACKS = 'doga_downloaded_tracks_v1';
 const STORAGE_KEY_PINNED = 'doga_pinned_playlists_v1';
+const STORAGE_KEY_DOWNLOAD_ORDER = 'doga_download_order_v1';
 
 export interface DownloadedTrack extends TrackData {
   localAudioUri: string;
@@ -15,6 +16,7 @@ export interface DownloadedTrack extends TrackData {
 class OfflineDownloadEngine {
   private downloadedMap: Map<string, DownloadedTrack> = new Map();
   private pinnedPlaylistIds: Set<string> = new Set();
+  private downloadOrder: string[] = [];
   private isInitialized: boolean = false;
   private listeners: Set<() => void> = new Set();
 
@@ -39,6 +41,17 @@ class OfflineDownloadEngine {
             this.downloadedMap.set(id, track);
           }
         }
+      }
+
+      // Load custom download order if present
+      const rawOrder = await AsyncStorage.getItem(STORAGE_KEY_DOWNLOAD_ORDER);
+      if (rawOrder) {
+        try {
+          const parsedOrder: string[] = JSON.parse(rawOrder);
+          if (Array.isArray(parsedOrder)) {
+            this.downloadOrder = parsedOrder;
+          }
+        } catch {}
       }
 
       // Load pinned playlist IDs
@@ -89,9 +102,26 @@ class OfflineDownloadEngine {
   }
 
   getAllDownloadedTracks(): DownloadedTrack[] {
-    return Array.from(this.downloadedMap.values()).sort(
-      (a, b) => b.downloadedAt - a.downloadedAt
-    );
+    const all = Array.from(this.downloadedMap.values());
+    if (this.downloadOrder && this.downloadOrder.length > 0) {
+      const orderMap = new Map<string, number>();
+      this.downloadOrder.forEach((id, idx) => orderMap.set(id, idx));
+      return all.sort((a, b) => {
+        const idA = a.youtubeId || (a as any).id || (a as any)._id || '';
+        const idB = b.youtubeId || (b as any).id || (b as any)._id || '';
+        const posA = orderMap.has(idA) ? orderMap.get(idA)! : 999999;
+        const posB = orderMap.has(idB) ? orderMap.get(idB)! : 999999;
+        if (posA !== posB) return posA - posB;
+        return b.downloadedAt - a.downloadedAt;
+      });
+    }
+    return all.sort((a, b) => b.downloadedAt - a.downloadedAt);
+  }
+
+  async reorderDownloadedTracks(trackIds: string[]): Promise<void> {
+    this.downloadOrder = trackIds;
+    await AsyncStorage.setItem(STORAGE_KEY_DOWNLOAD_ORDER, JSON.stringify(trackIds));
+    this.notify();
   }
 
   async downloadTrack(track: TrackData): Promise<DownloadedTrack | null> {
@@ -275,6 +305,10 @@ class OfflineDownloadEngine {
     }
 
     this.downloadedMap.delete(trackId);
+    if (this.downloadOrder && this.downloadOrder.length > 0) {
+      this.downloadOrder = this.downloadOrder.filter((id) => id !== trackId);
+      AsyncStorage.setItem(STORAGE_KEY_DOWNLOAD_ORDER, JSON.stringify(this.downloadOrder)).catch(() => {});
+    }
     await this.persistTracks();
     return true;
   }
@@ -290,6 +324,8 @@ class OfflineDownloadEngine {
       } catch {}
     }
     this.downloadedMap.clear();
+    this.downloadOrder = [];
+    await AsyncStorage.removeItem(STORAGE_KEY_DOWNLOAD_ORDER);
     await AsyncStorage.removeItem(STORAGE_KEY_TRACKS);
     this.notify();
   }
