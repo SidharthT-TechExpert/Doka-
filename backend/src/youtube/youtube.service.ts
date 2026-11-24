@@ -113,10 +113,11 @@ export class YoutubeService implements OnModuleInit {
     candidateAlbum?: string,
   ): boolean {
     // 1. Duration Guard: If target duration is known, candidate must match within sensible bounds.
-    // YouTube music videos often have 15-95s of intro/outro storyline dialogue or end credits.
+    // YouTube music videos often have 15-95s of intro/outro storyline dialogue or end credits,
+    // or conversely album tracks can be 30-65s longer than television/dance promo video edits.
     if (targetDuration && targetDuration > 0 && candidateDuration && candidateDuration > 0) {
       const diff = targetDuration - candidateDuration;
-      if (diff > 95 || diff < -20) {
+      if (diff > 95 || diff < -65) {
         return false;
       }
     }
@@ -181,6 +182,13 @@ export class YoutubeService implements OnModuleInit {
           const fullTarget = `${normTargetTitle} ${normTargetArtist}`;
           const hasArtistMatch = candArtistTokens.some((a) => fullTarget.includes(a));
           if (!hasArtistMatch) {
+            // Also check candidate album / movie: if album tokens match target title (e.g. movie "Enemy" or "Leo"), it's an exact match!
+            const normCandAlbum = this.normalizeSongText(candidateAlbum || '');
+            const albumTokens = normCandAlbum.split(' ').filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
+            const hasAlbumMatch = albumTokens.length > 0 && albumTokens.some((tok) => fullTarget.includes(tok));
+            if (hasAlbumMatch) {
+              return true;
+            }
             if (isGenericTargetAuthor && (normCandTitle === normTargetTitle || candRatio >= 0.85)) {
               return true;
             }
@@ -338,7 +346,7 @@ export class YoutubeService implements OnModuleInit {
                 const duration = parseInt(winner.duration || '210', 10);
                 if (targetDuration && targetDuration > 0) {
                   const diff = targetDuration - duration;
-                  if (diff > 95 || diff < -20) {
+                  if (diff > 95 || diff < -65) {
                     continue;
                   }
                 }
@@ -437,7 +445,7 @@ export class YoutubeService implements OnModuleInit {
     if (cached) {
       if (targetDuration && targetDuration > 0 && cached.duration) {
         const diff = targetDuration - cached.duration;
-        if (diff > 95 || diff < -20) {
+        if (diff > 95 || diff < -65) {
           this.logger.warn(
             `[Redis EVICT] Stream cache for ${videoId} rejected due to duration mismatch (${cached.duration}s vs target ${targetDuration}s). Evicting corrupted cache.`,
           );
@@ -484,13 +492,7 @@ export class YoutubeService implements OnModuleInit {
         return res.redirect(302, streamInfo.url);
       }
 
-      // Direct YouTube GoogleVideo URL: Redirect with HTTP 302 for instant mobile CDN streaming
-      if (streamInfo.url.includes('googlevideo.com')) {
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Cache-Control', 'public, max-age=14400');
-        return res.redirect(302, streamInfo.url);
-      }
-
+      // For GoogleVideo streams: stream chunk by chunk through backend to bypass 403 blocks and IP signature limits
       const totalLength = streamInfo.contentLength;
 
       let start = 0;
@@ -521,6 +523,7 @@ export class YoutubeService implements OnModuleInit {
           origin: 'https://www.youtube.com',
           referer: 'https://www.youtube.com',
           DNT: '?1',
+          'User-Agent': 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
         },
       });
 

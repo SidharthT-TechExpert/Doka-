@@ -14,6 +14,7 @@ class AudioEngine {
   private useNativeTrackPlayer: boolean = true;
   private sound: Audio.Sound | null = null;
   private onStatusUpdateCallback: ((status: any) => void) | null = null;
+  private onPlaybackErrorCallback: ((error: any) => void) | null = null;
   private currentOperationId: number = 0;
   private isPlaying: boolean = false;
   private remoteListeners: {
@@ -30,6 +31,10 @@ class AudioEngine {
     onPrevious?: () => void;
   }) {
     this.remoteListeners = listeners;
+  }
+
+  setOnPlaybackError(callback: (error: any) => void) {
+    this.onPlaybackErrorCallback = callback;
   }
 
   async init() {
@@ -152,6 +157,13 @@ class AudioEngine {
         this.remoteListeners?.onPrevious?.();
       });
 
+      // Catch ExoPlayer/TrackPlayer playback errors (403 forbidden, network drops, broken streams)
+      TrackPlayer.addEventListener(Event.PlaybackError, (error) => {
+        console.warn('[AudioEngine] PlaybackError received from TrackPlayer:', error);
+        this.isPlaying = false;
+        this.onPlaybackErrorCallback?.(error);
+      });
+
       this.useNativeTrackPlayer = true;
       this.isInitialized = true;
       console.log('[AudioEngine] TrackPlayer initialized with native MediaSession');
@@ -206,7 +218,7 @@ class AudioEngine {
     }
   }
 
-  async playStream(
+  async playWithExpoAv(
     audioUrl: string,
     track?: TrackData | null,
     nextTrack?: TrackData | null,
@@ -216,81 +228,6 @@ class AudioEngine {
     await this.init();
     if (operationId !== this.currentOperationId) return;
 
-    const isGoogleVideo = audioUrl.includes('googlevideo.com');
-    const headers = isGoogleVideo
-      ? {
-          'User-Agent':
-            'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
-        }
-      : undefined;
-
-    if (this.useNativeTrackPlayer) {
-      try {
-        await TrackPlayer.reset();
-        if (operationId !== this.currentOperationId) return;
-
-        const currentTrackId = track?.youtubeId || (track as any)?.id || `track-${Date.now()}`;
-        const trackTitle = track?.title || 'Unknown Title';
-        const trackArtist = track?.artist || 'Doga Pure Audio';
-        const localArt = DownloadService.getLocalArtworkUri(currentTrackId);
-        const trackArtwork = localArt || track?.thumbnailUrl || undefined;
-        const trackDuration = track?.duration || 0;
-
-        const currentTrackItem: any = {
-          id: currentTrackId,
-          url: audioUrl,
-          title: trackTitle,
-          artist: trackArtist,
-          artwork: trackArtwork,
-          duration: trackDuration,
-          userAgent: isGoogleVideo
-            ? 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)'
-            : undefined,
-          headers,
-        };
-
-        const tracksToAdd: any[] = [currentTrackItem];
-
-        // Register next track so Android Notification & Lock Screen shows the Next button >>|
-        if (nextTrack) {
-          const nextTrackId =
-            nextTrack.youtubeId ||
-            (nextTrack as any)?.id ||
-            `next-${Date.now()}`;
-          const localUri = DownloadService.getLocalUri(nextTrackId);
-          const nextArt = DownloadService.getLocalArtworkUri(nextTrackId);
-          tracksToAdd.push({
-            id: nextTrackId,
-            url: localUri || audioUrl,
-            title: nextTrack.title || 'Next Track',
-            artist: nextTrack.artist || 'Doga Pure Audio',
-            artwork: nextArt || nextTrack.thumbnailUrl || undefined,
-            duration: nextTrack.duration || 0,
-            headers,
-          });
-        }
-
-        await TrackPlayer.add(tracksToAdd);
-
-        const tpMode =
-          repeatMode === 'one'
-            ? RepeatMode.Track
-            : repeatMode === 'all'
-            ? RepeatMode.Queue
-            : RepeatMode.Off;
-        await TrackPlayer.setRepeatMode(tpMode);
-
-        if (operationId !== this.currentOperationId) return;
-        await TrackPlayer.play();
-        this.isPlaying = true;
-        console.log('[AudioEngine] TrackPlayer playing with MediaStyle notification and Next button');
-        return;
-      } catch (err) {
-        console.warn('[AudioEngine] TrackPlayer play error, trying fallback to expo-av:', err);
-      }
-    }
-
-    // Fallback: expo-av
     if (this.sound) {
       const prevSound = this.sound;
       this.sound = null;
@@ -300,6 +237,14 @@ class AudioEngine {
       } catch {}
     }
     if (operationId !== this.currentOperationId) return;
+
+    const isGoogleVideo = audioUrl.includes('googlevideo.com');
+    const headers = isGoogleVideo
+      ? {
+          'User-Agent':
+            'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+        }
+      : undefined;
 
     const source: any = { uri: audioUrl };
     if (headers) {
@@ -319,6 +264,8 @@ class AudioEngine {
           });
         } else if (status.error) {
           console.warn('[AudioEngine] Playback error reported by native player:', status.error);
+          this.isPlaying = false;
+          this.onPlaybackErrorCallback?.(status.error);
         }
       }
     };
@@ -364,11 +311,97 @@ class AudioEngine {
             await sound.setIsLoopingAsync(true);
           }
           return;
-        } catch {}
+        } catch (secErr) {
+          console.warn('[AudioEngine] Secondary expo-av audio create failed:', secErr);
+          this.onPlaybackErrorCallback?.(secErr);
+          throw secErr;
+        }
       }
       console.warn('[AudioEngine] Primary audio create failed:', primaryErr);
+      this.onPlaybackErrorCallback?.(primaryErr);
       throw primaryErr;
     }
+  }
+
+  async playStream(
+    audioUrl: string,
+    track?: TrackData | null,
+    nextTrack?: TrackData | null,
+    repeatMode: 'off' | 'all' | 'one' = 'off',
+  ) {
+    const operationId = ++this.currentOperationId;
+    await this.init();
+    if (operationId !== this.currentOperationId) return;
+
+    const isGoogleVideo = audioUrl.includes('googlevideo.com');
+    if (isGoogleVideo) {
+      // Direct GoogleVideo links require strict iOS User-Agent headers which ExoPlayer/RNTP strips on Android.
+      // Playing with expo-av natively passes the User-Agent headers, preventing 403 Forbidden!
+      return this.playWithExpoAv(audioUrl, track, nextTrack, repeatMode);
+    }
+
+    if (this.useNativeTrackPlayer) {
+      try {
+        await TrackPlayer.reset();
+        if (operationId !== this.currentOperationId) return;
+
+        const currentTrackId = track?.youtubeId || (track as any)?.id || `track-${Date.now()}`;
+        const trackTitle = track?.title || 'Unknown Title';
+        const trackArtist = track?.artist || 'Doga Pure Audio';
+        const localArt = DownloadService.getLocalArtworkUri(currentTrackId);
+        const trackArtwork = localArt || track?.thumbnailUrl || undefined;
+        const trackDuration = track?.duration || 0;
+
+        const currentTrackItem: any = {
+          id: currentTrackId,
+          url: audioUrl,
+          title: trackTitle,
+          artist: trackArtist,
+          artwork: trackArtwork,
+          duration: trackDuration,
+        };
+
+        const tracksToAdd: any[] = [currentTrackItem];
+
+        // Register next track so Android Notification & Lock Screen shows the Next button >>|
+        if (nextTrack) {
+          const nextTrackId =
+            nextTrack.youtubeId ||
+            (nextTrack as any)?.id ||
+            `next-${Date.now()}`;
+          const localUri = DownloadService.getLocalUri(nextTrackId);
+          const nextArt = DownloadService.getLocalArtworkUri(nextTrackId);
+          tracksToAdd.push({
+            id: nextTrackId,
+            url: localUri || audioUrl,
+            title: nextTrack.title || 'Next Track',
+            artist: nextTrack.artist || 'Doga Pure Audio',
+            artwork: nextArt || nextTrack.thumbnailUrl || undefined,
+            duration: nextTrack.duration || 0,
+          });
+        }
+
+        await TrackPlayer.add(tracksToAdd);
+
+        const tpMode =
+          repeatMode === 'one'
+            ? RepeatMode.Track
+            : repeatMode === 'all'
+            ? RepeatMode.Queue
+            : RepeatMode.Off;
+        await TrackPlayer.setRepeatMode(tpMode);
+
+        if (operationId !== this.currentOperationId) return;
+        await TrackPlayer.play();
+        this.isPlaying = true;
+        console.log('[AudioEngine] TrackPlayer playing with MediaStyle notification and Next button');
+        return;
+      } catch (err) {
+        console.warn('[AudioEngine] TrackPlayer play error, trying fallback to expo-av:', err);
+      }
+    }
+
+    return this.playWithExpoAv(audioUrl, track, nextTrack, repeatMode);
   }
 
   async resume() {

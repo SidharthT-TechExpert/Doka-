@@ -11,7 +11,6 @@ import {
   Share,
   TextInput,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import {
   ListPlus,
@@ -180,7 +179,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
       await DownloadService.downloadTrack(track);
       showFeedback('Saved for offline playback');
     } catch (e: any) {
-      Alert.alert('Download Error', e.message || 'Could not download track');
+      showFeedback(e.message || 'Download failed');
     }
   };
 
@@ -220,7 +219,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
     } catch (err: any) {
       // Revert state if failed
       setPlaylistTrackMap((prev) => ({ ...prev, [playlist._id]: isCurrentlyIn }));
-      Alert.alert('Playlist Update Failed', err.response?.data?.message || err.message);
+      showFeedback('Playlist update failed');
     }
   };
 
@@ -228,7 +227,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
   const handleCreateNewPlaylist = async () => {
     const title = newPlaylistTitle.trim();
     if (!title) {
-      Alert.alert('Error', 'Please enter a playlist name.');
+      showFeedback('Please enter playlist name');
       return;
     }
 
@@ -243,7 +242,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
         showFeedback(`Created and added to "${title}"`);
       }
     } catch (err: any) {
-      Alert.alert('Create Playlist Failed', err.response?.data?.message || err.message);
+      showFeedback('Could not create playlist');
     } finally {
       setCreatingPlaylist(false);
     }
@@ -278,7 +277,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
       }
       showFeedback('Track removed from playlist');
     } catch (err: any) {
-      Alert.alert('Error', err.response?.data?.message || err.message);
+      showFeedback('Failed to remove track');
     }
   };
 

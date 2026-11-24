@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { MusicApi, PlaylistData } from '../api/client';
 import { X, DownloadCloud } from 'lucide-react-native';
@@ -26,10 +25,12 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
 }) => {
   const [url, setUrl] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleImport = async () => {
+    setErrorMsg(null);
     if (!url.trim()) {
-      Alert.alert('Empty Input', 'Please paste a Spotify or YouTube link (Playlist, Album, or Track).');
+      setErrorMsg('Please paste a Spotify or YouTube link.');
       return;
     }
 
@@ -37,11 +38,11 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
     try {
       const playlist = await MusicApi.importPlaylist(url.trim());
       setUrl('');
+      setErrorMsg(null);
       onSuccess(playlist);
       onClose();
     } catch (err: any) {
-      Alert.alert(
-        'Import Failed',
+      setErrorMsg(
         err.response?.data?.message || err.message || 'Could not import playlist. Check the URL.',
       );
     } finally {
@@ -74,10 +75,17 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
             placeholder="Paste Spotify or YouTube link..."
             placeholderTextColor={colors.textMuted}
             value={url}
-            onChangeText={setUrl}
+            onChangeText={(t) => {
+              setUrl(t);
+              if (errorMsg) setErrorMsg(null);
+            }}
             autoCapitalize="none"
             autoCorrect={false}
           />
+
+          {errorMsg ? (
+            <Text style={styles.errorText}>{errorMsg}</Text>
+          ) : null}
 
           <TouchableOpacity
             style={[styles.importButton, loading && styles.disabledButton]}
@@ -152,6 +160,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     marginBottom: 20,
+  },
+  errorText: {
+    color: '#FF4D4D',
+    fontSize: 12.5,
+    marginTop: -12,
+    marginBottom: 16,
+    paddingHorizontal: 4,
   },
   importButton: {
     backgroundColor: colors.primary,

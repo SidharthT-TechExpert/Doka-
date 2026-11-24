@@ -10,7 +10,6 @@ import {
   ActivityIndicator,
   StatusBar,
   Platform,
-  Alert,
   Share,
   PanResponder,
   Animated,
@@ -19,6 +18,8 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
+import { PlaylistActionModal, PlaylistActionOption } from '../components/PlaylistActionModal';
+import { DarkConfirmModal } from '../components/DarkConfirmModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import {
@@ -45,6 +46,33 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const [downloadProgress, setDownloadProgress] = useState('');
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [scrollEnabled, setScrollEnabled] = useState(true);
+
+  // Dark Theme Action Modal & Confirmation State
+  const [actionModalVisible, setActionModalVisible] = useState(false);
+  const [actionModalConfig, setActionModalConfig] = useState<{
+    title: string;
+    subtitle?: string;
+    iconType?: 'downloads' | 'liked' | 'playlist';
+    options: PlaylistActionOption[];
+  }>({ title: '', options: [] });
+
+  const [confirmModalVisible, setConfirmModalVisible] = useState(false);
+  const [confirmModalConfig, setConfirmModalConfig] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    isDestructive?: boolean;
+    onConfirm: () => void;
+  }>({ title: '', message: '', onConfirm: () => {} });
+
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((cur) => (cur === msg ? null : cur));
+    }, 2200);
+  }, []);
 
   const playlistRef = useRef(playlist);
   playlistRef.current = playlist;
@@ -241,127 +269,149 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const handlePlaylistMore = async () => {
     if (!playlist) return;
 
-    // 1. Downloaded Music Page Header 3-Dots Logic
+    // 1. Downloaded Music Page Header 3-Dots Logic (Pure AMOLED Dark Theme)
     if (playlistId === 'downloaded-tracks') {
       const storageSize = await DownloadService.getStorageSizeFormatted();
       const trackCount = playlist.tracks?.length || 0;
-      Alert.alert(
-        'Downloaded Music',
-        `Offline Storage: ${storageSize} • ${trackCount} songs offline`,
-        [
+
+      setActionModalConfig({
+        title: 'Downloaded Music',
+        subtitle: `Offline Storage: ${storageSize} • ${trackCount} songs offline`,
+        iconType: 'downloads',
+        options: [
           {
-            text: 'Add All to Queue',
+            id: 'queue-all',
+            label: 'Add All to Queue',
+            icon: 'queue',
             onPress: () => {
               if (playlist.tracks && playlist.tracks.length > 0) {
                 playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
-                Alert.alert('Queue Updated', `Added ${playlist.tracks.length} offline songs to queue.`);
+                showToast(`Added ${playlist.tracks.length} offline songs to queue`);
               }
             },
           },
           {
-            text: 'Delete All Downloads',
-            style: 'destructive',
+            id: 'delete-all',
+            label: 'Delete All Downloads',
+            icon: 'delete',
+            isDestructive: true,
             onPress: () => {
-              Alert.alert(
-                'Delete All Downloads',
-                `Are you sure you want to delete all ${trackCount} offline songs? This will free up ${storageSize} on your device.`,
-                [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Delete All',
-                    style: 'destructive',
-                    onPress: async () => {
-                      await DownloadService.removeAllDownloads();
-                      await loadPlaylist();
-                    },
-                  },
-                ],
-              );
+              setConfirmModalConfig({
+                title: 'Delete All Downloads',
+                message: `Are you sure you want to delete all ${trackCount} offline songs? This will free up ${storageSize} on your device.`,
+                confirmLabel: 'Delete All',
+                isDestructive: true,
+                onConfirm: async () => {
+                  await DownloadService.removeAllDownloads();
+                  await loadPlaylist();
+                  showToast('All offline downloads removed');
+                },
+              });
+              setConfirmModalVisible(true);
             },
           },
-          { text: 'Cancel', style: 'cancel' },
         ],
-      );
+      });
+      setActionModalVisible(true);
       return;
     }
 
-    // 2. Liked Songs Page Header 3-Dots Logic
+    // 2. Liked Songs Page Header 3-Dots Logic (Pure AMOLED Dark Theme)
     if (playlistId === 'liked-songs') {
       const trackCount = playlist.tracks?.length || 0;
-      Alert.alert(
-        'Liked Songs',
-        `${trackCount} favorite tracks • Auto-Playlist`,
-        [
-          {
-            text: allDownloaded ? 'All Songs Downloaded' : 'Download All Liked Songs',
-            onPress: () => {
-              if (!allDownloaded) {
-                handleDownloadPlaylist();
-              }
-            },
+
+      const options: PlaylistActionOption[] = [];
+
+      if (!allDownloaded && trackCount > 0) {
+        options.push({
+          id: 'download-all',
+          label: 'Download All Liked Songs',
+          icon: 'download',
+          onPress: () => {
+            handleDownloadPlaylist();
           },
-          {
-            text: 'Add All to Queue',
-            onPress: () => {
-              if (playlist.tracks && playlist.tracks.length > 0) {
-                playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
-                Alert.alert('Queue Updated', `Added ${playlist.tracks.length} liked songs to queue.`);
-              }
+        });
+      }
+
+      options.push({
+        id: 'queue-all',
+        label: 'Add All to Queue',
+        icon: 'queue',
+        onPress: () => {
+          if (playlist.tracks && playlist.tracks.length > 0) {
+            playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
+            showToast(`Added ${playlist.tracks.length} liked songs to queue`);
+          }
+        },
+      });
+
+      options.push({
+        id: 'share',
+        label: 'Share Liked Songs',
+        icon: 'share',
+        onPress: async () => {
+          try {
+            await Share.share({
+              message: `Check out my ${trackCount} favorite songs on Doga Music!`,
+            });
+          } catch {}
+        },
+      });
+
+      options.push({
+        id: 'clear-all',
+        label: 'Clear All Liked Songs',
+        icon: 'clear',
+        isDestructive: true,
+        onPress: () => {
+          setConfirmModalConfig({
+            title: 'Clear Liked Songs',
+            message:
+              'Are you sure you want to remove all songs from your Liked Songs? (Offline downloaded files will not be deleted)',
+            confirmLabel: 'Clear All',
+            isDestructive: true,
+            onConfirm: async () => {
+              usePlayerStore.getState().clearLikedTracks();
+              await loadPlaylist();
+              showToast('Liked songs cleared');
             },
-          },
-          {
-            text: 'Clear All Liked Songs',
-            style: 'destructive',
-            onPress: () => {
-              Alert.alert(
-                'Clear Liked Songs',
-                'Are you sure you want to remove all songs from your Liked Songs? (Offline downloaded files will not be deleted)',
-                [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Clear All',
-                    style: 'destructive',
-                    onPress: async () => {
-                      usePlayerStore.getState().clearLikedTracks();
-                      await loadPlaylist();
-                    },
-                  },
-                ],
-              );
-            },
-          },
-          {
-            text: 'Share',
-            onPress: async () => {
-              try {
-                await Share.share({
-                  message: `Check out my ${trackCount} favorite songs on Doga Music!`,
-                });
-              } catch {}
-            },
-          },
-          { text: 'Cancel', style: 'cancel' },
-        ],
-      );
+          });
+          setConfirmModalVisible(true);
+        },
+      });
+
+      setActionModalConfig({
+        title: 'Liked Songs',
+        subtitle: `${trackCount} favorite tracks • Auto-Playlist`,
+        iconType: 'liked',
+        options,
+      });
+      setActionModalVisible(true);
       return;
     }
 
-    // 3. Normal / Custom Playlists Header 3-Dots Logic
-    Alert.alert(
-      playlist.title,
-      `${playlist.tracks?.length || 0} songs`,
-      [
+    // 3. Normal / Custom Playlists Header 3-Dots Logic (Pure AMOLED Dark Theme)
+    const trackCount = playlist.tracks?.length || 0;
+    setActionModalConfig({
+      title: playlist.title,
+      subtitle: `${trackCount} songs`,
+      iconType: 'playlist',
+      options: [
         {
-          text: 'Add All to Queue',
+          id: 'queue-all',
+          label: 'Add All to Queue',
+          icon: 'queue',
           onPress: () => {
             if (playlist.tracks && playlist.tracks.length > 0) {
               playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
-              Alert.alert('Queue Updated', `Added ${playlist.tracks.length} songs to queue.`);
+              showToast(`Added ${playlist.tracks.length} songs to queue`);
             }
           },
         },
         {
-          text: 'Share Playlist',
+          id: 'share-playlist',
+          label: 'Share Playlist',
+          icon: 'share',
           onPress: async () => {
             try {
               await Share.share({
@@ -371,33 +421,31 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           },
         },
         {
-          text: 'Delete Playlist',
-          style: 'destructive',
+          id: 'delete-playlist',
+          label: 'Delete Playlist',
+          icon: 'delete',
+          isDestructive: true,
           onPress: () => {
-            Alert.alert(
-              'Delete Playlist',
-              `Are you sure you want to delete "${playlist.title}"?`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Delete',
-                  style: 'destructive',
-                  onPress: async () => {
-                    try {
-                      await MusicApi.deletePlaylist(playlistId);
-                      navigation.goBack();
-                    } catch (e: any) {
-                      Alert.alert('Error', e.message || 'Could not delete playlist');
-                    }
-                  },
-                },
-              ],
-            );
+            setConfirmModalConfig({
+              title: 'Delete Playlist',
+              message: `Are you sure you want to delete "${playlist.title}"?`,
+              confirmLabel: 'Delete',
+              isDestructive: true,
+              onConfirm: async () => {
+                try {
+                  await MusicApi.deletePlaylist(playlistId);
+                  navigation.goBack();
+                } catch (e: any) {
+                  showToast('Could not delete playlist');
+                }
+              },
+            });
+            setConfirmModalVisible(true);
           },
         },
-        { text: 'Cancel', style: 'cancel' },
       ],
-    );
+    });
+    setActionModalVisible(true);
   };
 
   const tracks = playlist?.tracks || [];
@@ -567,6 +615,36 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       />
+
+      {/* AMOLED Dark Theme Header Options Modal */}
+      <PlaylistActionModal
+        visible={actionModalVisible}
+        title={actionModalConfig.title}
+        subtitle={actionModalConfig.subtitle}
+        iconType={actionModalConfig.iconType}
+        options={actionModalConfig.options}
+        onClose={() => setActionModalVisible(false)}
+      />
+
+      {/* AMOLED Dark Theme Destructive Confirmation Dialog */}
+      <DarkConfirmModal
+        visible={confirmModalVisible}
+        title={confirmModalConfig.title}
+        message={confirmModalConfig.message}
+        confirmLabel={confirmModalConfig.confirmLabel}
+        cancelLabel={confirmModalConfig.cancelLabel}
+        isDestructive={confirmModalConfig.isDestructive}
+        onConfirm={confirmModalConfig.onConfirm}
+        onCancel={() => setConfirmModalVisible(false)}
+      />
+
+      {/* Sleek Floating AMOLED Dark Toast Notification */}
+      {toastMessage ? (
+        <View style={styles.toastContainer} pointerEvents="none">
+          <CheckCircle2 size={16} color={colors.primary} />
+          <Text style={styles.toastText}>{toastMessage}</Text>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 };
@@ -709,5 +787,30 @@ const styles = StyleSheet.create({
   errorText: {
     color: colors.textSecondary,
     fontSize: 16,
+  },
+  toastContainer: {
+    position: 'absolute',
+    bottom: 95,
+    alignSelf: 'center',
+    backgroundColor: '#161A17',
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.35)',
+    borderRadius: radii.full,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 8,
+    zIndex: 9999,
+  },
+  toastText: {
+    color: colors.textPrimary,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
 });

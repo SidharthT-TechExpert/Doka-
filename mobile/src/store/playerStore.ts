@@ -129,6 +129,41 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     onPrevious: () => get().previousTrack(),
   });
 
+  // Auto-recovery for playback errors (ExoPlayer 403, broken streams, network drops)
+  AudioService.setOnPlaybackError(async (error) => {
+    console.warn('[PlayerStore] Playback error encountered, initiating auto-recovery:', error);
+    const { currentTrack, queue, repeatMode } = get();
+    if (!currentTrack) return;
+    const trackId = getTrackIdentifier(currentTrack);
+    if (!trackId) return;
+
+    // 1. First fallback: attempt backend proxy stream
+    try {
+      const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
+      console.log('[PlayerStore] Attempting auto-recovery via backend proxy:', proxyUrl);
+      await AudioService.playStream(proxyUrl, currentTrack, undefined, repeatMode);
+      set({ isPlaying: true, isLoading: false });
+      return;
+    } catch (proxyErr) {
+      console.warn('[PlayerStore] Auto-recovery proxy attempt failed:', proxyErr);
+    }
+
+    // 2. Second fallback: attempt expo-av with fresh direct stream
+    try {
+      const directUrl = await MusicApi.getDirectAudioUrl(trackId, true);
+      if (directUrl) {
+        console.log('[PlayerStore] Attempting auto-recovery via expo-av with direct stream:', directUrl);
+        await AudioService.playWithExpoAv(directUrl, currentTrack, undefined, repeatMode);
+        set({ isPlaying: true, isLoading: false });
+        return;
+      }
+    } catch (expoErr) {
+      console.warn('[PlayerStore] Auto-recovery expo-av attempt failed:', expoErr);
+    }
+
+    set({ isPlaying: false, isLoading: false });
+  });
+
   return {
     currentTrack: null,
     queue: [],
