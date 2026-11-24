@@ -692,10 +692,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     moveUpcomingTrackToTop: (trackOrIndex: number | TrackData | string) => {
-      const { queue, currentTrack } = get();
+      const { queue, currentIndex, currentTrack } = get();
       if (!currentTrack) return;
-      const curIdx = getTrackIndex(queue, currentTrack);
-      if (curIdx < 0) return;
+      let curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) curIdx = currentIndex >= 0 ? currentIndex : 0;
       let upcomingIdx = -1;
       if (typeof trackOrIndex === 'number') {
         upcomingIdx = trackOrIndex;
@@ -709,10 +709,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     removeUpcomingTrack: (trackOrIndex: number | TrackData | string) => {
-      const { queue, currentTrack } = get();
+      const { queue, currentIndex, currentTrack } = get();
       if (!currentTrack) return;
-      const curIdx = getTrackIndex(queue, currentTrack);
-      if (curIdx < 0) return;
+      let curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) curIdx = currentIndex >= 0 ? currentIndex : 0;
       let actualIndex = -1;
       if (typeof trackOrIndex === 'number') {
         actualIndex = curIdx + 1 + trackOrIndex;
@@ -729,11 +729,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     reorderUpcomingTrack: (upcomingIndex: number, direction: 'up' | 'down') => {
-      const { queue, originalQueue, currentTrack } = get();
+      const { queue, originalQueue, currentIndex, currentTrack } = get();
       if (!currentTrack || queue.length <= 1) return;
 
-      const curIdx = getTrackIndex(queue, currentTrack);
-      if (curIdx < 0) return;
+      let curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) curIdx = currentIndex >= 0 ? currentIndex : 0;
 
       const actualIndex = curIdx + 1 + upcomingIndex;
       const targetIndex = direction === 'up' ? actualIndex - 1 : actualIndex + 1;
@@ -759,11 +759,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     reorderUpcomingTrackRange: (fromUpcomingIdx: number, toUpcomingIdx: number) => {
-      const { queue, originalQueue, currentTrack } = get();
+      const { queue, originalQueue, currentIndex, currentTrack } = get();
       if (!currentTrack || queue.length <= 1) return;
 
-      const curIdx = getTrackIndex(queue, currentTrack);
-      if (curIdx < 0) return;
+      let curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) curIdx = currentIndex >= 0 ? currentIndex : 0;
 
       const actualFrom = curIdx + 1 + fromUpcomingIdx;
       const actualTo = curIdx + 1 + toUpcomingIdx;
