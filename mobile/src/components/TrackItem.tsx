@@ -196,7 +196,7 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
   }, [track, playlistId, onTrackRemoved]);
 
   return (
-    <AnimatedTouchable
+    <Animated.View
       style={[
         styles.container,
         isCurrent && styles.activeContainer,
@@ -204,9 +204,6 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
         isDragging && styles.containerDragging,
         style,
       ]}
-      activeOpacity={0.7}
-      delayPressIn={0}
-      onPress={handleItemPress}
     >
       {/* Active Track Left Indicator Bar */}
       {isCurrent && <View style={styles.activeBar} />}
@@ -223,65 +220,73 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
         </View>
       )}
 
-      {/* Album Artwork or Index */}
-      <View style={styles.artworkWrapper}>
-        {imageSource ? (
-          <Image
-            source={imageSource}
-            style={styles.thumbnail}
-            onError={() => setImageErrorLevel((prev: number) => prev + 1)}
-          />
-        ) : typeof index === 'number' ? (
-          <View style={styles.indexBox}>
-            <Text style={[styles.indexText, isCurrent && styles.activeText]}>
-              {index + 1}
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.fallbackBox}>
-            <Music size={20} color={colors.textMuted} />
-          </View>
-        )}
-
-        {/* YouTube style duration overlay on thumbnail */}
-        {track.durationFormatted ? (
-          <View style={styles.thumbDurationBadge}>
-            <Text style={styles.thumbDurationText}>{track.durationFormatted}</Text>
-          </View>
-        ) : null}
-
-        {/* Live Audio Waves / Playing Overlay */}
-        {isCurrent && (
-          <View style={styles.playingOverlay}>
-            {isCurrentLoading ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : isCurrentPlaying ? (
-              <Volume2 size={16} color={colors.primary} strokeWidth={2.8} />
-            ) : null}
-          </View>
-        )}
-      </View>
-
-      {/* Track Metadata Info */}
-      <View style={styles.infoContainer}>
-        <Text
-          style={[styles.title, isCurrent && styles.activeTitle]}
-          numberOfLines={1}
-        >
-          {cleanTitle}
-        </Text>
-        <View style={styles.metaRow}>
-          {isDownloaded && (
-            <View style={styles.offlineBadge}>
-              <CheckCircle2 size={10} color={colors.primary} />
-              <Text style={styles.offlineBadgeText}>Offline</Text>
+      {/* Primary Track Content Pressable (Plays/Toggles Track) */}
+      <TouchableOpacity
+        style={styles.contentPressable}
+        activeOpacity={0.7}
+        delayPressIn={0}
+        onPress={handleItemPress}
+      >
+        {/* Album Artwork or Index */}
+        <View style={styles.artworkWrapper}>
+          {imageSource ? (
+            <Image
+              source={imageSource}
+              style={styles.thumbnail}
+              onError={() => setImageErrorLevel((prev: number) => prev + 1)}
+            />
+          ) : typeof index === 'number' ? (
+            <View style={styles.indexBox}>
+              <Text style={[styles.indexText, isCurrent && styles.activeText]}>
+                {index + 1}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.fallbackBox}>
+              <Music size={20} color={colors.textMuted} />
             </View>
           )}
-          <Text style={styles.artist} numberOfLines={1}>
-            {track.artist || 'Unknown Artist'}
-          </Text>
+
+          {/* YouTube style duration overlay on thumbnail */}
+          {track.durationFormatted ? (
+            <View style={styles.thumbDurationBadge}>
+              <Text style={styles.thumbDurationText}>{track.durationFormatted}</Text>
+            </View>
+          ) : null}
+
+          {/* Live Audio Waves / Playing Overlay */}
+          {isCurrent && (
+            <View style={styles.playingOverlay}>
+              {isCurrentLoading ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : isCurrentPlaying ? (
+                <Volume2 size={16} color={colors.primary} strokeWidth={2.8} />
+              ) : null}
+            </View>
+          )}
         </View>
-      </View>
+
+        {/* Track Metadata Info */}
+        <View style={styles.infoContainer}>
+          <Text
+            style={[styles.title, isCurrent && styles.activeTitle]}
+            numberOfLines={1}
+          >
+            {cleanTitle}
+          </Text>
+          <View style={styles.metaRow}>
+            {isDownloaded && (
+              <View style={styles.offlineBadge}>
+                <CheckCircle2 size={10} color={colors.primary} />
+                <Text style={styles.offlineBadgeText}>Offline</Text>
+              </View>
+            )}
+            <Text style={styles.artist} numberOfLines={1}>
+              {track.artist || 'Unknown Artist'}
+            </Text>
+          </View>
+        </View>
+      </TouchableOpacity>
 
       {/* Actions: Streamlined YouTube Music style 3-dot More button */}
       <TouchableOpacity
@@ -292,7 +297,7 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
       >
         <MoreVertical size={18} color={colors.textSecondary} />
       </TouchableOpacity>
-    </AnimatedTouchable>
+    </Animated.View>
   );
 };
 
@@ -324,6 +329,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     marginVertical: 2,
     height: 64,
+  },
+  contentPressable: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   activeContainer: {
     backgroundColor: 'rgba(25, 198, 106, 0.08)',
@@ -431,12 +441,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dragHandleWrapper: {
-    width: 34,
-    height: 52,
+    width: 42,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 6,
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
   },
   dragBar: {
     width: 18,

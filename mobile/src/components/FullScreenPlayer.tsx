@@ -154,7 +154,7 @@ const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
   const uri = localArtwork || (imgErr && fallback ? fallback : (track.thumbnailUrl || fallback));
 
   return (
-    <AnimatedQueueTouchable
+    <Animated.View
       style={[
         styles.queueRow,
         isActive && styles.queueRowActive,
@@ -162,46 +162,50 @@ const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
         isDragging && styles.queueRowDragging,
         animatedStyle,
       ]}
-      activeOpacity={0.75}
-      delayPressIn={0}
-      onPress={onPress}
     >
-      {/* Left Indicator: Volume Wave if active, else Queue Index Number */}
-      {isActive ? (
-        <View style={styles.queueIndexWrapper}>
-          <Volume2 size={16} color={colors.primary} />
-        </View>
-      ) : typeof index === 'number' ? (
-        <View style={styles.queueIndexWrapper}>
-          <Text style={styles.queueIndexText}>{index}</Text>
-        </View>
-      ) : null}
-
-      {/* Thumbnail with duration badge (Video 2 style) */}
-      <View style={styles.queueThumbWrapper}>
-        {uri ? (
-          <Image source={{ uri }} style={styles.queueThumb} onError={() => setImgErr(true)} />
-        ) : (
-          <View style={styles.queueThumbFallback}>
-            <Music2 size={16} color={colors.textMuted} />
+      <TouchableOpacity
+        style={styles.queueMainPressable}
+        activeOpacity={0.75}
+        delayPressIn={0}
+        onPress={onPress}
+      >
+        {/* Left Indicator: Volume Wave if active, else Queue Index Number */}
+        {isActive ? (
+          <View style={styles.queueIndexWrapper}>
+            <Volume2 size={16} color={colors.primary} />
           </View>
-        )}
-        {track.durationFormatted ? (
-          <View style={styles.thumbDurationBadge}>
-            <Text style={styles.thumbDurationText}>{track.durationFormatted}</Text>
+        ) : typeof index === 'number' ? (
+          <View style={styles.queueIndexWrapper}>
+            <Text style={styles.queueIndexText}>{index}</Text>
           </View>
         ) : null}
-      </View>
 
-      {/* Track Info */}
-      <View style={styles.queueInfo}>
-        <Text style={[styles.queueTitle, isActive && styles.queueTitleActive]} numberOfLines={1}>
-          {track.title}
-        </Text>
-        <Text style={styles.queueArtist} numberOfLines={1}>
-          {track.artist || 'Doga Pure Audio'}
-        </Text>
-      </View>
+        {/* Thumbnail with duration badge (Video 2 style) */}
+        <View style={styles.queueThumbWrapper}>
+          {uri ? (
+            <Image source={{ uri }} style={styles.queueThumb} onError={() => setImgErr(true)} />
+          ) : (
+            <View style={styles.queueThumbFallback}>
+              <Music2 size={16} color={colors.textMuted} />
+            </View>
+          )}
+          {track.durationFormatted ? (
+            <View style={styles.thumbDurationBadge}>
+              <Text style={styles.thumbDurationText}>{track.durationFormatted}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* Track Info */}
+        <View style={styles.queueInfo}>
+          <Text style={[styles.queueTitle, isActive && styles.queueTitleActive]} numberOfLines={1}>
+            {track.title}
+          </Text>
+          <Text style={styles.queueArtist} numberOfLines={1}>
+            {track.artist || 'Doga Pure Audio'}
+          </Text>
+        </View>
+      </TouchableOpacity>
 
       {/* Options Menu Button */}
       {onMorePress && (
@@ -225,7 +229,7 @@ const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
           <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
         </View>
       )}
-    </AnimatedQueueTouchable>
+    </Animated.View>
   );
 };
 
@@ -1467,6 +1471,11 @@ const styles = StyleSheet.create({
     marginVertical: 2,
     height: 64,
   },
+  queueMainPressable: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   queueRowActive: {
     backgroundColor: 'rgba(25, 198, 106, 0.12)',
     borderWidth: 1,
@@ -1550,11 +1559,12 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   queueDragHandle: {
-    width: 32,
-    height: 48,
+    width: 44,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 4,
+    marginLeft: 2,
+    paddingHorizontal: 4,
   },
   queueMoreBtn: {
     padding: 8,
