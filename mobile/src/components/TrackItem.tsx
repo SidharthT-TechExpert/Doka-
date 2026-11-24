@@ -51,7 +51,11 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
 
   const [isDownloaded, setIsDownloaded] = useState(() => DownloadService.isDownloaded(trackId));
   const [isDownloading, setIsDownloading] = useState(false);
-  const [imageError, setImageError] = useState(false);
+  const [imageErrorLevel, setImageErrorLevel] = useState(0);
+
+  useEffect(() => {
+    setImageErrorLevel(0);
+  }, [trackId]);
 
   const optimizeThumbnailUrl = (url?: string): string | undefined => {
     if (!url) return undefined;
@@ -62,17 +66,25 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   };
 
   const localArtworkUri = isDownloaded ? DownloadService.getLocalArtworkUri(trackId) : null;
-  const fallbackUri = trackId ? `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` : null;
   const optimizedRemote = optimizeThumbnailUrl(track.thumbnailUrl);
-  const imageSource = localArtworkUri
-    ? { uri: localArtworkUri }
-    : imageError && fallbackUri
-      ? { uri: fallbackUri, cache: 'force-cache' as const }
-      : optimizedRemote
-        ? { uri: optimizedRemote, cache: 'force-cache' as const }
-        : fallbackUri
-          ? { uri: fallbackUri, cache: 'force-cache' as const }
-          : null;
+
+  const getImageSource = () => {
+    if (localArtworkUri && imageErrorLevel === 0) {
+      return { uri: localArtworkUri };
+    }
+    if (imageErrorLevel === 0 && optimizedRemote) {
+      return { uri: optimizedRemote, cache: 'force-cache' as const };
+    }
+    if (imageErrorLevel <= 1 && trackId) {
+      return { uri: `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`, cache: 'force-cache' as const };
+    }
+    if (imageErrorLevel <= 2 && trackId) {
+      return { uri: `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`, cache: 'force-cache' as const };
+    }
+    return null;
+  };
+
+  const imageSource = getImageSource();
 
   useEffect(() => {
     setIsDownloaded(DownloadService.isDownloaded(trackId));
@@ -142,7 +154,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
           <Image
             source={imageSource}
             style={styles.thumbnail}
-            onError={() => setImageError(true)}
+            onError={() => setImageErrorLevel((prev: number) => prev + 1)}
           />
         ) : typeof index === 'number' ? (
           <View style={styles.indexBox}>

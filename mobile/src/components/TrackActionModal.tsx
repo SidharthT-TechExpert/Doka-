@@ -140,7 +140,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
 
   if (!track) return null;
 
-  const fallbackThumb = trackId ? `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` : null;
+  const fallbackThumb = trackId ? `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg` : null;
   const thumbUri = imgErr && fallbackThumb ? fallbackThumb : (track.thumbnailUrl || fallbackThumb);
 
   // 1. Play Next Action

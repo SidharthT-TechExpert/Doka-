@@ -204,6 +204,35 @@ export const FullScreenPlayer: React.FC = () => {
   const trackId = currentTrack ? getTrackIdentifier(currentTrack) : '';
   const isLiked = likedTrackIds.includes(trackId);
 
+  // Artwork multi-tier fallback error level
+  const [artworkErrorLevel, setArtworkErrorLevel] = useState(0);
+
+  useEffect(() => {
+    setArtworkErrorLevel(0);
+  }, [trackId]);
+
+  const getArtworkUri = (): string | null => {
+    if (!currentTrack) return null;
+    const local = DownloadService.getLocalArtworkUri(trackId);
+    if (local && artworkErrorLevel === 0) return local;
+
+    const rawRemote = currentTrack.thumbnailUrl;
+    if (artworkErrorLevel === 0 && rawRemote) {
+      return rawRemote;
+    }
+    // Level 1: try guaranteed hqdefault if rawRemote was maxresdefault or failed
+    if (artworkErrorLevel <= 1 && trackId) {
+      return `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`;
+    }
+    // Level 2: try mqdefault
+    if (artworkErrorLevel <= 2 && trackId) {
+      return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
+    }
+    return null;
+  };
+
+  const artworkUri = getArtworkUri();
+
   // Fetch lyrics when lyrics tab is selected
   useEffect(() => {
     if (trackId && activeTab === 'lyrics') {
@@ -460,17 +489,22 @@ export const FullScreenPlayer: React.FC = () => {
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* Main Album Artwork (offline-aware) */}
+              {/* Main Album Artwork (offline-aware with multi-tier fallback) */}
               <View style={styles.artworkContainer}>
-                <Image
-                  source={
-                    DownloadService.getLocalArtworkUri(trackId)
-                      ? { uri: DownloadService.getLocalArtworkUri(trackId)! }
-                      : { uri: currentTrack.thumbnailUrl }
-                  }
-                  style={styles.artwork}
-                  resizeMode="cover"
-                />
+                {artworkUri ? (
+                  <Image
+                    source={{ uri: artworkUri, cache: 'force-cache' as const }}
+                    style={styles.artwork}
+                    resizeMode="cover"
+                    onError={() => {
+                      setArtworkErrorLevel((prev: number) => prev + 1);
+                    }}
+                  />
+                ) : (
+                  <View style={[styles.artwork, styles.artworkFallback]}>
+                    <Music2 size={68} color={colors.textSecondary} />
+                  </View>
+                )}
               </View>
 
               {/* Track Metadata & Direct Audio Badge */}
@@ -1002,6 +1036,11 @@ const styles = StyleSheet.create({
   artwork: {
     width: '100%',
     height: '100%',
+  },
+  artworkFallback: {
+    backgroundColor: '#1E2620',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   metadataContainer: {
     flexDirection: 'row',

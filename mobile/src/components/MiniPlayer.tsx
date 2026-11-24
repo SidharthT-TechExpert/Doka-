@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from 'react-native';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
@@ -36,9 +36,25 @@ export const MiniPlayer: React.FC = () => {
   const trackId = currentTrack.youtubeId || (currentTrack as any).id;
   const isLiked = likedTrackIds.includes(trackId);
 
-  // Use locally cached artwork for offline support
-  const localArtwork = DownloadService.getLocalArtworkUri(trackId);
-  const artworkUri = localArtwork || currentTrack.thumbnailUrl;
+  // Artwork fallback error state
+  const [imgErrorLevel, setImgErrorLevel] = useState(0);
+
+  useEffect(() => {
+    setImgErrorLevel(0);
+  }, [trackId]);
+
+  const getArtworkUri = (): string | null => {
+    const local = DownloadService.getLocalArtworkUri(trackId);
+    if (local && imgErrorLevel === 0) return local;
+
+    const rawRemote = currentTrack.thumbnailUrl;
+    if (imgErrorLevel === 0 && rawRemote) return rawRemote;
+    if (imgErrorLevel <= 1 && trackId) return `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`;
+    if (imgErrorLevel <= 2 && trackId) return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
+    return null;
+  };
+
+  const artworkUri = getArtworkUri();
 
   return (
     <View style={styles.container}>
@@ -51,11 +67,12 @@ export const MiniPlayer: React.FC = () => {
         delayPressIn={0}
         onPress={() => setFullScreen(true)}
       >
-        {/* Album Artwork (offline-aware) */}
+        {/* Album Artwork (offline-aware with multi-tier fallback) */}
         {artworkUri ? (
           <Image
-            source={localArtwork ? { uri: artworkUri } : { uri: artworkUri, cache: 'force-cache' as const }}
+            source={{ uri: artworkUri, cache: 'force-cache' as const }}
             style={styles.thumbnail}
+            onError={() => setImgErrorLevel((prev: number) => prev + 1)}
           />
         ) : (
           <View style={styles.thumbnailFallback}>

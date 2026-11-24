@@ -788,7 +788,7 @@ export class YoutubeService implements OnModuleInit {
               item.shortBylineText?.simpleText ||
               'Various Artists';
             const rawThumb = item.thumbnail?.thumbnails?.slice(-1)[0]?.url;
-            let thumb = `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`;
+            let thumb = `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
             if (rawThumb && rawThumb.includes('googleusercontent.com')) {
               thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
             }
@@ -861,7 +861,7 @@ export class YoutubeService implements OnModuleInit {
             artist = (item.author as any).name;
           }
 
-          let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+          let thumb = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
           const images = (item as any).content_image?.image;
           if (images && images.length > 0) {
             const rawUrl = images[0].url;
@@ -930,7 +930,7 @@ export class YoutubeService implements OnModuleInit {
                 item.shortBylineText?.runs?.[0]?.text ||
                 item.shortBylineText?.simpleText ||
                 'Various Artists';
-              let thumb = `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`;
+              let thumb = `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
               const durText =
                 item.lengthText?.simpleText || item.lengthText?.runs?.[0]?.text || '3:30';
 
@@ -1059,7 +1059,7 @@ export class YoutubeService implements OnModuleInit {
           const duration = item.duration?.seconds || 0;
           if (duration > 900) continue;
 
-          let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+          let thumb = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
           const rawThumb = item.thumbnail?.contents?.[0]?.url;
           if (rawThumb && rawThumb.includes('googleusercontent.com')) {
             thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
@@ -1099,7 +1099,7 @@ export class YoutubeService implements OnModuleInit {
             artist: v.author?.name || 'Various Artists',
             duration,
             durationFormatted: v.duration?.text || this.formatSeconds(duration),
-            thumbnailUrl: `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,
+            thumbnailUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
           });
         }
       }
@@ -1163,9 +1163,9 @@ export class YoutubeService implements OnModuleInit {
     }
 
     return {
-      coverUrl: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
-      width: 1920,
-      height: 1080,
+      coverUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      width: 480,
+      height: 360,
     };
   }
 
