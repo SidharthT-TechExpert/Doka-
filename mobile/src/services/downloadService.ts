@@ -279,6 +279,36 @@ class OfflineDownloadEngine {
     return true;
   }
 
+  async removeAllDownloads(): Promise<void> {
+    await this.init();
+    for (const item of this.downloadedMap.values()) {
+      try {
+        await FileSystem.deleteAsync(item.localAudioUri, { idempotent: true });
+        if (item.localArtworkUri) {
+          await FileSystem.deleteAsync(item.localArtworkUri, { idempotent: true });
+        }
+      } catch {}
+    }
+    this.downloadedMap.clear();
+    await AsyncStorage.removeItem(STORAGE_KEY_TRACKS);
+    this.notify();
+  }
+
+  async getStorageSizeFormatted(): Promise<string> {
+    await this.init();
+    let totalBytes = 0;
+    for (const item of this.downloadedMap.values()) {
+      try {
+        const info = await FileSystem.getInfoAsync(item.localAudioUri);
+        if (info.exists && (info as any).size) {
+          totalBytes += (info as any).size;
+        }
+      } catch {}
+    }
+    const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+    return `~${mb} MB`;
+  }
+
   async downloadPlaylist(
     playlist: PlaylistData,
     onProgress?: (downloaded: number, total: number) => void

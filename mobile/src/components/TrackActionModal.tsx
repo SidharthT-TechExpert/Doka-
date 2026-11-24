@@ -249,9 +249,28 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
     }
   };
 
-  // 9. Remove from Current Playlist (Contextual)
+  // 9. Remove from Current Playlist (Contextual for Liked Songs, Downloaded, or Custom Playlist)
   const handleRemoveFromContextPlaylist = async () => {
     if (!playlistId) return;
+
+    if (playlistId === 'liked-songs') {
+      toggleLike(track);
+      if (onTrackRemovedFromPlaylist) {
+        onTrackRemovedFromPlaylist(trackId);
+      }
+      showFeedback('Removed from Liked Songs');
+      return;
+    }
+
+    if (playlistId === 'downloaded-tracks') {
+      await DownloadService.removeDownloadedTrack(trackId);
+      if (onTrackRemovedFromPlaylist) {
+        onTrackRemovedFromPlaylist(trackId);
+      }
+      showFeedback('Deleted offline song');
+      return;
+    }
+
     try {
       await MusicApi.removeTrackFromPlaylist(playlistId, trackId);
       if (onTrackRemovedFromPlaylist) {
@@ -376,38 +395,44 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                     <Text style={styles.menuTitle}>Add to queue</Text>
                   </TouchableOpacity>
 
-                  <TouchableOpacity
-                    style={styles.menuRow}
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      toggleLike(trackId);
-                      showFeedback(isLiked ? 'Removed from Liked Songs' : 'Saved to Liked Songs');
-                    }}
-                  >
-                    <View style={styles.menuIconBox}>
-                      <Heart
-                        size={22}
-                        color={isLiked ? colors.primary : colors.textPrimary}
-                        fill={isLiked ? colors.primary : 'transparent'}
-                      />
-                    </View>
-                    <Text style={styles.menuTitle}>
-                      {isLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
-                    </Text>
-                  </TouchableOpacity>
+                  {/* Like button (hide if already in Liked Songs screen to avoid duplicate remove row) */}
+                  {playlistId !== 'liked-songs' && (
+                    <TouchableOpacity
+                      style={styles.menuRow}
+                      activeOpacity={0.7}
+                      onPress={() => {
+                        toggleLike(track);
+                        showFeedback(isLiked ? 'Removed from Liked Songs' : 'Saved to Liked Songs');
+                      }}
+                    >
+                      <View style={styles.menuIconBox}>
+                        <Heart
+                          size={22}
+                          color={isLiked ? colors.primary : colors.textPrimary}
+                          fill={isLiked ? colors.primary : 'transparent'}
+                        />
+                      </View>
+                      <Text style={styles.menuTitle}>
+                        {isLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
-                  <TouchableOpacity style={styles.menuRow} activeOpacity={0.7} onPress={handleDownload}>
-                    <View style={styles.menuIconBox}>
-                      {isDownloaded ? (
-                        <CheckCircle2 size={22} color={colors.primary} />
-                      ) : (
-                        <ArrowDownToLine size={22} color={colors.textPrimary} />
-                      )}
-                    </View>
-                    <Text style={styles.menuTitle}>
-                      {isDownloaded ? 'Downloaded (Offline ready)' : 'Download'}
-                    </Text>
-                  </TouchableOpacity>
+                  {/* Download button (hide if already in Downloaded Music screen to avoid duplicate delete row) */}
+                  {playlistId !== 'downloaded-tracks' && (
+                    <TouchableOpacity style={styles.menuRow} activeOpacity={0.7} onPress={handleDownload}>
+                      <View style={styles.menuIconBox}>
+                        {isDownloaded ? (
+                          <CheckCircle2 size={22} color={colors.primary} />
+                        ) : (
+                          <ArrowDownToLine size={22} color={colors.textPrimary} />
+                        )}
+                      </View>
+                      <Text style={styles.menuTitle}>
+                        {isDownloaded ? 'Downloaded (Offline ready)' : 'Download'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
                   {/* Sleep Timer Item */}
                   <TouchableOpacity
@@ -427,7 +452,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                     <ChevronRight size={18} color={colors.textMuted} />
                   </TouchableOpacity>
 
-                  {/* Contextual: Remove from Playlist (if opened within playlist) */}
+                  {/* Contextual Action for Current Page (Liked Songs / Downloaded / Custom Playlist) */}
                   {playlistId && (
                     <TouchableOpacity
                       style={styles.menuRow}
@@ -438,7 +463,11 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                         <Trash2 size={22} color={colors.error || '#EF4444'} />
                       </View>
                       <Text style={[styles.menuTitle, { color: colors.error || '#EF4444' }]}>
-                        Remove from playlist
+                        {playlistId === 'liked-songs'
+                          ? 'Remove from Liked Songs'
+                          : playlistId === 'downloaded-tracks'
+                          ? 'Delete offline download'
+                          : 'Remove from playlist'}
                       </Text>
                     </TouchableOpacity>
                   )}

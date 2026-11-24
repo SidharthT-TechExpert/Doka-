@@ -1,8 +1,11 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { TrackData, MusicApi } from '../api/client';
 import { AudioService } from '../services/audioService';
 import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
+
+const STORAGE_KEY_LIKED_TRACKS = '@doka_liked_tracks_v2';
 
 interface PlayerState {
   currentTrack: TrackData | null;
@@ -17,6 +20,7 @@ interface PlayerState {
   isShuffled: boolean;
   repeatMode: 'off' | 'all' | 'one';
   likedTrackIds: string[];
+  likedTracks: TrackData[];
 
   // Sleep Timer
   sleepTimerType: 'duration' | 'end_of_song' | null;
@@ -32,7 +36,8 @@ interface PlayerState {
   seekForward: (seconds?: number) => Promise<void>;
   seekBackward: (seconds?: number) => Promise<void>;
   setFullScreen: (open: boolean) => void;
-  toggleLike: (youtubeId: string) => void;
+  toggleLike: (trackOrId: TrackData | string) => void;
+  clearLikedTracks: () => void;
   toggleShuffle: () => void;
   shufflePlay: (tracks: TrackData[], startIndex?: number) => Promise<void>;
   toggleRepeat: () => void;
@@ -137,6 +142,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isShuffled: false,
     repeatMode: 'off',
     likedTrackIds: [],
+    likedTracks: [],
     sleepTimerType: null,
     sleepTimerEndsAt: null,
     sleepTimerRemainingSeconds: null,
@@ -400,13 +406,45 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ isFullScreen: open });
     },
 
-    toggleLike: (youtubeId: string) => {
-      const { likedTrackIds } = get();
-      if (likedTrackIds.includes(youtubeId)) {
-        set({ likedTrackIds: likedTrackIds.filter((id) => id !== youtubeId) });
+    toggleLike: (trackOrId: TrackData | string) => {
+      const { likedTrackIds, likedTracks, queue, currentTrack } = get();
+      const targetId = typeof trackOrId === 'string' ? trackOrId : (trackOrId.youtubeId || (trackOrId as any).id);
+      if (!targetId) return;
+
+      const isLiked = likedTrackIds.includes(targetId);
+      if (isLiked) {
+        const newIds = likedTrackIds.filter((id) => id !== targetId);
+        const newTracks = likedTracks.filter((t) => (t.youtubeId || (t as any).id) !== targetId);
+        set({ likedTrackIds: newIds, likedTracks: newTracks });
+        AsyncStorage.setItem(STORAGE_KEY_LIKED_TRACKS, JSON.stringify(newTracks)).catch(() => {});
       } else {
-        set({ likedTrackIds: [...likedTrackIds, youtubeId] });
+        let trackObj: TrackData | undefined;
+        if (typeof trackOrId !== 'string') {
+          trackObj = trackOrId;
+        } else {
+          trackObj =
+            (currentTrack && (currentTrack.youtubeId || (currentTrack as any).id) === targetId ? currentTrack : undefined) ||
+            queue.find((t) => (t.youtubeId || (t as any).id) === targetId) ||
+            DownloadService.getAllDownloadedTracks().find((t) => (t.youtubeId || (t as any).id) === targetId) ||
+            {
+              youtubeId: targetId,
+              title: 'Liked Song',
+              artist: 'Unknown Artist',
+              duration: 0,
+              durationFormatted: '',
+              thumbnailUrl: `https://i.ytimg.com/vi/${targetId}/mqdefault.jpg`,
+            };
+        }
+        const newIds = [targetId, ...likedTrackIds.filter((id) => id !== targetId)];
+        const newTracks = [trackObj, ...likedTracks.filter((t) => (t.youtubeId || (t as any).id) !== targetId)];
+        set({ likedTrackIds: newIds, likedTracks: newTracks });
+        AsyncStorage.setItem(STORAGE_KEY_LIKED_TRACKS, JSON.stringify(newTracks)).catch(() => {});
       }
+    },
+
+    clearLikedTracks: () => {
+      set({ likedTrackIds: [], likedTracks: [] });
+      AsyncStorage.removeItem(STORAGE_KEY_LIKED_TRACKS).catch(() => {});
     },
 
     toggleShuffle: () => {
@@ -713,3 +751,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
   };
 });
+
+// Asynchronously hydrate persisted liked tracks from local storage
+AsyncStorage.getItem(STORAGE_KEY_LIKED_TRACKS)
+  .then((raw) => {
+    if (raw) {
+      const parsed: TrackData[] = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const ids = parsed.map((t) => t.youtubeId || (t as any).id).filter(Boolean);
+        usePlayerStore.setState({ likedTracks: parsed, likedTrackIds: ids });
+      }
+    }
+  })
+  .catch(() => {});
+

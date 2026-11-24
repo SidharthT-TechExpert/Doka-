@@ -146,27 +146,12 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
       // Handle virtual Liked Songs playlist
       if (playlistId === 'liked-songs') {
-        const likedIds = usePlayerStore.getState().likedTrackIds;
-        const allTracksMap = new Map<string, TrackData>();
-        DownloadService.getAllDownloadedTracks().forEach((t) => {
-          const id = t.youtubeId || (t as any).id;
-          if (id) allTracksMap.set(id, t);
-        });
-        const currentQueue = usePlayerStore.getState().queue;
-        currentQueue.forEach((t) => {
-          const id = t.youtubeId || (t as any).id;
-          if (id) allTracksMap.set(id, t);
-        });
-
-        const likedTracks = likedIds
-          .map((id) => allTracksMap.get(id))
-          .filter(Boolean) as TrackData[];
-
+        const likedTracks = usePlayerStore.getState().likedTracks || [];
         setPlaylist({
           _id: 'liked-songs',
           title: 'Liked Songs',
-          description: `${likedIds.length} tracks you've loved`,
-          coverUrl: '',
+          description: `${likedTracks.length} favorite tracks • 100% Offline Ready`,
+          coverUrl: likedTracks[0]?.thumbnailUrl || '',
           isFavorite: true,
           trackCount: likedTracks.length,
           tracks: likedTracks,
@@ -189,7 +174,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   useEffect(() => {
     loadPlaylist();
 
-    const unsubscribe = DownloadService.subscribe(() => {
+    const unsubscribeDownload = DownloadService.subscribe(() => {
       setIsPinned(DownloadService.isPinned(playlistId));
       if (playlistId === 'downloaded-tracks') {
         const offlineTracks = DownloadService.getAllDownloadedTracks();
@@ -197,7 +182,26 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
       }
     });
 
-    return unsubscribe;
+    const unsubscribePlayer = usePlayerStore.subscribe((state, prevState) => {
+      if (playlistId === 'liked-songs' && state.likedTracks !== prevState.likedTracks) {
+        setPlaylist((prev) =>
+          prev
+            ? {
+                ...prev,
+                tracks: state.likedTracks,
+                trackCount: state.likedTracks.length,
+                coverUrl: state.likedTracks[0]?.thumbnailUrl || '',
+                description: `${state.likedTracks.length} favorite tracks • 100% Offline Ready`,
+              }
+            : null,
+        );
+      }
+    });
+
+    return () => {
+      unsubscribeDownload();
+      unsubscribePlayer();
+    };
   }, [loadPlaylist, playlistId]);
 
   const handlePlayAll = () => {
@@ -234,12 +238,128 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     setDownloadProgress('');
   };
 
-  const handlePlaylistMore = () => {
-    if (!playlist || playlistId === 'downloaded-tracks') return;
+  const handlePlaylistMore = async () => {
+    if (!playlist) return;
+
+    // 1. Downloaded Music Page Header 3-Dots Logic
+    if (playlistId === 'downloaded-tracks') {
+      const storageSize = await DownloadService.getStorageSizeFormatted();
+      const trackCount = playlist.tracks?.length || 0;
+      Alert.alert(
+        'Downloaded Music',
+        `Offline Storage: ${storageSize} • ${trackCount} songs offline`,
+        [
+          {
+            text: 'Add All to Queue',
+            onPress: () => {
+              if (playlist.tracks && playlist.tracks.length > 0) {
+                playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
+                Alert.alert('Queue Updated', `Added ${playlist.tracks.length} offline songs to queue.`);
+              }
+            },
+          },
+          {
+            text: 'Delete All Downloads',
+            style: 'destructive',
+            onPress: () => {
+              Alert.alert(
+                'Delete All Downloads',
+                `Are you sure you want to delete all ${trackCount} offline songs? This will free up ${storageSize} on your device.`,
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Delete All',
+                    style: 'destructive',
+                    onPress: async () => {
+                      await DownloadService.removeAllDownloads();
+                      await loadPlaylist();
+                    },
+                  },
+                ],
+              );
+            },
+          },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+      );
+      return;
+    }
+
+    // 2. Liked Songs Page Header 3-Dots Logic
+    if (playlistId === 'liked-songs') {
+      const trackCount = playlist.tracks?.length || 0;
+      Alert.alert(
+        'Liked Songs',
+        `${trackCount} favorite tracks • Auto-Playlist`,
+        [
+          {
+            text: allDownloaded ? 'All Songs Downloaded' : 'Download All Liked Songs',
+            onPress: () => {
+              if (!allDownloaded) {
+                handleDownloadPlaylist();
+              }
+            },
+          },
+          {
+            text: 'Add All to Queue',
+            onPress: () => {
+              if (playlist.tracks && playlist.tracks.length > 0) {
+                playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
+                Alert.alert('Queue Updated', `Added ${playlist.tracks.length} liked songs to queue.`);
+              }
+            },
+          },
+          {
+            text: 'Clear All Liked Songs',
+            style: 'destructive',
+            onPress: () => {
+              Alert.alert(
+                'Clear Liked Songs',
+                'Are you sure you want to remove all songs from your Liked Songs? (Offline downloaded files will not be deleted)',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Clear All',
+                    style: 'destructive',
+                    onPress: async () => {
+                      usePlayerStore.getState().clearLikedTracks();
+                      await loadPlaylist();
+                    },
+                  },
+                ],
+              );
+            },
+          },
+          {
+            text: 'Share',
+            onPress: async () => {
+              try {
+                await Share.share({
+                  message: `Check out my ${trackCount} favorite songs on Doga Music!`,
+                });
+              } catch {}
+            },
+          },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+      );
+      return;
+    }
+
+    // 3. Normal / Custom Playlists Header 3-Dots Logic
     Alert.alert(
       playlist.title,
-      'Playlist options',
+      `${playlist.tracks?.length || 0} songs`,
       [
+        {
+          text: 'Add All to Queue',
+          onPress: () => {
+            if (playlist.tracks && playlist.tracks.length > 0) {
+              playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
+              Alert.alert('Queue Updated', `Added ${playlist.tracks.length} songs to queue.`);
+            }
+          },
+        },
         {
           text: 'Share Playlist',
           onPress: async () => {
@@ -359,23 +479,25 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           </TouchableOpacity>
 
           {/* Download Playlist Button */}
-          <TouchableOpacity
-            style={styles.actionIcon}
-            onPress={handleDownloadPlaylist}
-            delayPressIn={0}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            {isDownloading ? (
-              <View style={styles.downloadBadge}>
-                <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
-                <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
-              </View>
-            ) : allDownloaded ? (
-              <CheckCircle2 size={22} color={colors.primary} />
-            ) : (
-              <ArrowDownToLine size={22} color={colors.textSecondary} />
-            )}
-          </TouchableOpacity>
+          {playlistId !== 'downloaded-tracks' && (
+            <TouchableOpacity
+              style={styles.actionIcon}
+              onPress={handleDownloadPlaylist}
+              delayPressIn={0}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              {isDownloading ? (
+                <View style={styles.downloadBadge}>
+                  <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
+                  <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
+                </View>
+              ) : allDownloaded ? (
+                <CheckCircle2 size={22} color={colors.primary} />
+              ) : (
+                <ArrowDownToLine size={22} color={colors.textSecondary} />
+              )}
+            </TouchableOpacity>
+          )}
 
           {/* Shuffle Button with Active Indicator */}
           <TouchableOpacity
