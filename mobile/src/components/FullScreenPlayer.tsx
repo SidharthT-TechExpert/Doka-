@@ -15,6 +15,7 @@ import {
   PanResponder,
   Animated,
   Vibration,
+  Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
@@ -43,6 +44,7 @@ import {
   Radio,
   Moon,
   Plus,
+  Trash2,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 import { useModalStore } from '../store/modalStore';
@@ -150,26 +152,18 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
       delayPressIn={0}
       onPress={onPress}
     >
-      {/* YouTube-style drag handle */}
-      {canReorder && (
-        <View
-          {...(dragHandlers || {})}
-          style={styles.queueDragHandle}
-          hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
-        >
-          <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
-          <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
-        </View>
-      )}
-
-      {typeof index === 'number' && (
+      {/* Left Indicator: Volume Wave if active, else Queue Index Number */}
+      {isActive ? (
         <View style={styles.queueIndexWrapper}>
-          <Text style={[styles.queueIndexText, isActive && styles.queueIndexTextActive]}>
-            {index}
-          </Text>
+          <Volume2 size={16} color={colors.primary} />
         </View>
-      )}
+      ) : typeof index === 'number' ? (
+        <View style={styles.queueIndexWrapper}>
+          <Text style={styles.queueIndexText}>{index}</Text>
+        </View>
+      ) : null}
 
+      {/* Thumbnail with duration badge (Video 2 style) */}
       <View style={styles.queueThumbWrapper}>
         {uri ? (
           <Image source={{ uri }} style={styles.queueThumb} onError={() => setImgErr(true)} />
@@ -178,12 +172,14 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
             <Music2 size={16} color={colors.textMuted} />
           </View>
         )}
-        {isActive && (
-          <View style={styles.queueActiveOverlay}>
-            <Volume2 size={14} color={colors.primary} />
+        {track.durationFormatted ? (
+          <View style={styles.thumbDurationBadge}>
+            <Text style={styles.thumbDurationText}>{track.durationFormatted}</Text>
           </View>
-        )}
+        ) : null}
       </View>
+
+      {/* Track Info */}
       <View style={styles.queueInfo}>
         <Text style={[styles.queueTitle, isActive && styles.queueTitleActive]} numberOfLines={1}>
           {track.title}
@@ -192,18 +188,28 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
           {track.artist || 'Doga Pure Audio'}
         </Text>
       </View>
-      <Text style={styles.queueDuration}>
-        {track.durationFormatted || (track.duration ? `${Math.floor(track.duration / 60)}:${(track.duration % 60).toString().padStart(2, '0')}` : '')}
-      </Text>
 
+      {/* Options Menu Button */}
       {onMorePress && (
         <TouchableOpacity
           style={styles.queueMoreBtn}
           onPress={onMorePress}
-          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+          hitSlop={{ top: 14, bottom: 14, left: 10, right: 10 }}
         >
-          <MoreVertical size={16} color={colors.textMuted} />
+          <MoreVertical size={18} color={colors.textMuted} />
         </TouchableOpacity>
+      )}
+
+      {/* YouTube-style Dedicated Drag Handle (on the right) */}
+      {canReorder && (
+        <View
+          {...(dragHandlers || {})}
+          style={styles.queueDragHandle}
+          hitSlop={{ top: 16, bottom: 16, left: 14, right: 16 }}
+        >
+          <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
+          <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
+        </View>
       )}
     </AnimatedQueueTouchable>
   );
@@ -263,24 +269,39 @@ export const FullScreenPlayer: React.FC = () => {
     setDragValue(0);
   }, [trackId]);
 
+  const optimizeThumbnailUrl = (url?: string): string | undefined => {
+    if (!url) return undefined;
+    if (url.includes('googleusercontent.com') && url.includes('=w1200')) {
+      return url.replace('=w1200-h1200', '=w600-h600');
+    }
+    return url;
+  };
+
   const getArtworkUri = (): string | null => {
     if (!currentTrack) return null;
     const local = DownloadService.getLocalArtworkUri(trackId);
     if (local && artworkErrorLevel === 0) return local;
 
-    const rawRemote = currentTrack.thumbnailUrl;
+    const rawRemote = optimizeThumbnailUrl(currentTrack.thumbnailUrl);
     if (artworkErrorLevel === 0 && rawRemote) {
       return rawRemote;
     }
+
+    // Extract valid YouTube video ID (exactly 11 chars)
+    const ytId =
+      currentTrack.youtubeId ||
+      (currentTrack.id && currentTrack.id.length === 11 ? currentTrack.id : '') ||
+      (trackId && trackId.length === 11 ? trackId : '');
+
     // Level 1: try guaranteed hqdefault if rawRemote failed
-    if (artworkErrorLevel <= 1 && trackId) {
-      return `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`;
+    if (artworkErrorLevel <= 1 && ytId) {
+      return `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
     }
     // Level 2: try mqdefault
-    if (trackId) {
-      return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
+    if (artworkErrorLevel <= 2 && ytId) {
+      return `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
     }
-    return rawRemote || null;
+    return rawRemote || currentTrack.thumbnailUrl || null;
   };
 
   const artworkUri = getArtworkUri();
@@ -323,6 +344,12 @@ export const FullScreenPlayer: React.FC = () => {
   });
   const upcomingQueueTracks = curIdx >= 0 ? queue.slice(curIdx + 1) : [];
 
+  const queueScrollViewRef = useRef<ScrollView>(null);
+  const queueScrollOffsetRef = useRef(0);
+  const queueInitialScrollOffsetRef = useRef(0);
+  const queueAutoScrollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const queueCurrentDyRef = useRef(0);
+
   const [draggingQueueIdx, setDraggingQueueIdx] = useState<number | null>(null);
   const [dragTargetIdx, setDragTargetIdx] = useState<number | null>(null);
   const [scrollEnabled, setScrollEnabled] = useState(true);
@@ -332,6 +359,58 @@ export const FullScreenPlayer: React.FC = () => {
   const upcomingQueueRef = useRef<TrackData[]>(upcomingQueueTracks);
   upcomingQueueRef.current = upcomingQueueTracks;
   const dragTranslateY = useRef(new Animated.Value(0)).current;
+
+  const stopQueueAutoScroll = useCallback(() => {
+    if (queueAutoScrollTimerRef.current) {
+      clearInterval(queueAutoScrollTimerRef.current);
+      queueAutoScrollTimerRef.current = null;
+    }
+  }, []);
+
+  const updateQueueHoverWithDelta = useCallback((contentDeltaY: number) => {
+    const fromIdx = dragStartQueueIdxRef.current;
+    if (fromIdx === null) return;
+    const ITEM_HEIGHT = 60;
+    const total = upcomingQueueRef.current?.length || 0;
+    const slotDelta = Math.round(contentDeltaY / ITEM_HEIGHT);
+    const newHover = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
+    if (newHover !== currentHoverQueueIdxRef.current) {
+      currentHoverQueueIdxRef.current = newHover;
+      setDragTargetIdx(newHover);
+      try {
+        Vibration.vibrate(15);
+      } catch {}
+    }
+  }, []);
+
+  const checkQueueAutoScroll = useCallback((moveY: number) => {
+    const TOP_ZONE = 180;
+    const BOTTOM_ZONE = height - 120;
+
+    let speed = 0;
+    if (moveY < TOP_ZONE) {
+      speed = -Math.min(18, Math.max(5, Math.round((TOP_ZONE - moveY) / 5)));
+    } else if (moveY > BOTTOM_ZONE) {
+      speed = Math.min(18, Math.max(5, Math.round((moveY - BOTTOM_ZONE) / 5)));
+    }
+
+    if (speed === 0) {
+      stopQueueAutoScroll();
+      return;
+    }
+
+    if (!queueAutoScrollTimerRef.current) {
+      queueAutoScrollTimerRef.current = setInterval(() => {
+        const nextOffset = Math.max(0, queueScrollOffsetRef.current + speed);
+        queueScrollOffsetRef.current = nextOffset;
+        queueScrollViewRef.current?.scrollTo({ y: nextOffset, animated: false });
+
+        const contentDelta = queueCurrentDyRef.current + (queueScrollOffsetRef.current - queueInitialScrollOffsetRef.current);
+        dragTranslateY.setValue(contentDelta);
+        updateQueueHoverWithDelta(contentDelta);
+      }, 20);
+    }
+  }, [height, stopQueueAutoScroll, updateQueueHoverWithDelta, dragTranslateY]);
 
   // Header PanResponder for smooth drag-down-to-dismiss gesture
   const headerDismissPanResponder = useMemo(() => {
@@ -364,6 +443,8 @@ export const FullScreenPlayer: React.FC = () => {
         setScrollEnabled(false);
         dragStartQueueIdxRef.current = idx;
         currentHoverQueueIdxRef.current = idx;
+        queueInitialScrollOffsetRef.current = queueScrollOffsetRef.current;
+        queueCurrentDyRef.current = 0;
         initialQueueRef.current = [...upcomingQueueRef.current];
         dragTranslateY.setValue(0);
         setDraggingQueueIdx(idx);
@@ -373,21 +454,14 @@ export const FullScreenPlayer: React.FC = () => {
         const fromIdx = dragStartQueueIdxRef.current;
         if (fromIdx === null || initialQueueRef.current.length === 0) return;
 
-        dragTranslateY.setValue(gesture.dy);
-        const ITEM_HEIGHT = 60;
-        const slotOffset = Math.round(gesture.dy / ITEM_HEIGHT);
-        const maxIdx = initialQueueRef.current.length - 1;
-        const targetIdx = Math.max(0, Math.min(maxIdx, fromIdx + slotOffset));
-
-        if (targetIdx !== currentHoverQueueIdxRef.current) {
-          currentHoverQueueIdxRef.current = targetIdx;
-          setDragTargetIdx(targetIdx);
-          try {
-            Vibration.vibrate(15);
-          } catch {}
-        }
+        queueCurrentDyRef.current = gesture.dy;
+        const contentDelta = gesture.dy + (queueScrollOffsetRef.current - queueInitialScrollOffsetRef.current);
+        dragTranslateY.setValue(contentDelta);
+        updateQueueHoverWithDelta(contentDelta);
+        checkQueueAutoScroll(gesture.moveY);
       },
       onPanResponderRelease: () => {
+        stopQueueAutoScroll();
         const fromIdx = dragStartQueueIdxRef.current;
         const toIdx = currentHoverQueueIdxRef.current;
         dragStartQueueIdxRef.current = null;
@@ -403,6 +477,7 @@ export const FullScreenPlayer: React.FC = () => {
         }
       },
       onPanResponderTerminate: () => {
+        stopQueueAutoScroll();
         dragStartQueueIdxRef.current = null;
         setDraggingQueueIdx(null);
         setDragTargetIdx(null);
@@ -410,10 +485,10 @@ export const FullScreenPlayer: React.FC = () => {
         dragTranslateY.setValue(0);
       },
     }).panHandlers;
-  }, [dragTranslateY]);
+  }, [dragTranslateY, stopQueueAutoScroll, updateQueueHoverWithDelta, checkQueueAutoScroll]);
 
-  const handleOpenTrackModal = (trackToManage: TrackData) => {
-    useModalStore.getState().openTrackModal(trackToManage);
+  const handleOpenTrackModal = (trackToManage: TrackData, contextPlaylistId?: string) => {
+    useModalStore.getState().openTrackModal(trackToManage, contextPlaylistId);
   };
 
   const handleAddAllSimilarToQueue = () => {
@@ -541,26 +616,18 @@ export const FullScreenPlayer: React.FC = () => {
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* Main Album Artwork (ambient glow background + contain to never crop heads/faces) */}
+              {/* Main Album Artwork */}
               <View style={styles.artworkContainer}>
                 {artworkUri ? (
-                  <>
-                    <Image
-                      key={`ambient-${trackId}`}
-                      source={{ uri: artworkUri }}
-                      style={[StyleSheet.absoluteFillObject, { opacity: 0.35 }]}
-                      blurRadius={30}
-                    />
-                    <Image
-                      key={`main-${trackId}-${artworkErrorLevel}`}
-                      source={{ uri: artworkUri }}
-                      style={styles.artwork}
-                      resizeMode="contain"
-                      onError={() => {
-                        setArtworkErrorLevel((prev: number) => prev + 1);
-                      }}
-                    />
-                  </>
+                  <Image
+                    key={`main-${trackId}-${artworkErrorLevel}`}
+                    source={{ uri: artworkUri }}
+                    style={styles.artwork}
+                    resizeMode="cover"
+                    onError={() => {
+                      setArtworkErrorLevel((prev: number) => prev + 1);
+                    }}
+                  />
                 ) : (
                   <View style={[styles.artwork, styles.artworkFallback]}>
                     <Music2 size={68} color={colors.textSecondary} />
@@ -713,152 +780,100 @@ export const FullScreenPlayer: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* YouTube Music Up Next & Similar Section (Inline) */}
-              <View style={styles.queueContainer}>
-                {/* Segment Filter: Up Next vs Similar */}
-                <View style={styles.queueHeaderRow}>
-                  <View style={styles.inlineTabPills}>
-                    <TouchableOpacity
-                      style={[
-                        styles.inlineTabPill,
-                        inlineQueueTab === 'up_next' && styles.inlineTabPillActive,
-                      ]}
-                      onPress={() => setInlineQueueTab('up_next')}
-                    >
-                      <ListMusic size={14} color={inlineQueueTab === 'up_next' ? colors.textDark : colors.textSecondary} />
-                      <Text style={[styles.inlineTabPillText, inlineQueueTab === 'up_next' && styles.inlineTabPillTextActive]}>
-                        Up Next {upcomingQueueTracks.length > 0 ? `(${upcomingQueueTracks.length})` : ''}
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.inlineTabPill,
-                        inlineQueueTab === 'similar' && styles.inlineTabPillActive,
-                      ]}
-                      onPress={() => setInlineQueueTab('similar')}
-                    >
-                      <Sparkles size={14} color={inlineQueueTab === 'similar' ? colors.textDark : colors.textSecondary} />
-                      <Text style={[styles.inlineTabPillText, inlineQueueTab === 'similar' && styles.inlineTabPillTextActive]}>
-                        Similar {relatedTracks.length > 0 ? `(${relatedTracks.length})` : ''}
-                      </Text>
-                    </TouchableOpacity>
+              {/* Bottom Section: Up Next Peek Bar to Open Queue */}
+              <TouchableOpacity
+                style={styles.bottomQueueBar}
+                activeOpacity={0.85}
+                onPress={() => setActiveTab('queue')}
+              >
+                <View style={styles.bottomQueueBarLeft}>
+                  <View style={styles.bottomQueueIconBox}>
+                    <ListMusic size={20} color={colors.primary} />
                   </View>
-
-                  <TouchableOpacity
-                    style={styles.queueFullButton}
-                    onPress={() => setActiveTab(inlineQueueTab === 'similar' ? 'similar' : 'queue')}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  >
-                    <Text style={styles.queueFullButtonText}>Full View</Text>
-                  </TouchableOpacity>
+                  <View style={styles.bottomQueueBarInfo}>
+                    <Text style={styles.bottomQueueBarTitle} numberOfLines={1}>
+                      {upcomingQueueTracks.length > 0
+                        ? `Up Next: ${upcomingQueueTracks[0].title}`
+                        : 'Up Next: End of playlist'}
+                    </Text>
+                    <Text style={styles.bottomQueueBarSubtitle}>
+                      {upcomingQueueTracks.length > 0
+                        ? `${upcomingQueueTracks.length} upcoming tracks • Tap to view queue`
+                        : 'Tap to view full queue'}
+                    </Text>
+                  </View>
                 </View>
-
-                {inlineQueueTab === 'up_next' ? (
-                  <>
-                    {upcomingQueueTracks.length > 0 ? (
-                      upcomingQueueTracks.slice(0, 4).map((t, idx) => (
-                        <QueueTrackRow
-                          key={getTrackIdentifier(t) || idx}
-                          index={idx + 1}
-                          itemIndex={idx}
-                          track={t}
-                          onPress={() => playTrack(t, queue)}
-                          onMorePress={() => handleOpenTrackModal(t)}
-                          canReorder={true}
-                          isDragging={draggingQueueIdx === idx}
-                          isDropTarget={dragTargetIdx === idx && draggingQueueIdx !== null && draggingQueueIdx !== idx}
-                          draggingQueueIdx={draggingQueueIdx}
-                          dragTargetIdx={dragTargetIdx}
-                          dragHandlers={getQueueDragHandlers(idx)}
-                          animatedStyle={
-                            draggingQueueIdx === idx
-                              ? { transform: [{ translateY: dragTranslateY }, { scale: 1.035 }], zIndex: 9999 }
-                              : undefined
-                          }
-                        />
-                      ))
-                    ) : (
-                      <View style={styles.queueEmptyCard}>
-                        <Text style={styles.queueEmptyText}>End of playlist. Auto-mix will continue playing.</Text>
-                        <TouchableOpacity
-                          style={styles.switchSimilarBtn}
-                          onPress={() => setInlineQueueTab('similar')}
-                        >
-                          <Sparkles size={14} color={colors.primary} />
-                          <Text style={styles.switchSimilarBtnText}>View Similar Recommendations</Text>
-                        </TouchableOpacity>
-                      </View>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {relatedTracks.slice(0, 4).map((t, idx) => (
-                      <QueueTrackRow
-                        key={`inline-rel-${getTrackIdentifier(t) || idx}`}
-                        track={t}
-                        onPress={() => playTrack(t, [...queue, ...relatedTracks])}
-                        onMorePress={() => handleOpenTrackModal(t)}
-                      />
-                    ))}
-
-                    {loadingRelated && relatedTracks.length === 0 && (
-                      <View style={styles.queueLoadingBox}>
-                        <ActivityIndicator size="small" color={colors.primary} />
-                        <Text style={styles.queueLoadingText}>Discovering similar songs...</Text>
-                      </View>
-                    )}
-                  </>
-                )}
-              </View>
+                <View style={styles.bottomQueueBarChevron}>
+                  <ChevronUp size={20} color={colors.primary} />
+                </View>
+              </TouchableOpacity>
             </ScrollView>
           ) : activeTab === 'queue' ? (
             /* TAB 2: FULL SCREEN UP NEXT QUEUE (YouTube Music Layout) */
             <ScrollView
+              ref={queueScrollViewRef}
               scrollEnabled={scrollEnabled}
+              onScroll={(e) => {
+                queueScrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+              }}
+              scrollEventThrottle={16}
               contentContainerStyle={styles.fullQueueScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* Top View Selector: Up Next | Similar */}
-              <View style={styles.topQueueSegmentRow}>
-                <TouchableOpacity
-                  style={[styles.topSegmentPill, styles.topSegmentPillActive]}
-                  onPress={() => setActiveTab('queue')}
-                >
-                  <ListMusic size={15} color={colors.textDark} />
-                  <Text style={[styles.topSegmentPillText, styles.topSegmentPillTextActive]}>
-                    Up Next ({upcomingQueueTracks.length})
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.topSegmentPill}
-                  onPress={() => setActiveTab('similar')}
-                >
-                  <Sparkles size={15} color={colors.textSecondary} />
-                  <Text style={styles.topSegmentPillText}>
-                    Similar ({relatedTracks.length})
-                  </Text>
-                </TouchableOpacity>
+              {/* Queue Header with Clear Queue */}
+              <View style={styles.queueTopHeader}>
+                <View style={styles.queueTopTitleRow}>
+                  <Text style={styles.queueMainTitle}>Queue</Text>
+                  <View style={styles.queueBadgeCount}>
+                    <Text style={styles.queueBadgeCountText}>
+                      {upcomingQueueTracks.length + 1} tracks
+                    </Text>
+                  </View>
+                </View>
+                {upcomingQueueTracks.length > 0 && (
+                  <TouchableOpacity
+                    style={styles.clearQueueBtn}
+                    onPress={() => {
+                      Alert.alert(
+                        'Clear Queue',
+                        'Are you sure you want to clear all upcoming songs from the queue?',
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Clear',
+                            style: 'destructive',
+                            onPress: () => {
+                              usePlayerStore.getState().clearQueue();
+                            },
+                          },
+                        ]
+                      );
+                    }}
+                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  >
+                    <Trash2 size={15} color={colors.error || '#EF4444'} />
+                    <Text style={styles.clearQueueText}>Clear Queue</Text>
+                  </TouchableOpacity>
+                )}
               </View>
 
-              {/* Now Playing Section */}
-              <View style={styles.queueGroupHeader}>
-                <Text style={styles.queueGroupTitle}>Now Playing</Text>
+              {/* SECTION A: NOW PLAYING */}
+              <View style={styles.queueSectionHeader}>
+                <Text style={styles.queueSectionTitle}>NOW PLAYING</Text>
               </View>
               <QueueTrackRow
                 track={currentTrack}
                 isActive={true}
                 onPress={() => {}}
-                onMorePress={() => handleOpenTrackModal(currentTrack)}
+                onMorePress={() => handleOpenTrackModal(currentTrack, 'queue')}
               />
 
-              {/* Up Next in Current Playlist / Queue */}
-              <View style={styles.queueGroupHeader}>
-                <Text style={styles.queueGroupTitle}>
+              {/* SECTION B: UP NEXT */}
+              <View style={styles.queueSectionHeader}>
+                <Text style={styles.queueSectionTitle}>
                   {upcomingQueueTracks.length > 0
-                    ? `Playing Next (${upcomingQueueTracks.length})`
-                    : 'Up Next'}
+                    ? `PLAYING NEXT (${upcomingQueueTracks.length})`
+                    : 'PLAYING NEXT'}
                 </Text>
               </View>
 
@@ -870,7 +885,7 @@ export const FullScreenPlayer: React.FC = () => {
                     itemIndex={idx}
                     track={t}
                     onPress={() => playTrack(t, queue)}
-                    onMorePress={() => handleOpenTrackModal(t)}
+                    onMorePress={() => handleOpenTrackModal(t, 'queue')}
                     canReorder={true}
                     isDragging={draggingQueueIdx === idx}
                     isDropTarget={dragTargetIdx === idx && draggingQueueIdx !== null && draggingQueueIdx !== idx}
@@ -1232,79 +1247,136 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 2,
   },
-  // Up Next / Similar Inline Section Styles
-  queueContainer: {
-    width: '100%',
-    backgroundColor: colors.bgElevated,
-    borderRadius: radii.xl,
-    padding: 16,
-    marginTop: 26,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-  },
-  queueHeaderRow: {
+  // Bottom Up Next Peek Bar in Song View
+  bottomQueueBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    width: '100%',
+    backgroundColor: '#141A16',
+    borderRadius: radii.xl,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginTop: 26,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.25)',
   },
-  inlineTabPills: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: radii.full,
-    padding: 2.5,
-    gap: 2,
-  },
-  inlineTabPill: {
+  bottomQueueBarLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    flex: 1,
+    marginRight: 12,
+    gap: 12,
+  },
+  bottomQueueIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(25, 198, 106, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomQueueBarInfo: {
+    flex: 1,
+  },
+  bottomQueueBarTitle: {
+    color: '#FFF',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  bottomQueueBarSubtitle: {
+    color: colors.textSecondary,
+    fontSize: 12,
+  },
+  bottomQueueBarChevron: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  queueTopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+    paddingHorizontal: 4,
+  },
+  queueTopTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  queueMainTitle: {
+    color: colors.textPrimary,
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  queueBadgeCount: {
+    backgroundColor: 'rgba(25, 198, 106, 0.15)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: radii.full,
   },
-  inlineTabPillActive: {
-    backgroundColor: colors.primary,
-  },
-  inlineTabPillText: {
-    color: colors.textSecondary,
+  queueBadgeCountText: {
+    color: colors.primary,
     fontSize: 11.5,
     fontWeight: '700',
   },
-  inlineTabPillTextActive: {
-    color: colors.textDark,
-  },
-  queueFullButton: {
-    paddingVertical: 4,
-    paddingHorizontal: 10,
+  clearQueueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
     borderRadius: radii.full,
-    backgroundColor: colors.primaryMuted,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
   },
-  queueFullButtonText: {
-    color: colors.primary,
+  clearQueueText: {
+    color: colors.error || '#EF4444',
     fontSize: 12,
     fontWeight: '700',
+  },
+  queueSectionHeader: {
+    marginTop: 14,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  queueSectionTitle: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.8,
   },
   queueRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: radii.md,
-    marginTop: 2,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: radii.lg,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    marginTop: 4,
   },
   queueRowActive: {
-    backgroundColor: colors.primaryMuted,
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.35)',
   },
   queueIndexWrapper: {
-    width: 20,
+    width: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 6,
+    marginRight: 8,
   },
   queueIndexText: {
     color: colors.textMuted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   queueIndexTextActive: {
@@ -1312,9 +1384,9 @@ const styles = StyleSheet.create({
   },
   queueThumbWrapper: {
     position: 'relative',
-    width: 42,
-    height: 42,
-    borderRadius: radii.sm,
+    width: 46,
+    height: 46,
+    borderRadius: radii.md,
     overflow: 'hidden',
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
   },
@@ -1328,6 +1400,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  thumbDurationBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    backgroundColor: 'rgba(0, 0, 0, 0.82)',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 2.5,
+  },
+  thumbDurationText: {
+    color: '#fff',
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
   queueActiveOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(8, 10, 9, 0.65)',
@@ -1337,7 +1423,7 @@ const styles = StyleSheet.create({
   queueInfo: {
     flex: 1,
     marginLeft: 12,
-    marginRight: 8,
+    marginRight: 6,
   },
   queueTitle: {
     color: colors.textPrimary,
@@ -1360,15 +1446,19 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   queueDragHandle: {
-    width: 34,
+    width: 32,
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 6,
-    paddingHorizontal: 4,
+    marginLeft: 4,
+  },
+  queueMoreBtn: {
+    padding: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   queueDragBar: {
-    width: 17,
+    width: 18,
     height: 2.2,
     backgroundColor: 'rgba(255, 255, 255, 0.45)',
     borderRadius: 1.5,
@@ -1383,10 +1473,10 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   queueRowDragging: {
-    backgroundColor: '#19221C',
-    borderRadius: radii.md,
+    backgroundColor: '#1C2620',
+    borderRadius: radii.lg,
     borderWidth: 1.5,
-    borderColor: 'rgba(25, 198, 106, 0.8)',
+    borderColor: 'rgba(25, 198, 106, 0.85)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.7,
@@ -1398,9 +1488,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 2.5,
     borderTopColor: colors.primary,
     backgroundColor: 'rgba(25, 198, 106, 0.08)',
-  },
-  queueMoreBtn: {
-    padding: 6,
   },
   queueLoadingBox: {
     paddingVertical: 20,

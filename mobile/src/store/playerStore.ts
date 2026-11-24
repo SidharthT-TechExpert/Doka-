@@ -47,6 +47,8 @@ interface PlayerState {
   addToQueue: (track: TrackData) => void;
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
+  moveUpcomingTrackToTop: (trackOrIndex: number | TrackData | string) => void;
+  removeUpcomingTrack: (trackOrIndex: number | TrackData | string) => void;
   reorderUpcomingTrack: (upcomingIndex: number, direction: 'up' | 'down') => void;
   reorderUpcomingTrackRange: (fromUpcomingIdx: number, toUpcomingIdx: number) => void;
   reorderQueue: (fromIndex: number, toIndex: number) => void;
@@ -687,6 +689,43 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         originalQueue: currentTrack ? [currentTrack] : [],
         currentIndex: 0,
       });
+    },
+
+    moveUpcomingTrackToTop: (trackOrIndex: number | TrackData | string) => {
+      const { queue, currentTrack } = get();
+      if (!currentTrack) return;
+      const curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) return;
+      let upcomingIdx = -1;
+      if (typeof trackOrIndex === 'number') {
+        upcomingIdx = trackOrIndex;
+      } else {
+        const targetId = typeof trackOrIndex === 'string' ? trackOrIndex : getTrackIdentifier(trackOrIndex);
+        upcomingIdx = queue.slice(curIdx + 1).findIndex((t) => getTrackIdentifier(t) === targetId);
+      }
+      if (upcomingIdx >= 0) {
+        get().reorderUpcomingTrackRange(upcomingIdx, 0);
+      }
+    },
+
+    removeUpcomingTrack: (trackOrIndex: number | TrackData | string) => {
+      const { queue, currentTrack } = get();
+      if (!currentTrack) return;
+      const curIdx = getTrackIndex(queue, currentTrack);
+      if (curIdx < 0) return;
+      let actualIndex = -1;
+      if (typeof trackOrIndex === 'number') {
+        actualIndex = curIdx + 1 + trackOrIndex;
+      } else {
+        const targetId = typeof trackOrIndex === 'string' ? trackOrIndex : getTrackIdentifier(trackOrIndex);
+        const upcomingIdx = queue.slice(curIdx + 1).findIndex((t) => getTrackIdentifier(t) === targetId);
+        if (upcomingIdx >= 0) {
+          actualIndex = curIdx + 1 + upcomingIdx;
+        }
+      }
+      if (actualIndex >= 0) {
+        get().removeFromQueue(actualIndex);
+      }
     },
 
     reorderUpcomingTrack: (upcomingIndex: number, direction: 'up' | 'down') => {

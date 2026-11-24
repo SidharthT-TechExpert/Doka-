@@ -14,6 +14,7 @@ import {
   PanResponder,
   Animated,
   Vibration,
+  Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
@@ -78,6 +79,13 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const playlistRef = useRef(playlist);
   playlistRef.current = playlist;
 
+  const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+  const flatListRef = useRef<FlatList<any>>(null);
+  const scrollOffsetRef = useRef(0);
+  const initialScrollOffsetRef = useRef(0);
+  const autoScrollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const currentDyRef = useRef(0);
+
   const dragStartIndexRef = useRef<number | null>(null);
   const currentHoverIndexRef = useRef<number | null>(null);
   const dragTranslateY = useRef(new Animated.Value(0)).current;
@@ -85,6 +93,58 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const playTrack = usePlayerStore((s) => s.playTrack);
   const isShuffled = usePlayerStore((s) => s.isShuffled);
   const shufflePlay = usePlayerStore((s) => s.shufflePlay);
+
+  const stopAutoScroll = useCallback(() => {
+    if (autoScrollTimerRef.current) {
+      clearInterval(autoScrollTimerRef.current);
+      autoScrollTimerRef.current = null;
+    }
+  }, []);
+
+  const updateHoverWithDelta = useCallback((contentDeltaY: number) => {
+    const fromIdx = dragStartIndexRef.current;
+    if (fromIdx === null) return;
+    const ITEM_HEIGHT = 66;
+    const total = playlistRef.current?.tracks?.length || 0;
+    const slotDelta = Math.round(contentDeltaY / ITEM_HEIGHT);
+    const newHover = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
+    if (newHover !== currentHoverIndexRef.current) {
+      currentHoverIndexRef.current = newHover;
+      setHoverIndex(newHover);
+      try {
+        Vibration.vibrate(15);
+      } catch {}
+    }
+  }, []);
+
+  const checkAutoScroll = useCallback((moveY: number) => {
+    const TOP_ZONE = 230;
+    const BOTTOM_ZONE = SCREEN_HEIGHT - 160;
+
+    let speed = 0;
+    if (moveY < TOP_ZONE) {
+      speed = -Math.min(18, Math.max(5, Math.round((TOP_ZONE - moveY) / 5)));
+    } else if (moveY > BOTTOM_ZONE) {
+      speed = Math.min(18, Math.max(5, Math.round((moveY - BOTTOM_ZONE) / 5)));
+    }
+
+    if (speed === 0) {
+      stopAutoScroll();
+      return;
+    }
+
+    if (!autoScrollTimerRef.current) {
+      autoScrollTimerRef.current = setInterval(() => {
+        const nextOffset = Math.max(0, scrollOffsetRef.current + speed);
+        scrollOffsetRef.current = nextOffset;
+        flatListRef.current?.scrollToOffset({ offset: nextOffset, animated: false });
+
+        const contentDelta = currentDyRef.current + (scrollOffsetRef.current - initialScrollOffsetRef.current);
+        dragTranslateY.setValue(contentDelta);
+        updateHoverWithDelta(contentDelta);
+      }, 20);
+    }
+  }, [SCREEN_HEIGHT, stopAutoScroll, updateHoverWithDelta, dragTranslateY]);
 
   const getDragHandlers = useCallback((index: number) => {
     return PanResponder.create({
@@ -99,27 +159,23 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         setScrollEnabled(false);
         dragStartIndexRef.current = index;
         currentHoverIndexRef.current = index;
+        initialScrollOffsetRef.current = scrollOffsetRef.current;
+        currentDyRef.current = 0;
         dragTranslateY.setValue(0);
         setDraggingIndex(index);
       },
       onPanResponderMove: (_, gesture) => {
         const fromIdx = dragStartIndexRef.current;
         if (fromIdx === null) return;
-        dragTranslateY.setValue(gesture.dy);
+        currentDyRef.current = gesture.dy;
 
-        const ITEM_HEIGHT = 66;
-        const total = playlistRef.current?.tracks?.length || 0;
-        const slotDelta = Math.round(gesture.dy / ITEM_HEIGHT);
-        const newHover = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
-        if (newHover !== currentHoverIndexRef.current) {
-          currentHoverIndexRef.current = newHover;
-          setHoverIndex(newHover);
-          try {
-            Vibration.vibrate(15);
-          } catch {}
-        }
+        const contentDelta = gesture.dy + (scrollOffsetRef.current - initialScrollOffsetRef.current);
+        dragTranslateY.setValue(contentDelta);
+        updateHoverWithDelta(contentDelta);
+        checkAutoScroll(gesture.moveY);
       },
       onPanResponderRelease: async () => {
+        stopAutoScroll();
         const fromIdx = dragStartIndexRef.current;
         const toIdx = currentHoverIndexRef.current;
         dragStartIndexRef.current = null;
@@ -138,7 +194,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             const [moved] = updated.splice(fromIdx, 1);
             updated.splice(toIdx, 0, moved);
             setPlaylist((prev) => (prev ? { ...prev, tracks: updated } : null));
-            showToast('Playlist order updated');
+            showToast(`Moved to position ${toIdx + 1}`);
 
             // Auto-save immediately to database
             if (playlistId !== 'downloaded-tracks') {
@@ -156,6 +212,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         }
       },
       onPanResponderTerminate: () => {
+        stopAutoScroll();
         dragStartIndexRef.current = null;
         setDraggingIndex(null);
         setHoverIndex(null);
@@ -163,7 +220,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         dragTranslateY.setValue(0);
       },
     }).panHandlers;
-  }, [playlistId, dragTranslateY]);
+  }, [playlistId, dragTranslateY, stopAutoScroll, updateHoverWithDelta, checkAutoScroll, showToast]);
 
   const loadPlaylist = useCallback(async () => {
     try {

@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   Moon,
   Trash2,
+  ArrowUpToLine,
   ChevronRight,
   ChevronLeft,
   Plus,
@@ -55,6 +56,8 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
   const {
     playNext,
     addToQueue,
+    moveUpcomingTrackToTop,
+    removeUpcomingTrack,
     startMix,
     toggleLike,
     likedTrackIds,
@@ -147,6 +150,17 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
   const handlePlayNext = () => {
     playNext(track);
     showFeedback('Playing next in queue');
+  };
+
+  // 1b. Queue Contextual Actions: Move to Top & Remove from Queue
+  const handleMoveToTop = () => {
+    moveUpcomingTrackToTop(track);
+    showFeedback('Moved to top of queue');
+  };
+
+  const handleRemoveFromQueue = () => {
+    removeUpcomingTrack(track);
+    showFeedback('Removed from queue');
   };
 
   // 2. Add to Queue Action
@@ -250,7 +264,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
 
   // 9. Remove from Current Playlist (Contextual for Liked Songs, Downloaded, or Custom Playlist)
   const handleRemoveFromContextPlaylist = async () => {
-    if (!playlistId) return;
+    if (!playlistId || playlistId === 'queue') return;
 
     if (playlistId === 'liked-songs') {
       toggleLike(track);
@@ -456,8 +470,27 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                     <ChevronRight size={18} color={colors.textMuted} />
                   </TouchableOpacity>
 
+                  {/* Queue Contextual Actions: Move to Top & Remove from Queue */}
+                  {playlistId === 'queue' && (
+                    <>
+                      <TouchableOpacity style={styles.menuRow} activeOpacity={0.7} onPress={handleMoveToTop}>
+                        <View style={styles.menuIconBox}>
+                          <ArrowUpToLine size={22} color={colors.primary} />
+                        </View>
+                        <Text style={[styles.menuTitle, { color: colors.primary }]}>Move to top of queue</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity style={styles.menuRow} activeOpacity={0.7} onPress={handleRemoveFromQueue}>
+                        <View style={styles.menuIconBox}>
+                          <Trash2 size={22} color={colors.error || '#EF4444'} />
+                        </View>
+                        <Text style={[styles.menuTitle, { color: colors.error || '#EF4444' }]}>Remove from queue</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+
                   {/* Contextual Action for Current Page (Liked Songs / Downloaded / Custom Playlist) */}
-                  {playlistId && (
+                  {playlistId && playlistId !== 'queue' && (
                     <TouchableOpacity
                       style={styles.menuRow}
                       activeOpacity={0.7}
