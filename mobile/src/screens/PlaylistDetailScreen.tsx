@@ -679,23 +679,6 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
         }}
         scrollEventThrottle={16}
-        CellRendererComponent={({ children, index, style, ...props }) => {
-          const isItemDragging = draggingIndex === index;
-          return (
-            <View
-              {...props}
-              style={[
-                style,
-                isItemDragging && {
-                  zIndex: 99999,
-                  elevation: 50,
-                },
-              ]}
-            >
-              {children}
-            </View>
-          );
-        }}
         renderItem={({ item, index }) => {
           const isItemDragging = draggingIndex === index;
           const isDropTarget = hoverIndex === index && draggingIndex !== null && draggingIndex !== index;
@@ -712,7 +695,15 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
               draggingIndex={draggingIndex}
               hoverIndex={hoverIndex}
               dragHandlers={getDragHandlers(index)}
-              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }] } : undefined}
+              style={
+                isItemDragging
+                  ? {
+                      transform: [{ translateY: dragTranslateY }, { scale: 1.03 }],
+                      zIndex: 99999,
+                      elevation: 50,
+                    }
+                  : undefined
+              }
             />
           );
         }}
