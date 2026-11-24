@@ -201,6 +201,23 @@ export class YoutubeService implements OnModuleInit {
       }
     }
 
+    // 2d. Version / Modifier Guard:
+    // If candidate is a remix, cover, lofi, instrumental, slowed, or karaoke,
+    // but the target title did NOT request it, reject it to guarantee the authentic original song is served!
+    const MODIFIERS = [
+      'remix', 'lofi', 'lo-fi', 'cover', 'instrumental', 'karaoke',
+      'slowed', 'reverb', 'acoustic', 'unplugged', 'mashup', 'parody',
+      'reprise', 'dj mix', 'club mix', 'edm'
+    ];
+    const normTargetFull = this.normalizeSongText(fullTargetText);
+    const normCandFull = this.normalizeSongText(`${candidateTitle} ${candidateAlbum || ''}`);
+    for (const mod of MODIFIERS) {
+      const modRegex = new RegExp(`\\b${mod.replace('-', '[- ]?')}\\b`, 'i');
+      if (modRegex.test(normCandFull) && !modRegex.test(normTargetFull)) {
+        return false;
+      }
+    }
+
     // 3. Movie Guard: If target explicitly specifies a movie name via "from ...", candidate album must not contradict.
     if (candidateAlbum && targetTitle) {
       const rawCandAlbum = this.cleanText(candidateAlbum);
@@ -227,7 +244,7 @@ export class YoutubeService implements OnModuleInit {
     const normPrimaryTarget = this.normalizeSongText(primaryTargetSegment);
     const primaryTargetTokens = normPrimaryTarget
       .split(' ')
-      .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track'].includes(w));
+      .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track', '8k', '4k', 'hd'].includes(w));
 
     const cleanCand = (candidateTitle || '')
       .replace(/\([^)]*\)/g, '')
@@ -240,6 +257,11 @@ export class YoutubeService implements OnModuleInit {
 
     if (!normTargetTitle || !normCandTitle) return false;
 
+    // Stripped representation to match compound / concatenated words (e.g. "buttabomma" vs "butta bomma")
+    const stripCand = normCandTitle.replace(/\s+/g, '');
+    const stripTarget = normTargetTitle.replace(/\s+/g, '');
+    const stripPrimaryTarget = primaryTargetTokens.join('');
+
     const targetTokens = normTargetTitle.split(' ').filter((w) => w.length >= 2);
     const candTokens = normCandTitle.split(' ').filter((w) => w.length >= 2);
     if (candTokens.length === 0) return false;
@@ -248,10 +270,22 @@ export class YoutubeService implements OnModuleInit {
     const candPrimarySegment = (cleanCand || candidateTitle).split(/[\-\/:]/)[0] || '';
     const normCandPrimary = this.normalizeSongText(candPrimarySegment);
     const candPrimaryTokens = normCandPrimary.split(' ').filter((w) => w.length >= 2);
+    const stripCandPrimary = normCandPrimary.replace(/\s+/g, '');
 
-    // If target has primary song tokens, candidate MUST overlap with at least one primary song token!
+    // Check stripped exact or containment match for compound titles
+    const isStrippedPrimaryMatch =
+      stripCandPrimary.length >= 4 &&
+      (stripCandPrimary === stripPrimaryTarget ||
+       stripPrimaryTarget === stripCand ||
+       stripPrimaryTarget.includes(stripCandPrimary) ||
+       stripCandPrimary.includes(stripPrimaryTarget));
+
+    // If target has primary song tokens, candidate MUST overlap with at least one primary song token OR match stripped!
     if (primaryTargetTokens.length > 0) {
-      const hasPrimaryOverlap = candTokens.some((t) => primaryTargetTokens.includes(t));
+      const hasPrimaryOverlap =
+        isStrippedPrimaryMatch ||
+        candTokens.some((t) => primaryTargetTokens.includes(t)) ||
+        primaryTargetTokens.some((pt) => stripCand.includes(pt));
       if (!hasPrimaryOverlap) {
         // Candidate does not match the actual song name (e.g. matched movie title track "Beast" instead of song "Arabic Kuthu")
         return false;
@@ -259,13 +293,16 @@ export class YoutubeService implements OnModuleInit {
     }
 
     // Overlap ratio: check against full candidate tokens AND primary candidate tokens
-    const fullOverlap = candTokens.filter((t) => targetTokens.includes(t));
-    const fullRatio = fullOverlap.length / candTokens.length;
+    const fullOverlap = candTokens.filter((t) => targetTokens.includes(t) || stripTarget.includes(t));
+    const fullRatio = candTokens.length > 0 ? fullOverlap.length / candTokens.length : 0;
 
-    const primaryOverlap = candPrimaryTokens.filter((t) => targetTokens.includes(t));
+    const primaryOverlap = candPrimaryTokens.filter((t) => targetTokens.includes(t) || stripTarget.includes(t));
     const primaryRatio = candPrimaryTokens.length > 0 ? primaryOverlap.length / candPrimaryTokens.length : 0;
 
-    const candRatio = Math.max(fullRatio, primaryRatio);
+    let candRatio = Math.max(fullRatio, primaryRatio);
+    if (isStrippedPrimaryMatch) {
+      candRatio = Math.max(candRatio, 1.0);
+    }
 
     const isGenericTargetAuthor =
       !targetArtist ||
@@ -318,12 +355,28 @@ export class YoutubeService implements OnModuleInit {
     const normCand = this.normalizeSongText(cand.song);
     const normTarget = this.normalizeSongText(targetTitle);
     const normArtist = this.cleanArtistText(targetArtist);
+    const stripCand = normCand.replace(/\s+/g, '');
+    const stripTarget = normTarget.replace(/\s+/g, '');
 
-    if (normCand === normTarget) score += 50;
-    else if (normCand.includes(normTarget) || normTarget.includes(normCand)) score += 30;
+    if (normCand === normTarget || stripCand === stripTarget) score += 50;
+    else if (normCand.includes(normTarget) || normTarget.includes(normCand) || stripTarget.includes(stripCand) || stripCand.includes(stripTarget)) score += 30;
+
+    // Heavily penalize unofficial / remix / cover versions if target did not specify them
+    if (
+      (rawTitle.includes('remix') || rawTitle.includes('cover') || rawTitle.includes('lofi') || rawTitle.includes('instrumental')) &&
+      !normTarget.includes('remix') && !normTarget.includes('cover') && !normTarget.includes('lofi')
+    ) {
+      score -= 50;
+    }
 
     if (rawTitle.includes('telugu') || rawTitle.includes('hindi') || rawTitle.includes('kannada')) {
       score -= 20;
+    }
+
+    const rawTargetArtist = (targetArtist || '').toLowerCase().trim();
+    const inferredLang = YoutubeService.CHANNEL_LANGUAGES[normArtist] || YoutubeService.CHANNEL_LANGUAGES[rawTargetArtist];
+    if (inferredLang && cand.language === inferredLang) {
+      score += 40;
     }
 
     const TAMIL_ARTISTS = ['anirudh', 'ar rahman', 'a r rahman', 'yuvan', 'harris jayaraj', 'ilaiyaraaja', 'santhosh narayanan', 'sid sriram', 'hiphop tamizha', 'd imman', 'thaman', 'silambarasan'];
