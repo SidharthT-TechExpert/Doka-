@@ -102,6 +102,40 @@ export class YoutubeService implements OnModuleInit {
       .trim();
   }
 
+  private static readonly CHANNEL_LANGUAGES: Record<string, string> = {
+    'sun tv': 'tamil',
+    'sun music': 'tamil',
+    'star vijay': 'tamil',
+    'vijay television': 'tamil',
+    'zee tamil': 'tamil',
+    'kalaignar tv': 'tamil',
+    'jaya tv': 'tamil',
+    'divo music': 'tamil',
+    'divo': 'tamil',
+    'think music': 'tamil',
+    'think music india': 'tamil',
+    'gemini tv': 'telugu',
+    'sun gemini': 'telugu',
+    'star maa': 'telugu',
+    'zee telugu': 'telugu',
+    'etv telugu': 'telugu',
+    'aditya music': 'telugu',
+    'surya tv': 'malayalam',
+    'sun surya': 'malayalam',
+    'asianet': 'malayalam',
+    'zee keralam': 'malayalam',
+    'muzik247': 'malayalam',
+    'udaya tv': 'kannada',
+    'sun udaya': 'kannada',
+    'zee kannada': 'kannada',
+    'colors kannada': 'kannada',
+    'sun bangla': 'bengali',
+    'zee bangla': 'bengali',
+    'star jalsha': 'bengali',
+    'zee marathi': 'marathi',
+    'star pravah': 'marathi',
+  };
+
   private cleanArtistText(str: string): string {
     return (str || '')
       .toLowerCase()
@@ -122,8 +156,6 @@ export class YoutubeService implements OnModuleInit {
     candidateAlbum?: string,
   ): boolean {
     // 1. Duration Guard: If target duration is known, candidate must match within sensible bounds.
-    // YouTube music videos often have 15-95s of intro/outro storyline dialogue or end credits,
-    // or conversely album tracks can be 30-65s longer than television/dance promo video edits.
     if (targetDuration && targetDuration > 0 && candidateDuration && candidateDuration > 0) {
       const diff = targetDuration - candidateDuration;
       if (diff > 95 || diff < -65) {
@@ -134,6 +166,19 @@ export class YoutubeService implements OnModuleInit {
     // 2. Language Guard: If target author or title mentions an Indian language, candidate must match that language
     const fullTargetText = `${targetTitle} ${targetArtist}`.toLowerCase();
     const INDIAN_LANGS = ['malayalam', 'tamil', 'telugu', 'hindi', 'punjabi', 'kannada', 'bhojpuri', 'bengali', 'marathi', 'gujarati', 'odia'];
+
+    // 2a. Inferred language from channel/broadcaster (e.g. Sun TV -> Tamil, Gemini TV -> Telugu, Divo Music -> Tamil)
+    const normTargetArtist = this.cleanArtistText(targetArtist);
+    const rawTargetArtist = (targetArtist || '').toLowerCase().trim();
+    const inferredLang = YoutubeService.CHANNEL_LANGUAGES[normTargetArtist] || YoutubeService.CHANNEL_LANGUAGES[rawTargetArtist];
+    if (inferredLang && candidateLanguage) {
+      const candLang = candidateLanguage.toLowerCase().trim();
+      if (candLang !== inferredLang) {
+        return false;
+      }
+    }
+
+    // 2b. Explicit language in target title/artist
     if (candidateLanguage) {
       const candLang = candidateLanguage.toLowerCase().trim();
       for (const lang of INDIAN_LANGS) {
@@ -143,8 +188,20 @@ export class YoutubeService implements OnModuleInit {
       }
     }
 
+    // 2c. Dubbed version guard:
+    // If candidate explicitly indicates a dubbed version (e.g. "(Hindi)", "- Hindi", "(Telugu)", "- Telugu"),
+    // but target did not request it, reject it!
+    const candDubMatch = `${candidateTitle} ${candidateAlbum || ''}`.match(/\b(?:from\s+["']?[^"']*(?:-\s*|\(\s*)(hindi|telugu|tamil|malayalam|kannada|bhojpuri|punjabi|bengali)\b|\((hindi|telugu|tamil|malayalam|kannada|bhojpuri|punjabi|bengali)\))/i);
+    if (candDubMatch) {
+      const dubLang = (candDubMatch[1] || candDubMatch[2]).toLowerCase();
+      if (inferredLang && dubLang === inferredLang) {
+        // Authentic native language version matching channel
+      } else if (!fullTargetText.includes(dubLang)) {
+        return false;
+      }
+    }
+
     // 3. Movie Guard: If target explicitly specifies a movie name via "from ...", candidate album must not contradict.
-    // We check raw album text without stripping (from ...) so that albums named 'Tum Tum (From "Enemy - Hindi")' preserve the movie name.
     if (candidateAlbum && targetTitle) {
       const rawCandAlbum = this.cleanText(candidateAlbum);
       const movieMatch = targetTitle.match(/(?:from\s+["']?([^"'|()]+)["']?)/i);
@@ -162,6 +219,16 @@ export class YoutubeService implements OnModuleInit {
       }
     }
 
+    // 4. Primary Target Song Guard:
+    // Extract primary song tokens from the first segment of target title.
+    // The candidate MUST overlap with the target's primary song name!
+    const targetSegments = targetTitle.split(/\||\s*[\u2013\u2014-]\s*|:\s*|•/);
+    const primaryTargetSegment = targetSegments[0] || '';
+    const normPrimaryTarget = this.normalizeSongText(primaryTargetSegment);
+    const primaryTargetTokens = normPrimaryTarget
+      .split(' ')
+      .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track'].includes(w));
+
     const cleanCand = (candidateTitle || '')
       .replace(/\([^)]*\)/g, '')
       .replace(/\[[^\]]*\]/g, '')
@@ -170,22 +237,39 @@ export class YoutubeService implements OnModuleInit {
     const normCandTitle = this.normalizeSongText(cleanCand || candidateTitle);
     const normTargetTitle = this.normalizeSongText(targetTitle);
     const normCandSingers = this.cleanText(candidateSingers);
-    const normTargetArtist = this.cleanArtistText(targetArtist);
 
     if (!normTargetTitle || !normCandTitle) return false;
 
-    const targetTokens = normTargetTitle.split(' ').filter((w) => w.length > 2);
-    const candTokens = normCandTitle.split(' ').filter((w) => w.length > 2);
+    const targetTokens = normTargetTitle.split(' ').filter((w) => w.length >= 2);
+    const candTokens = normCandTitle.split(' ').filter((w) => w.length >= 2);
     if (candTokens.length === 0) return false;
 
-    // Strict containment ratio: what fraction of the candidate song title is present in the target YouTube title?
-    const overlap = candTokens.filter((t) => targetTokens.includes(t));
-    const candRatio = overlap.length / candTokens.length;
+    // Primary segment of candidate title (e.g. "Arabic Kuthu" from "Arabic Kuthu - Halamithi Habibo")
+    const candPrimarySegment = (cleanCand || candidateTitle).split(/[\-\/:]/)[0] || '';
+    const normCandPrimary = this.normalizeSongText(candPrimarySegment);
+    const candPrimaryTokens = normCandPrimary.split(' ').filter((w) => w.length >= 2);
 
-    // Check if author/channel is a generic publisher, Topic channel, or record label
+    // If target has primary song tokens, candidate MUST overlap with at least one primary song token!
+    if (primaryTargetTokens.length > 0) {
+      const hasPrimaryOverlap = candTokens.some((t) => primaryTargetTokens.includes(t));
+      if (!hasPrimaryOverlap) {
+        // Candidate does not match the actual song name (e.g. matched movie title track "Beast" instead of song "Arabic Kuthu")
+        return false;
+      }
+    }
+
+    // Overlap ratio: check against full candidate tokens AND primary candidate tokens
+    const fullOverlap = candTokens.filter((t) => targetTokens.includes(t));
+    const fullRatio = fullOverlap.length / candTokens.length;
+
+    const primaryOverlap = candPrimaryTokens.filter((t) => targetTokens.includes(t));
+    const primaryRatio = candPrimaryTokens.length > 0 ? primaryOverlap.length / candPrimaryTokens.length : 0;
+
+    const candRatio = Math.max(fullRatio, primaryRatio);
+
     const isGenericTargetAuthor =
       !targetArtist ||
-      /(- topic|topic|vevo|various|artist|lyrics|series|records|music|entertainment|aesthetic|channel|life|company|production|studios?|label|audio|sound|media|films?|official|release|saregama|t-series|sony|zeemusic|aditya)/i.test(targetArtist);
+      /(- topic|topic|vevo|various|artist|lyrics|series|records|music|entertainment|aesthetic|channel|life|company|production|studios?|label|audio|sound|media|films?|official|release|saregama|t-series|sony|zeemusic|aditya|divo)/i.test(targetArtist);
 
     if (candRatio >= 0.6) {
       if (normCandSingers && !normCandSingers.includes('various artists')) {
@@ -194,7 +278,6 @@ export class YoutubeService implements OnModuleInit {
           const fullTarget = `${normTargetTitle} ${normTargetArtist}`;
           const hasArtistMatch = candArtistTokens.some((a) => fullTarget.includes(a));
           if (!hasArtistMatch) {
-            // Also check candidate album / movie: if album tokens match target title (e.g. movie "Enemy" or "Leo"), it's an exact match!
             const rawCandAlbum = this.cleanText(candidateAlbum || '');
             const albumTokens = rawCandAlbum
               .split(' ')
@@ -203,7 +286,8 @@ export class YoutubeService implements OnModuleInit {
             if (hasAlbumMatch) {
               return true;
             }
-            if (isGenericTargetAuthor && (normCandTitle === normTargetTitle || candRatio >= 0.85)) {
+            // If neither artist nor album matched, ONLY accept if candidate title is an EXACT match to primary target song
+            if (isGenericTargetAuthor && (normCandTitle === normPrimaryTarget || normCandPrimary === normPrimaryTarget)) {
               return true;
             }
             return false;
@@ -211,7 +295,19 @@ export class YoutubeService implements OnModuleInit {
           return true;
         }
       }
-      return true;
+      if (candidateAlbum) {
+        const rawCandAlbum = this.cleanText(candidateAlbum);
+        const albumTokens = rawCandAlbum
+          .split(' ')
+          .filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
+        const fullTarget = `${normTargetTitle} ${normTargetArtist}`;
+        const hasAlbumMatch = albumTokens.length > 0 && albumTokens.some((tok) => fullTarget.includes(tok));
+        if (hasAlbumMatch) return true;
+      }
+      if (normCandTitle === normPrimaryTarget || normCandPrimary === normPrimaryTarget) {
+        return true;
+      }
+      return false;
     }
     return false;
   }
@@ -276,26 +372,29 @@ export class YoutubeService implements OnModuleInit {
     }
 
     const cleanAuthor = this.cleanArtistText(rawAuthor);
+    const songName = validParts[0] || '';
 
-    for (const part of validParts) {
-      queries.push(part);
-      if (cleanAuthor && !part.includes(cleanAuthor)) {
-        queries.push(`${part} ${cleanAuthor}`);
+    if (songName) {
+      // 1. Song + Movie (e.g. "arabic kuthu beast", "tum tum enemy")
+      if (validParts.length >= 2) {
+        queries.push(`${songName} ${validParts[1]}`);
       }
-    }
-
-    if (validParts.length >= 2) {
-      queries.unshift(`${validParts[0]} ${validParts[1]}`);
-      queries.push(`${validParts[1]} ${validParts[0]}`);
-    }
-    if (validParts.length >= 4) {
-      queries.unshift(`${validParts[0]} ${validParts[validParts.length - 1]}`);
-    }
-    if (validParts.length > 0 && cleanAuthor) {
-      queries.unshift(`${validParts[0]} ${cleanAuthor}`);
-      const firstAuthorWord = cleanAuthor.split(' ')[0];
-      if (firstAuthorWord && firstAuthorWord.length > 2 && firstAuthorWord !== cleanAuthor) {
-        queries.push(`${validParts[0]} ${firstAuthorWord}`);
+      // 2. Song + Artist/Author
+      if (cleanAuthor && !songName.includes(cleanAuthor)) {
+        queries.push(`${songName} ${cleanAuthor}`);
+      }
+      // 3. Song + Key artist from parts (e.g. "arabic kuthu anirudh", "tum tum thaman")
+      if (validParts.length >= 3) {
+        const lastPart = validParts[validParts.length - 1];
+        if (lastPart !== validParts[1]) {
+          queries.push(`${songName} ${lastPart}`);
+        }
+      }
+      // 4. Standalone song name (e.g. "arabic kuthu", "tum tum")
+      queries.push(songName);
+      // 5. Inverted Movie + Song (in case title was "Beast - Arabic Kuthu")
+      if (validParts.length >= 2) {
+        queries.push(`${validParts[1]} ${songName}`);
       }
     }
 
