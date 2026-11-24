@@ -318,7 +318,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // User manually pressed next on the last song -> wrap to start
         await playTrack(queue[0]);
       } else {
-        // Repeat is OFF and playlist finished: pause cleanly at end
+        // Infinite auto-mix: smoothly fetch related songs when queue reaches end
+        try {
+          const trackId = getTrackIdentifier(currentTrack);
+          if (trackId) {
+            const related = await MusicApi.getRelatedTracks(trackId);
+            const filtered = related.filter((t) => getTrackIdentifier(t) !== trackId);
+            if (filtered.length > 0) {
+              const newQueue = [...queue, ...filtered];
+              set({ queue: newQueue, originalQueue: newQueue });
+              await playTrack(filtered[0], newQueue);
+              return;
+            }
+          }
+        } catch {}
+        // Fallback: Repeat is OFF and playlist finished: pause cleanly at end
         await AudioService.pause();
         set({ isPlaying: false, positionMs: 0 });
       }

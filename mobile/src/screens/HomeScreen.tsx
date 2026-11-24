@@ -109,15 +109,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     [],
   );
 
-  const getItemLayout = useCallback(
-    (_: any, index: number) => ({
-      length: 66,
-      offset: 66 * index,
-      index,
-    }),
-    [],
-  );
-
   const renderHeader = useMemo(() => {
     return (
       <View>
@@ -303,7 +294,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           maxToRenderPerBatch={10}
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
-          getItemLayout={getItemLayout}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           refreshControl={

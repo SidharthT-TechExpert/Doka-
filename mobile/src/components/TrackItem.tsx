@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Animated } from 'react-native';
 import { TrackData } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
 import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 interface TrackItemProps {
   track: TrackData;
@@ -49,14 +51,17 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   const [isDownloading, setIsDownloading] = useState(false);
   const [imageError, setImageError] = useState(false);
 
+  const localArtworkUri = isDownloaded ? DownloadService.getLocalArtworkUri(trackId) : null;
   const fallbackUri = trackId ? `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` : null;
-  const imageSource = imageError && fallbackUri
-    ? { uri: fallbackUri, cache: 'force-cache' as const }
-    : track.thumbnailUrl
-      ? { uri: track.thumbnailUrl, cache: 'force-cache' as const }
-      : fallbackUri
-        ? { uri: fallbackUri, cache: 'force-cache' as const }
-        : null;
+  const imageSource = localArtworkUri
+    ? { uri: localArtworkUri }
+    : imageError && fallbackUri
+      ? { uri: fallbackUri, cache: 'force-cache' as const }
+      : track.thumbnailUrl
+        ? { uri: track.thumbnailUrl, cache: 'force-cache' as const }
+        : fallbackUri
+          ? { uri: fallbackUri, cache: 'force-cache' as const }
+          : null;
 
   useEffect(() => {
     setIsDownloaded(DownloadService.isDownloaded(trackId));
@@ -93,7 +98,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   }, [track, playlistId, onTrackRemoved]);
 
   return (
-    <TouchableOpacity
+    <AnimatedTouchable
       style={[
         styles.container,
         isCurrent && styles.activeContainer,
@@ -229,7 +234,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
           </TouchableOpacity>
         </View>
       )}
-    </TouchableOpacity>
+    </AnimatedTouchable>
   );
 });
 

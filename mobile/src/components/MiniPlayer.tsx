@@ -1,38 +1,49 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from 'react-native';
 import { usePlayerStore } from '../store/playerStore';
+import { DownloadService } from '../services/downloadService';
 import { Play, Pause, SkipForward, Heart, Music } from 'lucide-react-native';
 import { colors, radii, typography } from '../theme/theme';
 
-export const MiniPlayer: React.FC = () => {
-  const {
-    currentTrack,
-    isPlaying,
-    isLoading,
-    positionMs,
-    durationMs,
-    togglePlayPause,
-    nextTrack,
-    setFullScreen,
-    likedTrackIds,
-    toggleLike,
-  } = usePlayerStore();
-
-  if (!currentTrack) return null;
-
-  const trackId = currentTrack.youtubeId || (currentTrack as any).id;
-  const isLiked = likedTrackIds.includes(trackId);
+// Separate progress component that re-renders every tick without causing full MiniPlayer re-render
+const MiniPlayerProgress: React.FC = React.memo(() => {
+  const positionMs = usePlayerStore((s) => s.positionMs);
+  const durationMs = usePlayerStore((s) => s.durationMs);
 
   const safePos = typeof positionMs === 'number' && !isNaN(positionMs) && isFinite(positionMs) ? Math.max(0, positionMs) : 0;
   const safeDur = typeof durationMs === 'number' && !isNaN(durationMs) && isFinite(durationMs) ? Math.max(0, durationMs) : 0;
   const progressPercent = safeDur > 0 ? (safePos / safeDur) * 100 : 0;
 
   return (
+    <View style={styles.progressBarBackground}>
+      <View style={[styles.progressBarFill, { width: `${Math.min(progressPercent, 100)}%` }]} />
+    </View>
+  );
+});
+
+export const MiniPlayer: React.FC = () => {
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isLoading = usePlayerStore((s) => s.isLoading);
+  const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
+  const nextTrack = usePlayerStore((s) => s.nextTrack);
+  const setFullScreen = usePlayerStore((s) => s.setFullScreen);
+  const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
+  const toggleLike = usePlayerStore((s) => s.toggleLike);
+
+  if (!currentTrack) return null;
+
+  const trackId = currentTrack.youtubeId || (currentTrack as any).id;
+  const isLiked = likedTrackIds.includes(trackId);
+
+  // Use locally cached artwork for offline support
+  const localArtwork = DownloadService.getLocalArtworkUri(trackId);
+  const artworkUri = localArtwork || currentTrack.thumbnailUrl;
+
+  return (
     <View style={styles.container}>
-      {/* Micro Progress Bar on Top */}
-      <View style={styles.progressBarBackground}>
-        <View style={[styles.progressBarFill, { width: `${Math.min(progressPercent, 100)}%` }]} />
-      </View>
+      {/* Micro Progress Bar on Top - Isolated component to avoid full re-render */}
+      <MiniPlayerProgress />
 
       <TouchableOpacity
         style={styles.content}
@@ -40,10 +51,10 @@ export const MiniPlayer: React.FC = () => {
         delayPressIn={0}
         onPress={() => setFullScreen(true)}
       >
-        {/* Album Artwork */}
-        {currentTrack.thumbnailUrl ? (
+        {/* Album Artwork (offline-aware) */}
+        {artworkUri ? (
           <Image
-            source={{ uri: currentTrack.thumbnailUrl, cache: 'force-cache' as const }}
+            source={localArtwork ? { uri: artworkUri } : { uri: artworkUri, cache: 'force-cache' as const }}
             style={styles.thumbnail}
           />
         ) : (

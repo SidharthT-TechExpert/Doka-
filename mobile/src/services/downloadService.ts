@@ -8,6 +8,7 @@ const STORAGE_KEY_PINNED = 'doga_pinned_playlists_v1';
 
 export interface DownloadedTrack extends TrackData {
   localAudioUri: string;
+  localArtworkUri?: string;
   downloadedAt: number;
 }
 
@@ -82,6 +83,11 @@ class OfflineDownloadEngine {
     return item ? item.localAudioUri : null;
   }
 
+  getLocalArtworkUri(trackId: string): string | null {
+    const item = this.downloadedMap.get(trackId);
+    return item?.localArtworkUri || null;
+  }
+
   getAllDownloadedTracks(): DownloadedTrack[] {
     return Array.from(this.downloadedMap.values()).sort(
       (a, b) => b.downloadedAt - a.downloadedAt
@@ -130,7 +136,20 @@ class OfflineDownloadEngine {
       // Tier 3: Client Direct Audio Stream (YouTube player fallback)
       const candidateResolvers: Array<{ name: string; resolve: () => Promise<string | null> }> = [
         {
-          name: 'Tier 1 CDN Stream',
+          name: 'Tier 1 CDN Stream (160kbps optimized)',
+          resolve: async () => {
+            try {
+              const info = await MusicApi.getStreamUrl(trackId, track.duration);
+              if (!info?.url) return null;
+              // Use 160kbps for downloads to save ~50% storage (~4-6MB vs 10-15MB)
+              return info.url.replace('_320.mp4', '_160.mp4').replace('_320.m4a', '_160.m4a');
+            } catch {
+              return null;
+            }
+          },
+        },
+        {
+          name: 'Tier 1 CDN Stream (320kbps fallback)',
           resolve: async () => {
             try {
               const info = await MusicApi.getStreamUrl(trackId, track.duration);
@@ -197,10 +216,37 @@ class OfflineDownloadEngine {
         throw new Error('All download resolution tiers failed for track');
       }
 
-      // 3. Save to local state and AsyncStorage
+      // 3. Download artwork thumbnail for offline display
+      let localArtworkUri: string | undefined;
+      try {
+        const artworkTargetUri = `${DOWNLOAD_DIR}${sanitizedId}.jpg`;
+        const artworkUrls = [
+          track.thumbnailUrl,
+          `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`,
+        ].filter(Boolean);
+
+        for (const artUrl of artworkUrls) {
+          try {
+            await FileSystem.deleteAsync(artworkTargetUri, { idempotent: true }).catch(() => {});
+            const artRes = await FileSystem.downloadAsync(artUrl!, artworkTargetUri);
+            if ((artRes.status === 200 || artRes.status === 206)) {
+              const artInfo = await FileSystem.getInfoAsync(artworkTargetUri);
+              if (artInfo.exists && (artInfo as any).size > 500) {
+                localArtworkUri = artRes.uri;
+                break;
+              }
+            }
+          } catch { /* try next artwork URL */ }
+        }
+      } catch (artErr) {
+        console.warn('[DownloadService] Artwork download failed (non-critical):', artErr);
+      }
+
+      // 4. Save to local state and AsyncStorage
       const downloadedTrack: DownloadedTrack = {
         ...track,
         localAudioUri: successfulUri,
+        localArtworkUri,
         downloadedAt: Date.now(),
       };
 
@@ -221,6 +267,9 @@ class OfflineDownloadEngine {
 
     try {
       await FileSystem.deleteAsync(item.localAudioUri, { idempotent: true });
+      if (item.localArtworkUri) {
+        await FileSystem.deleteAsync(item.localArtworkUri, { idempotent: true });
+      }
     } catch (err) {
       console.warn('[DownloadService] Delete file error:', err);
     }

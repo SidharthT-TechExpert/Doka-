@@ -225,13 +225,15 @@ class AudioEngine {
         await TrackPlayer.reset();
         if (operationId !== this.currentOperationId) return;
 
+        const currentTrackId = track?.youtubeId || (track as any)?.id || `track-${Date.now()}`;
         const trackTitle = track?.title || 'Unknown Title';
         const trackArtist = track?.artist || 'Doga Pure Audio';
-        const trackArtwork = track?.thumbnailUrl || undefined;
+        const localArt = DownloadService.getLocalArtworkUri(currentTrackId);
+        const trackArtwork = localArt || track?.thumbnailUrl || undefined;
         const trackDuration = track?.duration || 0;
 
         const currentTrackItem: any = {
-          id: track?.youtubeId || (track as any)?.id || `track-${Date.now()}`,
+          id: currentTrackId,
           url: audioUrl,
           title: trackTitle,
           artist: trackArtist,
@@ -252,12 +254,13 @@ class AudioEngine {
             (nextTrack as any)?.id ||
             `next-${Date.now()}`;
           const localUri = DownloadService.getLocalUri(nextTrackId);
+          const nextArt = DownloadService.getLocalArtworkUri(nextTrackId);
           tracksToAdd.push({
             id: nextTrackId,
             url: localUri || audioUrl,
             title: nextTrack.title || 'Next Track',
             artist: nextTrack.artist || 'Doga Pure Audio',
-            artwork: nextTrack.thumbnailUrl || undefined,
+            artwork: nextArt || nextTrack.thumbnailUrl || undefined,
             duration: nextTrack.duration || 0,
             headers,
           });

@@ -14,6 +14,7 @@ import {
   Share,
   PanResponder,
   Animated,
+  Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
@@ -62,6 +63,9 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
       onMoveShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponderCapture: () => true,
       onPanResponderGrant: () => {
+        try {
+          Vibration.vibrate(35);
+        } catch {}
         setScrollEnabled(false);
         dragStartIndexRef.current = index;
         currentHoverIndexRef.current = index;

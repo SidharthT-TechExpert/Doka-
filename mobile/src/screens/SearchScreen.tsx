@@ -168,7 +168,7 @@ export const SearchScreen: React.FC = () => {
       </View>
 
       {/* High performance virtualized list with instant item layout */}
-      <FlatList
+        <FlatList
         data={query.length > 0 ? results : []}
         keyExtractor={(item, index) => item.youtubeId || (item as any).id || String(index)}
         renderItem={({ item, index }) => (
@@ -179,7 +179,6 @@ export const SearchScreen: React.FC = () => {
         initialNumToRender={12}
         maxToRenderPerBatch={10}
         windowSize={5}
-        getItemLayout={(data, index) => ({ length: 64, offset: 64 * index, index })}
         removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}

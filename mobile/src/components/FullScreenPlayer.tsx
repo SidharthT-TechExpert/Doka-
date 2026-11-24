@@ -13,11 +13,14 @@ import {
   ActivityIndicator,
   Platform,
   PanResponder,
+  Animated,
+  Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
 import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { MusicApi, TrackData } from '../api/client';
+import { DownloadService } from '../services/downloadService';
 import {
   ChevronDown,
   ChevronUp,
@@ -58,7 +61,10 @@ interface QueueTrackRowProps {
   canReorder?: boolean;
   isDragging?: boolean;
   dragHandlers?: any;
+  animatedStyle?: any;
 }
+
+const AnimatedQueueTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
   track,
@@ -69,18 +75,23 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
   canReorder = false,
   isDragging = false,
   dragHandlers,
+  animatedStyle,
 }) => {
   const [imgErr, setImgErr] = useState(false);
   const tId = getTrackIdentifier(track);
+  
+  // Use locally cached artwork for offline support
+  const localArtwork = DownloadService.getLocalArtworkUri(tId);
   const fallback = tId ? `https://i.ytimg.com/vi/${tId}/mqdefault.jpg` : null;
-  const uri = imgErr && fallback ? fallback : (track.thumbnailUrl || fallback);
+  const uri = localArtwork || (imgErr && fallback ? fallback : (track.thumbnailUrl || fallback));
 
   return (
-    <TouchableOpacity
+    <AnimatedQueueTouchable
       style={[
         styles.queueRow,
         isActive && styles.queueRowActive,
         isDragging && styles.queueRowDragging,
+        animatedStyle,
       ]}
       activeOpacity={0.75}
       delayPressIn={0}
@@ -141,7 +152,7 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
           <MoreVertical size={16} color={colors.textMuted} />
         </TouchableOpacity>
       )}
-    </TouchableOpacity>
+    </AnimatedQueueTouchable>
   );
 });
 
@@ -229,9 +240,13 @@ export const FullScreenPlayer: React.FC = () => {
   const upcomingQueueTracks = curIdx >= 0 ? queue.slice(curIdx + 1) : [];
 
   const [draggingQueueIdx, setDraggingQueueIdx] = useState<number | null>(null);
+  const [dragTargetIdx, setDragTargetIdx] = useState<number | null>(null);
   const dragStartQueueIdxRef = useRef<number | null>(null);
   const currentHoverQueueIdxRef = useRef<number | null>(null);
   const initialQueueRef = useRef<TrackData[]>([]);
+  const upcomingQueueRef = useRef<TrackData[]>(upcomingQueueTracks);
+  upcomingQueueRef.current = upcomingQueueTracks;
+  const dragTranslateY = useRef(new Animated.Value(0)).current;
 
   const getQueueDragHandlers = useCallback((idx: number) => {
     return PanResponder.create({
@@ -240,15 +255,21 @@ export const FullScreenPlayer: React.FC = () => {
       onMoveShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponderCapture: () => true,
       onPanResponderGrant: () => {
+        try {
+          Vibration.vibrate(35);
+        } catch {}
         dragStartQueueIdxRef.current = idx;
         currentHoverQueueIdxRef.current = idx;
-        initialQueueRef.current = [...upcomingQueueTracks];
+        initialQueueRef.current = [...upcomingQueueRef.current];
+        dragTranslateY.setValue(0);
         setDraggingQueueIdx(idx);
+        setDragTargetIdx(idx);
       },
       onPanResponderMove: (_, gesture) => {
         const fromIdx = dragStartQueueIdxRef.current;
         if (fromIdx === null || initialQueueRef.current.length === 0) return;
 
+        dragTranslateY.setValue(gesture.dy);
         const ITEM_HEIGHT = 56;
         const slotOffset = Math.round(gesture.dy / ITEM_HEIGHT);
         const targetIdx = Math.max(
@@ -257,12 +278,15 @@ export const FullScreenPlayer: React.FC = () => {
         );
 
         currentHoverQueueIdxRef.current = targetIdx;
+        setDragTargetIdx(targetIdx);
       },
       onPanResponderRelease: () => {
         const fromIdx = dragStartQueueIdxRef.current;
         const toIdx = currentHoverQueueIdxRef.current;
         dragStartQueueIdxRef.current = null;
         setDraggingQueueIdx(null);
+        setDragTargetIdx(null);
+        dragTranslateY.setValue(0);
         if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
           usePlayerStore.getState().reorderUpcomingTrackRange(fromIdx, toIdx);
         }
@@ -270,9 +294,11 @@ export const FullScreenPlayer: React.FC = () => {
       onPanResponderTerminate: () => {
         dragStartQueueIdxRef.current = null;
         setDraggingQueueIdx(null);
+        setDragTargetIdx(null);
+        dragTranslateY.setValue(0);
       },
     }).panHandlers;
-  }, [upcomingQueueTracks]);
+  }, [dragTranslateY]);
 
   const handleOpenTrackModal = (trackToManage: TrackData) => {
     useModalStore.getState().openTrackModal(trackToManage);
@@ -402,10 +428,14 @@ export const FullScreenPlayer: React.FC = () => {
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* Main Album Artwork */}
+              {/* Main Album Artwork (offline-aware) */}
               <View style={styles.artworkContainer}>
                 <Image
-                  source={{ uri: currentTrack.thumbnailUrl }}
+                  source={
+                    DownloadService.getLocalArtworkUri(trackId)
+                      ? { uri: DownloadService.getLocalArtworkUri(trackId)! }
+                      : { uri: currentTrack.thumbnailUrl }
+                  }
                   style={styles.artwork}
                   resizeMode="cover"
                 />
@@ -605,6 +635,7 @@ export const FullScreenPlayer: React.FC = () => {
                           canReorder={true}
                           isDragging={draggingQueueIdx === idx}
                           dragHandlers={getQueueDragHandlers(idx)}
+                          animatedStyle={draggingQueueIdx === idx ? { transform: [{ translateY: dragTranslateY }], zIndex: 999 } : undefined}
                         />
                       ))
                     ) : (
@@ -701,6 +732,7 @@ export const FullScreenPlayer: React.FC = () => {
                     canReorder={true}
                     isDragging={draggingQueueIdx === idx}
                     dragHandlers={getQueueDragHandlers(idx)}
+                    animatedStyle={draggingQueueIdx === idx ? { transform: [{ translateY: dragTranslateY }], zIndex: 999 } : undefined}
                   />
                 ))
               ) : (
