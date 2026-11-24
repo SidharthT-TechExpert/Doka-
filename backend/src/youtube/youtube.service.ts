@@ -247,6 +247,7 @@ export class YoutubeService implements OnModuleInit {
     const cleaned = rawTitle
       .replace(/\([^)]*\)/g, ' | ')
       .replace(/\[[^\]]*\]/g, ' | ')
+      .replace(/[\/]/g, ' ')
       .trim();
 
     const parts = cleaned
@@ -255,12 +256,24 @@ export class YoutubeService implements OnModuleInit {
       .filter((p) => p.length > 1);
 
     const NOISE_WORDS = [
-      'full song', 'full video', 'latest punjabi', 'latest hindi', 'coke studio',
-      'season', 'chapter', 'part', 'vol', 'episode', 'bonus track', 'official',
-      'lyrical', 'video song', 'music video', 'trending version', 'music video 2025',
-      'music video 2026', 'new song', 'animated love story'
+      'trending version', 'music video 2026', 'music video 2025', 'animated love story',
+      'latest punjabi', 'latest hindi', 'coke studio', 'bonus track',
+      'video song', 'music video', 'full video', 'full song', 'lyric video',
+      'lyrical video', 'official video', 'official audio',
+      '8k 4k', '8k', '4k', 'hd', 'remastered', 'official', 'lyrical', 'lyrics'
     ];
-    const validParts = parts.filter((p) => !NOISE_WORDS.some((noise) => p.includes(noise)));
+
+    const validParts: string[] = [];
+    for (const rawPart of parts) {
+      let p = rawPart;
+      for (const noise of NOISE_WORDS) {
+        p = p.replace(new RegExp(`\\b${noise}\\b`, 'gi'), ' ');
+      }
+      p = p.replace(/\b(?:video|song|songs|audio)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+      if (p.length > 1) {
+        validParts.push(p);
+      }
+    }
 
     const cleanAuthor = this.cleanArtistText(rawAuthor);
 
@@ -274,6 +287,9 @@ export class YoutubeService implements OnModuleInit {
     if (validParts.length >= 2) {
       queries.unshift(`${validParts[0]} ${validParts[1]}`);
       queries.push(`${validParts[1]} ${validParts[0]}`);
+    }
+    if (validParts.length >= 4) {
+      queries.unshift(`${validParts[0]} ${validParts[validParts.length - 1]}`);
     }
     if (validParts.length > 0 && cleanAuthor) {
       queries.unshift(`${validParts[0]} ${cleanAuthor}`);
@@ -306,6 +322,7 @@ export class YoutubeService implements OnModuleInit {
       if (oembedRes.ok) {
         const oembedData: any = await oembedRes.json();
         title = (oembedData.title || '')
+          .replace(/[\/]/g, ' ')
           .replace(/\((?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered)[^)]*\)/gi, '')
           .replace(/\[(?:official|music|video|audio|lyrics|visualizer|hd|4k|8k|remastered)[^\]]*\]/gi, '')
           .replace(/\s+/g, ' ')
