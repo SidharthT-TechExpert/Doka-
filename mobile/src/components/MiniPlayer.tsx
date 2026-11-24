@@ -31,17 +31,17 @@ export const MiniPlayer: React.FC = () => {
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
   const toggleLike = usePlayerStore((s) => s.toggleLike);
 
-  if (!currentTrack) return null;
-
-  const trackId = currentTrack.youtubeId || (currentTrack as any).id;
-  const isLiked = likedTrackIds.includes(trackId);
-
-  // Artwork fallback error state
+  // Artwork fallback error state - MUST BE DECLARED UNCONDITIONALLY AT TOP LEVEL
   const [imgErrorLevel, setImgErrorLevel] = useState(0);
+
+  const trackId = currentTrack ? (currentTrack.youtubeId || (currentTrack as any).id || '') : '';
+  const isLiked = trackId ? likedTrackIds.includes(trackId) : false;
 
   useEffect(() => {
     setImgErrorLevel(0);
   }, [trackId]);
+
+  if (!currentTrack) return null;
 
   const getArtworkUri = (): string | null => {
     const local = DownloadService.getLocalArtworkUri(trackId);
@@ -50,11 +50,12 @@ export const MiniPlayer: React.FC = () => {
     const rawRemote = currentTrack.thumbnailUrl;
     if (imgErrorLevel === 0 && rawRemote) return rawRemote;
     if (imgErrorLevel <= 1 && trackId) return `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`;
-    if (imgErrorLevel <= 2 && trackId) return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
+    if (trackId) return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
     return null;
   };
 
   const artworkUri = getArtworkUri();
+  const displayTitle = currentTrack.title?.startsWith('Track ') ? 'Playing Track' : currentTrack.title;
 
   return (
     <View style={styles.container}>
@@ -70,7 +71,8 @@ export const MiniPlayer: React.FC = () => {
         {/* Album Artwork (offline-aware with multi-tier fallback) */}
         {artworkUri ? (
           <Image
-            source={{ uri: artworkUri, cache: 'force-cache' as const }}
+            key={`${trackId}-${imgErrorLevel}`}
+            source={{ uri: artworkUri }}
             style={styles.thumbnail}
             onError={() => setImgErrorLevel((prev: number) => prev + 1)}
           />
@@ -83,7 +85,7 @@ export const MiniPlayer: React.FC = () => {
         {/* Title & Artist */}
         <View style={styles.textContainer}>
           <Text style={styles.title} numberOfLines={1}>
-            {currentTrack.title}
+            {displayTitle}
           </Text>
           <Text style={styles.artist} numberOfLines={1}>
             {currentTrack.artist || 'Doga Pure Audio'}

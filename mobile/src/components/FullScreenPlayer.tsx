@@ -122,7 +122,7 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
 
       <View style={styles.queueThumbWrapper}>
         {uri ? (
-          <Image source={{ uri, cache: 'force-cache' as const }} style={styles.queueThumb} onError={() => setImgErr(true)} />
+          <Image source={{ uri }} style={styles.queueThumb} onError={() => setImgErr(true)} />
         ) : (
           <View style={styles.queueThumbFallback}>
             <Music2 size={16} color={colors.textMuted} />
@@ -222,15 +222,15 @@ export const FullScreenPlayer: React.FC = () => {
     if (artworkErrorLevel === 0 && rawRemote) {
       return rawRemote;
     }
-    // Level 1: try guaranteed hqdefault if rawRemote was maxresdefault or failed
+    // Level 1: try guaranteed hqdefault if rawRemote failed
     if (artworkErrorLevel <= 1 && trackId) {
       return `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`;
     }
     // Level 2: try mqdefault
-    if (artworkErrorLevel <= 2 && trackId) {
+    if (trackId) {
       return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
     }
-    return null;
+    return rawRemote || null;
   };
 
   const artworkUri = getArtworkUri();
@@ -491,17 +491,26 @@ export const FullScreenPlayer: React.FC = () => {
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* Main Album Artwork (offline-aware with multi-tier fallback) */}
+              {/* Main Album Artwork (ambient glow background + contain to never crop heads/faces) */}
               <View style={styles.artworkContainer}>
                 {artworkUri ? (
-                  <Image
-                    source={{ uri: artworkUri, cache: 'force-cache' as const }}
-                    style={styles.artwork}
-                    resizeMode="cover"
-                    onError={() => {
-                      setArtworkErrorLevel((prev: number) => prev + 1);
-                    }}
-                  />
+                  <>
+                    <Image
+                      key={`ambient-${trackId}`}
+                      source={{ uri: artworkUri }}
+                      style={[StyleSheet.absoluteFillObject, { opacity: 0.35 }]}
+                      blurRadius={30}
+                    />
+                    <Image
+                      key={`main-${trackId}-${artworkErrorLevel}`}
+                      source={{ uri: artworkUri }}
+                      style={styles.artwork}
+                      resizeMode="contain"
+                      onError={() => {
+                        setArtworkErrorLevel((prev: number) => prev + 1);
+                      }}
+                    />
+                  </>
                 ) : (
                   <View style={[styles.artwork, styles.artworkFallback]}>
                     <Music2 size={68} color={colors.textSecondary} />

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Animated } from 'react-native';
-import { TrackData } from '../api/client';
+import { TrackData, MusicApi } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
@@ -52,10 +52,25 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   const [isDownloaded, setIsDownloaded] = useState(() => DownloadService.isDownloaded(trackId));
   const [isDownloading, setIsDownloading] = useState(false);
   const [imageErrorLevel, setImageErrorLevel] = useState(0);
+  const [cleanTitle, setCleanTitle] = useState(track.title);
 
   useEffect(() => {
     setImageErrorLevel(0);
   }, [trackId]);
+
+  useEffect(() => {
+    if (track.title?.startsWith('Track ') && trackId) {
+      MusicApi.getTrack(trackId).then((data) => {
+        if (data?.title && !data.title.startsWith('Track ')) {
+          setCleanTitle(data.title);
+          track.title = data.title;
+          if (data.artist) track.artist = data.artist;
+        }
+      }).catch(() => {});
+    } else {
+      setCleanTitle(track.title);
+    }
+  }, [track.title, trackId]);
 
   const optimizeThumbnailUrl = (url?: string): string | undefined => {
     if (!url) return undefined;
@@ -73,13 +88,13 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       return { uri: localArtworkUri };
     }
     if (imageErrorLevel === 0 && optimizedRemote) {
-      return { uri: optimizedRemote, cache: 'force-cache' as const };
+      return { uri: optimizedRemote };
     }
     if (imageErrorLevel <= 1 && trackId) {
-      return { uri: `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`, cache: 'force-cache' as const };
+      return { uri: `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg` };
     }
-    if (imageErrorLevel <= 2 && trackId) {
-      return { uri: `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`, cache: 'force-cache' as const };
+    if (trackId) {
+      return { uri: `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` };
     }
     return null;
   };
@@ -193,7 +208,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
           style={[styles.title, isCurrent && styles.activeTitle]}
           numberOfLines={1}
         >
-          {track.title}
+          {cleanTitle}
         </Text>
         <View style={styles.metaRow}>
           {isDownloaded && (

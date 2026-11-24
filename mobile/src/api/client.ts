@@ -247,6 +247,12 @@ export const MusicApi = {
     return res.data;
   },
 
+  // Get track metadata by YouTube or Mongo ID
+  getTrack: async (id: string): Promise<TrackData> => {
+    const res = await api.get(`/tracks/${id}`);
+    return res.data;
+  },
+
   // Get related / auto-mix tracks like YouTube Music
   getRelatedTracks: async (videoId: string): Promise<TrackData[]> => {
     try {
