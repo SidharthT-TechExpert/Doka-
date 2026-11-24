@@ -107,7 +107,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         if (fromIdx === null) return;
         dragTranslateY.setValue(gesture.dy);
 
-        const ITEM_HEIGHT = 64;
+        const ITEM_HEIGHT = 66;
         const total = playlistRef.current?.tracks?.length || 0;
         const slotDelta = Math.round(gesture.dy / ITEM_HEIGHT);
         const newHover = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
@@ -618,8 +618,10 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
               isReordering={playlistId !== 'downloaded-tracks'}
               isDragging={isItemDragging}
               isDropTarget={isDropTarget}
+              draggingIndex={draggingIndex}
+              hoverIndex={hoverIndex}
               dragHandlers={getDragHandlers(index)}
-              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }], zIndex: 9999 } : undefined}
+              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }, { scale: 1.035 }], zIndex: 9999 } : undefined}
             />
           );
         }}

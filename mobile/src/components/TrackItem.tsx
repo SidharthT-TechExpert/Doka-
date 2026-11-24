@@ -20,6 +20,8 @@ interface TrackItemProps {
   isDropTarget?: boolean;
   dragHandlers?: any;
   style?: any;
+  draggingIndex?: number | null;
+  hoverIndex?: number | null;
 }
 
 export const TrackItem: React.FC<TrackItemProps> = React.memo(({
@@ -33,8 +35,55 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   isDropTarget = false,
   dragHandlers,
   style,
+  draggingIndex = null,
+  hoverIndex = null,
 }) => {
   const trackId = track.youtubeId || (track as any).id || (track as any)._id || '';
+
+  // Smooth displacement spring animation when another item is dragged over
+  const shiftAnim = React.useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // If no drag in progress, or this item is the one being dragged, keep offset at 0
+    if (
+      draggingIndex === null ||
+      draggingIndex === undefined ||
+      hoverIndex === null ||
+      hoverIndex === undefined ||
+      index === undefined ||
+      isDragging
+    ) {
+      Animated.spring(shiftAnim, {
+        toValue: 0,
+        tension: 140,
+        friction: 14,
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+
+    const ITEM_HEIGHT = 66; // 64px row + 2px margin
+    let targetOffset = 0;
+
+    if (draggingIndex > hoverIndex) {
+      // Dragging UPWARDS: items between hoverIndex and draggingIndex slide DOWN to open slot
+      if (index >= hoverIndex && index < draggingIndex) {
+        targetOffset = ITEM_HEIGHT;
+      }
+    } else if (draggingIndex < hoverIndex) {
+      // Dragging DOWNWARDS: items between draggingIndex and hoverIndex slide UP to open slot
+      if (index <= hoverIndex && index > draggingIndex) {
+        targetOffset = -ITEM_HEIGHT;
+      }
+    }
+
+    Animated.spring(shiftAnim, {
+      toValue: targetOffset,
+      tension: 140,
+      friction: 14,
+      useNativeDriver: true,
+    }).start();
+  }, [draggingIndex, hoverIndex, index, isDragging, shiftAnim]);
 
   // Highly targeted selective subscriptions (non-current items NEVER re-render on playback tick)
   const isCurrent = usePlayerStore((s) => {
@@ -140,8 +189,8 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       style={[
         styles.container,
         isCurrent && styles.activeContainer,
+        !isDragging && { transform: [{ translateY: shiftAnim }] },
         isDragging && styles.containerDragging,
-        isDropTarget && styles.containerDropTarget,
         style,
       ]}
       activeOpacity={0.7}

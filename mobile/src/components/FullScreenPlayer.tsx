@@ -55,6 +55,7 @@ type PlayerTab = 'song' | 'queue' | 'similar' | 'lyrics';
 interface QueueTrackRowProps {
   track: TrackData;
   index?: number;
+  itemIndex?: number;
   isActive?: boolean;
   onPress: () => void;
   onMorePress?: () => void;
@@ -63,6 +64,8 @@ interface QueueTrackRowProps {
   isDropTarget?: boolean;
   dragHandlers?: any;
   animatedStyle?: any;
+  draggingQueueIdx?: number | null;
+  dragTargetIdx?: number | null;
 }
 
 const AnimatedQueueTouchable = Animated.createAnimatedComponent(TouchableOpacity);
@@ -70,6 +73,7 @@ const AnimatedQueueTouchable = Animated.createAnimatedComponent(TouchableOpacity
 const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
   track,
   index,
+  itemIndex,
   isActive = false,
   onPress,
   onMorePress,
@@ -78,10 +82,56 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
   isDropTarget = false,
   dragHandlers,
   animatedStyle,
+  draggingQueueIdx = null,
+  dragTargetIdx = null,
 }) => {
   const [imgErr, setImgErr] = useState(false);
   const tId = getTrackIdentifier(track);
   
+  // Smooth displacement spring animation when another item is dragged over
+  const shiftAnim = React.useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (
+      draggingQueueIdx === null ||
+      draggingQueueIdx === undefined ||
+      dragTargetIdx === null ||
+      dragTargetIdx === undefined ||
+      itemIndex === undefined ||
+      isDragging
+    ) {
+      Animated.spring(shiftAnim, {
+        toValue: 0,
+        tension: 140,
+        friction: 14,
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+
+    const ITEM_HEIGHT = 60; // 58px row + 2px margin
+    let targetOffset = 0;
+
+    if (draggingQueueIdx > dragTargetIdx) {
+      // Dragging UPWARDS: items between dragTargetIdx and draggingQueueIdx slide DOWN
+      if (itemIndex >= dragTargetIdx && itemIndex < draggingQueueIdx) {
+        targetOffset = ITEM_HEIGHT;
+      }
+    } else if (draggingQueueIdx < dragTargetIdx) {
+      // Dragging DOWNWARDS: items between draggingQueueIdx and dragTargetIdx slide UP
+      if (itemIndex <= dragTargetIdx && itemIndex > draggingQueueIdx) {
+        targetOffset = -ITEM_HEIGHT;
+      }
+    }
+
+    Animated.spring(shiftAnim, {
+      toValue: targetOffset,
+      tension: 140,
+      friction: 14,
+      useNativeDriver: true,
+    }).start();
+  }, [draggingQueueIdx, dragTargetIdx, itemIndex, isDragging, shiftAnim]);
+
   // Use locally cached artwork for offline support
   const localArtwork = DownloadService.getLocalArtworkUri(tId);
   const fallback = tId ? `https://i.ytimg.com/vi/${tId}/mqdefault.jpg` : null;
@@ -92,8 +142,8 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
       style={[
         styles.queueRow,
         isActive && styles.queueRowActive,
+        !isDragging && { transform: [{ translateY: shiftAnim }] },
         isDragging && styles.queueRowDragging,
-        isDropTarget && styles.queueRowDropTarget,
         animatedStyle,
       ]}
       activeOpacity={0.75}
@@ -711,16 +761,19 @@ export const FullScreenPlayer: React.FC = () => {
                         <QueueTrackRow
                           key={getTrackIdentifier(t) || idx}
                           index={idx + 1}
+                          itemIndex={idx}
                           track={t}
                           onPress={() => playTrack(t, queue)}
                           onMorePress={() => handleOpenTrackModal(t)}
                           canReorder={true}
                           isDragging={draggingQueueIdx === idx}
                           isDropTarget={dragTargetIdx === idx && draggingQueueIdx !== null && draggingQueueIdx !== idx}
+                          draggingQueueIdx={draggingQueueIdx}
+                          dragTargetIdx={dragTargetIdx}
                           dragHandlers={getQueueDragHandlers(idx)}
                           animatedStyle={
                             draggingQueueIdx === idx
-                              ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }], zIndex: 9999 }
+                              ? { transform: [{ translateY: dragTranslateY }, { scale: 1.035 }], zIndex: 9999 }
                               : undefined
                           }
                         />
@@ -814,16 +867,19 @@ export const FullScreenPlayer: React.FC = () => {
                   <QueueTrackRow
                     key={getTrackIdentifier(t) || idx}
                     index={idx + 1}
+                    itemIndex={idx}
                     track={t}
                     onPress={() => playTrack(t, queue)}
                     onMorePress={() => handleOpenTrackModal(t)}
                     canReorder={true}
                     isDragging={draggingQueueIdx === idx}
                     isDropTarget={dragTargetIdx === idx && draggingQueueIdx !== null && draggingQueueIdx !== idx}
+                    draggingQueueIdx={draggingQueueIdx}
+                    dragTargetIdx={dragTargetIdx}
                     dragHandlers={getQueueDragHandlers(idx)}
                     animatedStyle={
                       draggingQueueIdx === idx
-                        ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }], zIndex: 9999 }
+                        ? { transform: [{ translateY: dragTranslateY }, { scale: 1.035 }], zIndex: 9999 }
                         : undefined
                     }
                   />
