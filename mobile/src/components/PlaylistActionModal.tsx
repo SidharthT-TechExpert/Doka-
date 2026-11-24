@@ -80,12 +80,17 @@ export const PlaylistActionModal: React.FC<PlaylistActionModalProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.modalOverlay}>
-          <TouchableWithoutFeedback>
-            <View style={styles.sheetContainer}>
-              {/* Drag Handle */}
-              <View style={styles.dragPill} />
+      <View style={styles.modalOverlay}>
+        {/* Full-screen backdrop: clicking outside immediately dismisses modal */}
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+
+        <View style={styles.sheetContainer}>
+          {/* Drag Handle */}
+          <View style={styles.dragPill} />
 
               {/* Header */}
               <View style={styles.header}>
@@ -152,10 +157,8 @@ export const PlaylistActionModal: React.FC<PlaylistActionModalProps> = ({
               >
                 <Text style={styles.cancelButtonText}>Cancel</Text>
               </TouchableOpacity>
-            </View>
-          </TouchableWithoutFeedback>
         </View>
-      </TouchableWithoutFeedback>
+      </View>
     </Modal>
   );
 };

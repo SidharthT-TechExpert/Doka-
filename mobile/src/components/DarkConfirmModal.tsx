@@ -38,11 +38,16 @@ export const DarkConfirmModal: React.FC<DarkConfirmModalProps> = ({
       animationType="fade"
       onRequestClose={onCancel}
     >
-      <TouchableWithoutFeedback onPress={onCancel}>
-        <View style={styles.modalOverlay}>
-          <TouchableWithoutFeedback>
-            <View style={styles.dialogContainer}>
-              <View
+      <View style={styles.modalOverlay}>
+        {/* Full-screen backdrop: clicking outside dismisses dialog immediately */}
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onCancel}
+        />
+
+        <View style={styles.dialogContainer}>
+          <View
                 style={[
                   styles.iconBox,
                   isDestructive ? styles.iconBoxDestructive : styles.iconBoxNormal,
@@ -89,10 +94,8 @@ export const DarkConfirmModal: React.FC<DarkConfirmModalProps> = ({
                 </TouchableOpacity>
               </View>
             </View>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
-    </Modal>
+          </View>
+        </Modal>
   );
 };
 
@@ -183,3 +186,4 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 });
+

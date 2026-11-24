@@ -298,12 +298,17 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.modalOverlay}>
-          <TouchableWithoutFeedback>
-            <View style={styles.sheetContainer}>
-              {/* Top Drag Indicator */}
-              <View style={styles.dragPill} />
+      <View style={styles.modalOverlay}>
+        {/* Full-screen backdrop touchable: touching outside dismisses the sheet immediately */}
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+
+        <View style={styles.sheetContainer}>
+          {/* Top Drag Indicator */}
+          <View style={styles.dragPill} />
 
               {/* Feedback Pill Banner */}
               {feedbackMessage && (
@@ -470,6 +475,15 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                       </Text>
                     </TouchableOpacity>
                   )}
+
+                  {/* Cancel Button */}
+                  <TouchableOpacity
+                    style={styles.cancelButton}
+                    activeOpacity={0.8}
+                    onPress={onClose}
+                  >
+                    <Text style={styles.cancelButtonText}>Cancel</Text>
+                  </TouchableOpacity>
                 </ScrollView>
               )}
 
@@ -685,10 +699,8 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                 </View>
               )}
             </View>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
-    </Modal>
+          </View>
+        </Modal>
   );
 };
 
@@ -1036,5 +1048,18 @@ const styles = StyleSheet.create({
     color: colors.textDark,
     fontSize: 15,
     fontWeight: '800',
+  },
+  cancelButton: {
+    marginTop: 14,
+    marginBottom: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    paddingVertical: 13,
+    borderRadius: radii.full,
+    alignItems: 'center',
+  },
+  cancelButtonText: {
+    color: colors.textSecondary,
+    fontSize: 14.5,
+    fontWeight: '600',
   },
 });
