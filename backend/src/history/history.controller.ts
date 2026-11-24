@@ -1,10 +1,22 @@
 import { Controller, Get, Post, Body, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsNotEmpty, IsNumber, IsOptional, IsBoolean } from 'class-validator';
 import { HistoryService } from './history.service';
 
-class LogHistoryDto {
+export class LogHistoryDto {
+  @ApiProperty({ example: '1YXu98zA544' })
+  @IsString()
+  @IsNotEmpty()
   youtubeId: string;
+
+  @ApiPropertyOptional({ example: 194 })
+  @IsNumber()
+  @IsOptional()
   duration?: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsBoolean()
+  @IsOptional()
   completed?: boolean;
 }
 

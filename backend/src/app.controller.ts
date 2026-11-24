@@ -27,6 +27,12 @@ export class AppController {
     };
   }
 
+  @Get('api')
+  @ApiOperation({ summary: 'Doka Music API Root Alias' })
+  getRootApi() {
+    return this.getRoot();
+  }
+
   @Get('health')
   @ApiOperation({ summary: 'Healthcheck Endpoint' })
   getHealth() {
@@ -35,5 +41,11 @@ export class AppController {
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @Get('api/health')
+  @ApiOperation({ summary: 'Healthcheck Endpoint Alias' })
+  getHealthApi() {
+    return this.getHealth();
   }
 }
