@@ -39,6 +39,8 @@ export interface PlaylistData {
 
 // In-memory cache for resolved direct YouTube audio stream URLs
 const directAudioCache = new Map<string, { url: string; expiresAt: number }>();
+// In-memory stream URL cache for instant playback on slow networks
+const streamUrlCache = new Map<string, { data: { url: string; bitrate: number; duration: number }; timestamp: number }>();
 
 // High-speed response caching for instantaneous navigation (0ms UI transitions)
 const searchCache = new Map<string, { data: TrackData[]; timestamp: number }>();
@@ -60,11 +62,19 @@ export const MusicApi = {
     return res.data;
   },
 
-  // Get direct stream URL from backend (with optional duration parameter for strict matching)
+  // Get direct stream URL from backend (with in-memory cache for 0ms transitions on low internet)
   getStreamUrl: async (videoId: string, duration?: number): Promise<{ url: string; bitrate: number; duration: number }> => {
+    const cached = streamUrlCache.get(videoId);
+    if (cached && Date.now() - cached.timestamp < 1800000) {
+      return cached.data;
+    }
     const res = await api.get(`/youtube/stream/${videoId}`, {
       params: duration ? { d: duration } : undefined,
+      timeout: 8000,
     });
+    if (res.data?.url) {
+      streamUrlCache.set(videoId, { data: res.data, timestamp: Date.now() });
+    }
     return res.data;
   },
 

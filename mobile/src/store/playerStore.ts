@@ -34,6 +34,7 @@ interface PlayerState {
   setFullScreen: (open: boolean) => void;
   toggleLike: (youtubeId: string) => void;
   toggleShuffle: () => void;
+  shufflePlay: (tracks: TrackData[], startIndex?: number) => Promise<void>;
   toggleRepeat: () => void;
   setSleepTimer: (type: 'duration' | 'end_of_song', minutes?: number) => void;
   clearSleepTimer: () => void;
@@ -209,19 +210,33 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
 
-        // Tier 1: Verified High-Speed 320kbps CDN Stream (0ms latency, crystal-clear audio)
+        // Tier 1: Verified High-Speed CDN Stream (with low-bandwidth fast-buffer fallback)
         try {
           if (requestId !== activePlaybackRequestId) return;
           const streamInfo = await MusicApi.getStreamUrl(trackId, track.duration);
           if (streamInfo?.url) {
             if (requestId !== activePlaybackRequestId) return;
             console.log('[Player] Playing verified backend CDN stream:', streamInfo.url);
-            await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode);
-            if (requestId !== activePlaybackRequestId) return;
-            set({ isPlaying: true, isLoading: false });
-            MusicApi.logPlay(trackId);
-            prefetchNextTrack(queue, trackId);
-            return;
+            try {
+              await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode);
+              if (requestId !== activePlaybackRequestId) return;
+              set({ isPlaying: true, isLoading: false });
+              MusicApi.logPlay(trackId);
+              prefetchNextTrack(queue, trackId);
+              return;
+            } catch (play320Err) {
+              // Low internet fallback: try 160kbps stream which buffers twice as fast!
+              const lowBandwidthUrl = streamInfo.url.replace('_320.mp4', '_160.mp4').replace('_320.m4a', '_160.m4a');
+              if (lowBandwidthUrl !== streamInfo.url) {
+                console.log('[Player] Falling back to low-bandwidth 160kbps stream:', lowBandwidthUrl);
+                await AudioService.playStream(lowBandwidthUrl, track, upcomingTrack, state.repeatMode);
+                if (requestId !== activePlaybackRequestId) return;
+                set({ isPlaying: true, isLoading: false });
+                MusicApi.logPlay(trackId);
+                prefetchNextTrack(queue, trackId);
+                return;
+              }
+            }
           }
         } catch (streamErr) {
           console.warn('[Player] Backend stream resolution skipped/failed, attempting client direct resolution:', streamErr);
@@ -427,6 +442,37 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           currentIndex: restoredIndex,
         });
       }
+    },
+
+    shufflePlay: async (tracks: TrackData[], startIndex?: number) => {
+      if (!tracks || tracks.length === 0) return;
+      const original = [...tracks];
+      let selectedTrack: TrackData;
+      let others: TrackData[];
+
+      if (typeof startIndex === 'number' && startIndex >= 0 && startIndex < tracks.length) {
+        selectedTrack = tracks[startIndex];
+        const targetId = getTrackIdentifier(selectedTrack);
+        others = tracks.filter((t) => getTrackIdentifier(t) !== targetId);
+      } else {
+        const randIdx = Math.floor(Math.random() * tracks.length);
+        selectedTrack = tracks[randIdx];
+        const targetId = getTrackIdentifier(selectedTrack);
+        others = tracks.filter((t) => getTrackIdentifier(t) !== targetId);
+      }
+
+      // High-entropy Fisher-Yates randomized queue
+      const shuffledOthers = shuffleArray(others);
+      const shuffledQueue = [selectedTrack, ...shuffledOthers];
+
+      set({
+        isShuffled: true,
+        originalQueue: original,
+        queue: shuffledQueue,
+        currentIndex: 0,
+      });
+
+      await get().playTrack(selectedTrack, shuffledQueue);
     },
 
     toggleRepeat: () => {

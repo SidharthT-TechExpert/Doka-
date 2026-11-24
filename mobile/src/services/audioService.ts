@@ -38,6 +38,10 @@ class AudioEngine {
     try {
       await TrackPlayer.setupPlayer({
         autoHandleInterruptions: true,
+        minBuffer: 15,
+        maxBuffer: 45,
+        playBuffer: 1.8,
+        backBuffer: 10,
       });
 
       await TrackPlayer.updateOptions({

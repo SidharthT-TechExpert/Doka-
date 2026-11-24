@@ -54,7 +54,8 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const dragTranslateY = useRef(new Animated.Value(0)).current;
 
   const playTrack = usePlayerStore((s) => s.playTrack);
-  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
+  const isShuffled = usePlayerStore((s) => s.isShuffled);
+  const shufflePlay = usePlayerStore((s) => s.shufflePlay);
 
   const getDragHandlers = useCallback((index: number) => {
     return PanResponder.create({
@@ -175,9 +176,10 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
   const handleShufflePlay = () => {
     if (playlist && playlist.tracks && playlist.tracks.length > 0) {
-      toggleShuffle();
-      const randIdx = Math.floor(Math.random() * playlist.tracks.length);
-      playTrack(playlist.tracks[randIdx], playlist.tracks);
+      try {
+        Vibration.vibrate(30);
+      } catch {}
+      shufflePlay(playlist.tracks);
     }
   };
 
@@ -343,14 +345,15 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             )}
           </TouchableOpacity>
 
-          {/* Shuffle Button */}
+          {/* Shuffle Button with Active Indicator */}
           <TouchableOpacity
-            style={styles.actionIcon}
+            style={[styles.actionIcon, isShuffled && styles.actionIconActive]}
             onPress={handleShufflePlay}
             delayPressIn={0}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Shuffle size={20} color={colors.primary} />
+            <Shuffle size={20} color={isShuffled ? colors.primary : colors.textSecondary} />
+            {isShuffled && <View style={styles.activeDot} />}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -508,6 +511,18 @@ const styles = StyleSheet.create({
   },
   actionIconPinned: {
     backgroundColor: colors.primaryMuted,
+  },
+  actionIconActive: {
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+  },
+  activeDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.primary,
+    position: 'absolute',
+    bottom: 3,
+    alignSelf: 'center',
   },
   downloadBadge: {
     flexDirection: 'row',
