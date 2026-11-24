@@ -48,6 +48,7 @@ import {
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 import { useModalStore } from '../store/modalStore';
+import { TrackActionModal } from './TrackActionModal';
 
 const { width, height } = Dimensions.get('window');
 const ARTWORK_SIZE = Math.min(width - 64, height < 750 ? 270 : 320);
@@ -245,6 +246,14 @@ export const FullScreenPlayer: React.FC = () => {
     addToQueue,
     reorderUpcomingTrack,
   } = usePlayerStore();
+
+  const {
+    isTrackModalVisible,
+    selectedTrack,
+    playlistId: modalPlaylistId,
+    closeTrackModal,
+    onTrackRemoved,
+  } = useModalStore();
 
   const [activeTab, setActiveTab] = useState<PlayerTab>('song');
   const [inlineQueueTab, setInlineQueueTab] = useState<'up_next' | 'similar'>('up_next');
@@ -1035,6 +1044,15 @@ export const FullScreenPlayer: React.FC = () => {
             </ScrollView>
           )}
         </SafeAreaView>
+
+        {/* Track Action & Sleep Timer Modal inside FullScreenPlayer */}
+        <TrackActionModal
+          visible={isTrackModalVisible}
+          track={selectedTrack}
+          playlistId={modalPlaylistId}
+          onClose={closeTrackModal}
+          onTrackRemovedFromPlaylist={onTrackRemoved}
+        />
       </LinearGradient>
     </Modal>
   );
