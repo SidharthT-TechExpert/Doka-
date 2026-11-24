@@ -101,18 +101,30 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     }
   }, []);
 
+  const ITEM_HEIGHT = 68;
+
   const updateHoverWithDelta = useCallback((contentDeltaY: number) => {
     const fromIdx = dragStartIndexRef.current;
     if (fromIdx === null) return;
-    const ITEM_HEIGHT = 66;
     const total = playlistRef.current?.tracks?.length || 0;
-    const slotDelta = Math.round(contentDeltaY / ITEM_HEIGHT);
-    const newHover = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
+    const currentHover = currentHoverIndexRef.current ?? fromIdx;
+
+    const rawSlotDelta = contentDeltaY / ITEM_HEIGHT;
+    // 8px hysteresis deadband prevents boundary oscillation
+    const HYSTERESIS = 0.12;
+    let targetHover = fromIdx;
+    if (rawSlotDelta > 0) {
+      targetHover = fromIdx + Math.floor(rawSlotDelta + 0.5 - (currentHover > fromIdx ? HYSTERESIS : -HYSTERESIS));
+    } else if (rawSlotDelta < 0) {
+      targetHover = fromIdx + Math.ceil(rawSlotDelta - 0.5 + (currentHover < fromIdx ? HYSTERESIS : -HYSTERESIS));
+    }
+
+    const newHover = Math.max(0, Math.min(total - 1, targetHover));
     if (newHover !== currentHoverIndexRef.current) {
       currentHoverIndexRef.current = newHover;
       setHoverIndex(newHover);
       try {
-        Vibration.vibrate(15);
+        Vibration.vibrate(14);
       } catch {}
     }
   }, []);
@@ -659,9 +671,31 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
       <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
 
       <FlatList
+        ref={flatListRef}
         scrollEnabled={scrollEnabled}
         data={tracks}
         keyExtractor={(track, idx) => track.youtubeId || (track as any).id || String(idx)}
+        onScroll={(e) => {
+          scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+        CellRendererComponent={({ children, index, style, ...props }) => {
+          const isItemDragging = draggingIndex === index;
+          return (
+            <View
+              {...props}
+              style={[
+                style,
+                isItemDragging && {
+                  zIndex: 99999,
+                  elevation: 50,
+                },
+              ]}
+            >
+              {children}
+            </View>
+          );
+        }}
         renderItem={({ item, index }) => {
           const isItemDragging = draggingIndex === index;
           const isDropTarget = hoverIndex === index && draggingIndex !== null && draggingIndex !== index;
@@ -678,7 +712,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
               draggingIndex={draggingIndex}
               hoverIndex={hoverIndex}
               dragHandlers={getDragHandlers(index)}
-              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }, { scale: 1.035 }], zIndex: 9999 } : undefined}
+              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }] } : undefined}
             />
           );
         }}

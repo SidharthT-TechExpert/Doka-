@@ -112,25 +112,27 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
       return;
     }
 
-    const ITEM_HEIGHT = 60; // 58px row + 2px margin
+    const ITEM_HEIGHT = 68;
     let targetOffset = 0;
 
-    if (draggingQueueIdx > dragTargetIdx) {
-      // Dragging UPWARDS: items between dragTargetIdx and draggingQueueIdx slide DOWN
-      if (itemIndex >= dragTargetIdx && itemIndex < draggingQueueIdx) {
-        targetOffset = ITEM_HEIGHT;
-      }
-    } else if (draggingQueueIdx < dragTargetIdx) {
-      // Dragging DOWNWARDS: items between draggingQueueIdx and dragTargetIdx slide UP
-      if (itemIndex <= dragTargetIdx && itemIndex > draggingQueueIdx) {
-        targetOffset = -ITEM_HEIGHT;
+    if (draggingQueueIdx !== null && dragTargetIdx !== null) {
+      if (draggingQueueIdx < dragTargetIdx) {
+        // Dragging DOWNWARDS: items strictly between draggingQueueIdx and dragTargetIdx slide UP
+        if (itemIndex > draggingQueueIdx && itemIndex <= dragTargetIdx) {
+          targetOffset = -ITEM_HEIGHT;
+        }
+      } else if (draggingQueueIdx > dragTargetIdx) {
+        // Dragging UPWARDS: items strictly between dragTargetIdx and draggingQueueIdx slide DOWN
+        if (itemIndex >= dragTargetIdx && itemIndex < draggingQueueIdx) {
+          targetOffset = ITEM_HEIGHT;
+        }
       }
     }
 
     Animated.spring(shiftAnim, {
       toValue: targetOffset,
-      tension: 140,
-      friction: 14,
+      tension: 200,
+      friction: 18,
       useNativeDriver: true,
     }).start();
   }, [draggingQueueIdx, dragTargetIdx, itemIndex, isDragging, shiftAnim]);
@@ -296,20 +298,28 @@ export const FullScreenPlayer: React.FC = () => {
       return rawRemote;
     }
 
-    // Extract valid YouTube video ID (exactly 11 chars)
+    // Extract valid YouTube video ID from every potential property
     const ytId =
-      currentTrack.youtubeId ||
+      (currentTrack.youtubeId && currentTrack.youtubeId.length === 11 ? currentTrack.youtubeId : '') ||
       (currentTrack.id && currentTrack.id.length === 11 ? currentTrack.id : '') ||
-      (trackId && trackId.length === 11 ? trackId : '');
+      ((currentTrack as any).videoId && (currentTrack as any).videoId.length === 11 ? (currentTrack as any).videoId : '') ||
+      (trackId && trackId.length === 11 ? trackId : '') ||
+      (currentTrack.thumbnailUrl?.match(/\/vi\/([a-zA-Z0-9_-]{11})\//)?.[1] || '');
 
-    // Level 1: try guaranteed hqdefault if rawRemote failed
-    if (artworkErrorLevel <= 1 && ytId) {
-      return `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    // Multi-tier guaranteed CDN fallback cascade
+    if (ytId) {
+      if (artworkErrorLevel <= 1) {
+        return `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+      }
+      if (artworkErrorLevel === 2) {
+        return `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
+      }
+      if (artworkErrorLevel === 3) {
+        return `https://img.youtube.com/vi/${ytId}/0.jpg`;
+      }
+      return `https://i.ytimg.com/vi/${ytId}/default.jpg`;
     }
-    // Level 2: try mqdefault
-    if (artworkErrorLevel <= 2 && ytId) {
-      return `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
-    }
+
     return rawRemote || currentTrack.thumbnailUrl || null;
   };
 
@@ -379,15 +389,26 @@ export const FullScreenPlayer: React.FC = () => {
   const updateQueueHoverWithDelta = useCallback((contentDeltaY: number) => {
     const fromIdx = dragStartQueueIdxRef.current;
     if (fromIdx === null) return;
-    const ITEM_HEIGHT = 60;
+    const ITEM_HEIGHT = 68;
     const total = upcomingQueueRef.current?.length || 0;
-    const slotDelta = Math.round(contentDeltaY / ITEM_HEIGHT);
-    const newHover = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
+    const currentHover = currentHoverQueueIdxRef.current ?? fromIdx;
+
+    const rawSlotDelta = contentDeltaY / ITEM_HEIGHT;
+    // 8px hysteresis deadband
+    const HYSTERESIS = 0.12;
+    let targetHover = fromIdx;
+    if (rawSlotDelta > 0) {
+      targetHover = fromIdx + Math.floor(rawSlotDelta + 0.5 - (currentHover > fromIdx ? HYSTERESIS : -HYSTERESIS));
+    } else if (rawSlotDelta < 0) {
+      targetHover = fromIdx + Math.ceil(rawSlotDelta - 0.5 + (currentHover < fromIdx ? HYSTERESIS : -HYSTERESIS));
+    }
+
+    const newHover = Math.max(0, Math.min(total - 1, targetHover));
     if (newHover !== currentHoverQueueIdxRef.current) {
       currentHoverQueueIdxRef.current = newHover;
       setDragTargetIdx(newHover);
       try {
-        Vibration.vibrate(15);
+        Vibration.vibrate(14);
       } catch {}
     }
   }, []);
@@ -634,13 +655,22 @@ export const FullScreenPlayer: React.FC = () => {
                     style={styles.artwork}
                     resizeMode="cover"
                     onError={() => {
-                      setArtworkErrorLevel((prev: number) => prev + 1);
+                      setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
                     }}
                   />
                 ) : (
-                  <View style={[styles.artwork, styles.artworkFallback]}>
-                    <Music2 size={68} color={colors.textSecondary} />
-                  </View>
+                  <LinearGradient
+                    colors={['#1E2C22', '#111713', '#080A09']}
+                    style={[styles.artwork, styles.artworkFallback]}
+                  >
+                    <Music2 size={64} color={colors.primary} />
+                    <Text style={styles.artworkFallbackTitle} numberOfLines={1}>
+                      {currentTrack.title}
+                    </Text>
+                    <Text style={styles.artworkFallbackArtist} numberOfLines={1}>
+                      {currentTrack.artist || 'Doga Music'}
+                    </Text>
+                  </LinearGradient>
                 )}
               </View>
 
@@ -944,29 +974,6 @@ export const FullScreenPlayer: React.FC = () => {
               contentContainerStyle={styles.fullQueueScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* Top View Selector: Up Next | Similar */}
-              <View style={styles.topQueueSegmentRow}>
-                <TouchableOpacity
-                  style={styles.topSegmentPill}
-                  onPress={() => setActiveTab('queue')}
-                >
-                  <ListMusic size={15} color={colors.textSecondary} />
-                  <Text style={styles.topSegmentPillText}>
-                    Up Next ({upcomingQueueTracks.length})
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.topSegmentPill, styles.topSegmentPillActive]}
-                  onPress={() => setActiveTab('similar')}
-                >
-                  <Sparkles size={15} color={colors.textDark} />
-                  <Text style={[styles.topSegmentPillText, styles.topSegmentPillTextActive]}>
-                    Similar ({relatedTracks.length})
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
               {/* Similar Radio Header Banner */}
               <View style={styles.similarBannerCard}>
                 <View style={styles.similarBannerInfo}>
@@ -1146,6 +1153,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E2620',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  artworkFallbackTitle: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    fontWeight: '700',
+    marginTop: 14,
+    textAlign: 'center',
+  },
+  artworkFallbackArtist: {
+    color: colors.primary,
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginTop: 4,
+    textAlign: 'center',
   },
   metadataContainer: {
     flexDirection: 'row',
@@ -1379,7 +1401,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: radii.lg,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    marginTop: 4,
+    marginVertical: 2,
+    height: 64,
   },
   queueRowActive: {
     backgroundColor: 'rgba(25, 198, 106, 0.12)',
@@ -1491,16 +1514,16 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   queueRowDragging: {
-    backgroundColor: '#1C2620',
+    backgroundColor: '#1E2420',
     borderRadius: radii.lg,
     borderWidth: 1.5,
-    borderColor: 'rgba(25, 198, 106, 0.85)',
+    borderColor: 'rgba(25, 198, 106, 0.45)',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.7,
-    shadowRadius: 14,
-    elevation: 20,
-    zIndex: 9999,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.85,
+    shadowRadius: 18,
+    elevation: 30,
+    zIndex: 99999,
   },
   queueRowDropTarget: {
     borderTopWidth: 2.5,

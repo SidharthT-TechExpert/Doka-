@@ -62,25 +62,27 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       return;
     }
 
-    const ITEM_HEIGHT = 66; // 64px row + 2px margin
+    const ITEM_HEIGHT = 68; // 64px row + 4px vertical margin
     let targetOffset = 0;
 
-    if (draggingIndex > hoverIndex) {
-      // Dragging UPWARDS: items between hoverIndex and draggingIndex slide DOWN to open slot
-      if (index >= hoverIndex && index < draggingIndex) {
-        targetOffset = ITEM_HEIGHT;
-      }
-    } else if (draggingIndex < hoverIndex) {
-      // Dragging DOWNWARDS: items between draggingIndex and hoverIndex slide UP to open slot
-      if (index <= hoverIndex && index > draggingIndex) {
-        targetOffset = -ITEM_HEIGHT;
+    if (draggingIndex !== null && hoverIndex !== null) {
+      if (draggingIndex < hoverIndex) {
+        // Dragging DOWNWARDS: items strictly between draggingIndex and hoverIndex slide UP to open slot
+        if (index > draggingIndex && index <= hoverIndex) {
+          targetOffset = -ITEM_HEIGHT;
+        }
+      } else if (draggingIndex > hoverIndex) {
+        // Dragging UPWARDS: items strictly between hoverIndex and draggingIndex slide DOWN to open slot
+        if (index >= hoverIndex && index < draggingIndex) {
+          targetOffset = ITEM_HEIGHT;
+        }
       }
     }
 
     Animated.spring(shiftAnim, {
       toValue: targetOffset,
-      tension: 140,
-      friction: 14,
+      tension: 200,
+      friction: 18,
       useNativeDriver: true,
     }).start();
   }, [draggingIndex, hoverIndex, index, isDragging, shiftAnim]);
@@ -289,10 +291,10 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 9,
+    paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: radii.md,
-    marginVertical: 1,
+    marginVertical: 2,
     height: 64,
   },
   activeContainer: {
@@ -438,16 +440,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   containerDragging: {
-    backgroundColor: '#172019',
-    borderColor: 'rgba(25, 198, 106, 0.8)',
+    backgroundColor: '#1E2420',
+    borderColor: 'rgba(25, 198, 106, 0.45)',
     borderWidth: 1.5,
     borderRadius: radii.md,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.7,
-    shadowRadius: 14,
-    elevation: 20,
-    zIndex: 9999,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.85,
+    shadowRadius: 18,
+    elevation: 30,
+    zIndex: 99999,
   },
   containerDropTarget: {
     borderTopWidth: 2.5,
