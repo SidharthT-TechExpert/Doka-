@@ -121,20 +121,13 @@ export class TracksService {
   }
 
   /**
-   * Get top trending / most played songs stored in database
+   * Get top trending / most played songs stored in database (real-time, no Redis caching)
    */
   async getTopPlayed(limit: number = 20): Promise<TrackDocument[]> {
-    const cacheKey = `top:tracks:${limit}`;
-    const cached = await this.redis.get<TrackDocument[]>(cacheKey);
-    if (cached) return cached;
-
-    const tracks = await this.trackModel
+    return this.trackModel
       .find()
       .sort({ playCount: -1 })
       .limit(limit)
       .exec();
-
-    await this.redis.set(cacheKey, tracks, 60); // Cache for 60s
-    return tracks;
   }
 }
