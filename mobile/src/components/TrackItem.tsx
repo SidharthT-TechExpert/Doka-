@@ -17,6 +17,7 @@ interface TrackItemProps {
   onTrackRemoved?: (trackId: string) => void;
   isReordering?: boolean;
   isDragging?: boolean;
+  isDropTarget?: boolean;
   dragHandlers?: any;
   style?: any;
 }
@@ -29,6 +30,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   onTrackRemoved,
   isReordering = false,
   isDragging = false,
+  isDropTarget = false,
   dragHandlers,
   style,
 }) => {
@@ -112,6 +114,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
         styles.container,
         isCurrent && styles.activeContainer,
         isDragging && styles.containerDragging,
+        isDropTarget && styles.containerDropTarget,
         style,
       ]}
       activeOpacity={0.7}
@@ -126,7 +129,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
         <View
           {...(dragHandlers || {})}
           style={styles.dragHandleWrapper}
-          hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+          hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
         >
           <View style={[styles.dragBar, isDragging && styles.dragBarActive]} />
           <View style={[styles.dragBar, isDragging && styles.dragBarActive]} />
@@ -322,21 +325,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dragHandleWrapper: {
-    width: 26,
-    height: 48,
+    width: 34,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 8,
+    marginRight: 6,
+    paddingHorizontal: 4,
   },
   dragBar: {
-    width: 17,
+    width: 18,
     height: 2.2,
     backgroundColor: 'rgba(255, 255, 255, 0.45)',
     borderRadius: 1.5,
     marginVertical: 2,
   },
   dragBarActive: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.primary,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.85,
+    shadowRadius: 4,
+    elevation: 4,
   },
   thumbDurationBadge: {
     position: 'absolute',
@@ -353,12 +362,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   containerDragging: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#172019',
+    borderColor: 'rgba(25, 198, 106, 0.8)',
+    borderWidth: 1.5,
+    borderRadius: radii.md,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
-    elevation: 8,
-    zIndex: 999,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.7,
+    shadowRadius: 14,
+    elevation: 20,
+    zIndex: 9999,
+  },
+  containerDropTarget: {
+    borderTopWidth: 2.5,
+    borderTopColor: colors.primary,
+    backgroundColor: 'rgba(25, 198, 106, 0.08)',
   },
 });

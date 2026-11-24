@@ -45,6 +45,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState('');
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [scrollEnabled, setScrollEnabled] = useState(true);
 
   // Dark Theme Action Modal & Confirmation State
@@ -109,23 +110,35 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         const ITEM_HEIGHT = 64;
         const total = playlistRef.current?.tracks?.length || 0;
         const slotDelta = Math.round(gesture.dy / ITEM_HEIGHT);
-        currentHoverIndexRef.current = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
+        const newHover = Math.max(0, Math.min(total - 1, fromIdx + slotDelta));
+        if (newHover !== currentHoverIndexRef.current) {
+          currentHoverIndexRef.current = newHover;
+          setHoverIndex(newHover);
+          try {
+            Vibration.vibrate(15);
+          } catch {}
+        }
       },
       onPanResponderRelease: async () => {
         const fromIdx = dragStartIndexRef.current;
         const toIdx = currentHoverIndexRef.current;
         dragStartIndexRef.current = null;
         setDraggingIndex(null);
+        setHoverIndex(null);
         setScrollEnabled(true);
         dragTranslateY.setValue(0);
 
         if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
+          try {
+            Vibration.vibrate(25);
+          } catch {}
           const currentTracks = playlistRef.current?.tracks || [];
           if (fromIdx < currentTracks.length && toIdx < currentTracks.length) {
             const updated = [...currentTracks];
             const [moved] = updated.splice(fromIdx, 1);
             updated.splice(toIdx, 0, moved);
             setPlaylist((prev) => (prev ? { ...prev, tracks: updated } : null));
+            showToast('Playlist order updated');
 
             // Auto-save immediately to database
             if (playlistId !== 'downloaded-tracks') {
@@ -145,6 +158,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
       onPanResponderTerminate: () => {
         dragStartIndexRef.current = null;
         setDraggingIndex(null);
+        setHoverIndex(null);
         setScrollEnabled(true);
         dragTranslateY.setValue(0);
       },
@@ -593,6 +607,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         keyExtractor={(track, idx) => track.youtubeId || (track as any).id || String(idx)}
         renderItem={({ item, index }) => {
           const isItemDragging = draggingIndex === index;
+          const isDropTarget = hoverIndex === index && draggingIndex !== null && draggingIndex !== index;
           return (
             <TrackItem
               track={item}
@@ -602,8 +617,9 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
               onTrackRemoved={loadPlaylist}
               isReordering={playlistId !== 'downloaded-tracks'}
               isDragging={isItemDragging}
+              isDropTarget={isDropTarget}
               dragHandlers={getDragHandlers(index)}
-              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }] } : undefined}
+              style={isItemDragging ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }], zIndex: 9999 } : undefined}
             />
           );
         }}

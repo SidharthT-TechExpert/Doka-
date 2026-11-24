@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -60,6 +60,7 @@ interface QueueTrackRowProps {
   onMorePress?: () => void;
   canReorder?: boolean;
   isDragging?: boolean;
+  isDropTarget?: boolean;
   dragHandlers?: any;
   animatedStyle?: any;
 }
@@ -74,6 +75,7 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
   onMorePress,
   canReorder = false,
   isDragging = false,
+  isDropTarget = false,
   dragHandlers,
   animatedStyle,
 }) => {
@@ -91,6 +93,7 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
         styles.queueRow,
         isActive && styles.queueRowActive,
         isDragging && styles.queueRowDragging,
+        isDropTarget && styles.queueRowDropTarget,
         animatedStyle,
       ]}
       activeOpacity={0.75}
@@ -102,7 +105,7 @@ const QueueTrackRow: React.FC<QueueTrackRowProps> = React.memo(({
         <View
           {...(dragHandlers || {})}
           style={styles.queueDragHandle}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
         >
           <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
           <View style={[styles.queueDragBar, isDragging && styles.queueDragBarActive]} />
@@ -241,12 +244,31 @@ export const FullScreenPlayer: React.FC = () => {
 
   const [draggingQueueIdx, setDraggingQueueIdx] = useState<number | null>(null);
   const [dragTargetIdx, setDragTargetIdx] = useState<number | null>(null);
+  const [scrollEnabled, setScrollEnabled] = useState(true);
   const dragStartQueueIdxRef = useRef<number | null>(null);
   const currentHoverQueueIdxRef = useRef<number | null>(null);
   const initialQueueRef = useRef<TrackData[]>([]);
   const upcomingQueueRef = useRef<TrackData[]>(upcomingQueueTracks);
   upcomingQueueRef.current = upcomingQueueTracks;
   const dragTranslateY = useRef(new Animated.Value(0)).current;
+
+  // Header PanResponder for smooth drag-down-to-dismiss gesture
+  const headerDismissPanResponder = useMemo(() => {
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gesture) => {
+        return gesture.dy > 12 && Math.abs(gesture.dx) < Math.abs(gesture.dy);
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy > 50 || gesture.vy > 0.45) {
+          try {
+            Vibration.vibrate(20);
+          } catch {}
+          setFullScreen(false);
+        }
+      },
+    });
+  }, [setFullScreen]);
 
   const getQueueDragHandlers = useCallback((idx: number) => {
     return PanResponder.create({
@@ -258,6 +280,7 @@ export const FullScreenPlayer: React.FC = () => {
         try {
           Vibration.vibrate(35);
         } catch {}
+        setScrollEnabled(false);
         dragStartQueueIdxRef.current = idx;
         currentHoverQueueIdxRef.current = idx;
         initialQueueRef.current = [...upcomingQueueRef.current];
@@ -270,15 +293,18 @@ export const FullScreenPlayer: React.FC = () => {
         if (fromIdx === null || initialQueueRef.current.length === 0) return;
 
         dragTranslateY.setValue(gesture.dy);
-        const ITEM_HEIGHT = 56;
+        const ITEM_HEIGHT = 60;
         const slotOffset = Math.round(gesture.dy / ITEM_HEIGHT);
-        const targetIdx = Math.max(
-          0,
-          Math.min(initialQueueRef.current.length - 1, fromIdx + slotOffset)
-        );
+        const maxIdx = initialQueueRef.current.length - 1;
+        const targetIdx = Math.max(0, Math.min(maxIdx, fromIdx + slotOffset));
 
-        currentHoverQueueIdxRef.current = targetIdx;
-        setDragTargetIdx(targetIdx);
+        if (targetIdx !== currentHoverQueueIdxRef.current) {
+          currentHoverQueueIdxRef.current = targetIdx;
+          setDragTargetIdx(targetIdx);
+          try {
+            Vibration.vibrate(15);
+          } catch {}
+        }
       },
       onPanResponderRelease: () => {
         const fromIdx = dragStartQueueIdxRef.current;
@@ -286,8 +312,12 @@ export const FullScreenPlayer: React.FC = () => {
         dragStartQueueIdxRef.current = null;
         setDraggingQueueIdx(null);
         setDragTargetIdx(null);
+        setScrollEnabled(true);
         dragTranslateY.setValue(0);
         if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
+          try {
+            Vibration.vibrate(25);
+          } catch {}
           usePlayerStore.getState().reorderUpcomingTrackRange(fromIdx, toIdx);
         }
       },
@@ -295,6 +325,7 @@ export const FullScreenPlayer: React.FC = () => {
         dragStartQueueIdxRef.current = null;
         setDraggingQueueIdx(null);
         setDragTargetIdx(null);
+        setScrollEnabled(true);
         dragTranslateY.setValue(0);
       },
     }).panHandlers;
@@ -340,7 +371,7 @@ export const FullScreenPlayer: React.FC = () => {
       >
         <SafeAreaView style={styles.safeArea}>
           {/* Top Bar Header */}
-          <View style={styles.header}>
+          <View style={styles.header} {...(headerDismissPanResponder?.panHandlers || {})}>
             <TouchableOpacity
               style={styles.headerButton}
               onPress={() => setFullScreen(false)}
@@ -425,6 +456,7 @@ export const FullScreenPlayer: React.FC = () => {
           {/* TAB 1: MAIN SONG PLAYER VIEW */}
           {activeTab === 'song' ? (
             <ScrollView
+              scrollEnabled={scrollEnabled}
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
@@ -634,8 +666,13 @@ export const FullScreenPlayer: React.FC = () => {
                           onMorePress={() => handleOpenTrackModal(t)}
                           canReorder={true}
                           isDragging={draggingQueueIdx === idx}
+                          isDropTarget={dragTargetIdx === idx && draggingQueueIdx !== null && draggingQueueIdx !== idx}
                           dragHandlers={getQueueDragHandlers(idx)}
-                          animatedStyle={draggingQueueIdx === idx ? { transform: [{ translateY: dragTranslateY }], zIndex: 999 } : undefined}
+                          animatedStyle={
+                            draggingQueueIdx === idx
+                              ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }], zIndex: 9999 }
+                              : undefined
+                          }
                         />
                       ))
                     ) : (
@@ -675,6 +712,7 @@ export const FullScreenPlayer: React.FC = () => {
           ) : activeTab === 'queue' ? (
             /* TAB 2: FULL SCREEN UP NEXT QUEUE (YouTube Music Layout) */
             <ScrollView
+              scrollEnabled={scrollEnabled}
               contentContainerStyle={styles.fullQueueScrollContent}
               showsVerticalScrollIndicator={false}
             >
@@ -731,8 +769,13 @@ export const FullScreenPlayer: React.FC = () => {
                     onMorePress={() => handleOpenTrackModal(t)}
                     canReorder={true}
                     isDragging={draggingQueueIdx === idx}
+                    isDropTarget={dragTargetIdx === idx && draggingQueueIdx !== null && draggingQueueIdx !== idx}
                     dragHandlers={getQueueDragHandlers(idx)}
-                    animatedStyle={draggingQueueIdx === idx ? { transform: [{ translateY: dragTranslateY }], zIndex: 999 } : undefined}
+                    animatedStyle={
+                      draggingQueueIdx === idx
+                        ? { transform: [{ translateY: dragTranslateY }, { scale: 1.03 }], zIndex: 9999 }
+                        : undefined
+                    }
                   />
                 ))
               ) : (
@@ -1206,31 +1249,44 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   queueDragHandle: {
-    width: 24,
-    height: 38,
+    width: 34,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 6,
+    paddingHorizontal: 4,
   },
   queueDragBar: {
-    width: 15,
-    height: 2,
+    width: 17,
+    height: 2.2,
     backgroundColor: 'rgba(255, 255, 255, 0.45)',
-    borderRadius: 1,
-    marginVertical: 1.6,
+    borderRadius: 1.5,
+    marginVertical: 2,
   },
   queueDragBarActive: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.primary,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.85,
+    shadowRadius: 4,
+    elevation: 4,
   },
   queueRowDragging: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#19221C',
     borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: 'rgba(25, 198, 106, 0.8)',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
-    elevation: 8,
-    zIndex: 999,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.7,
+    shadowRadius: 14,
+    elevation: 20,
+    zIndex: 9999,
+  },
+  queueRowDropTarget: {
+    borderTopWidth: 2.5,
+    borderTopColor: colors.primary,
+    backgroundColor: 'rgba(25, 198, 106, 0.08)',
   },
   queueMoreBtn: {
     padding: 6,

@@ -731,11 +731,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       let newOriginal = [...originalQueue];
       const origActual = getTrackIndex(originalQueue, movedItem);
-      const neighborItem = queue[actualTo];
-      const origTarget = getTrackIndex(originalQueue, neighborItem);
-      if (origActual >= 0 && origTarget >= 0) {
+      if (origActual >= 0) {
         newOriginal.splice(origActual, 1);
-        newOriginal.splice(origTarget, 0, movedItem);
+        const refItem = actualTo > 0 ? newQueue[actualTo - 1] : (newQueue[actualTo + 1] || null);
+        if (refItem) {
+          const refIdxInOrig = getTrackIndex(newOriginal, refItem);
+          if (refIdxInOrig >= 0) {
+            newOriginal.splice(actualTo > 0 ? refIdxInOrig + 1 : refIdxInOrig, 0, movedItem);
+          } else {
+            newOriginal.push(movedItem);
+          }
+        } else {
+          newOriginal.push(movedItem);
+        }
       }
 
       set({ queue: newQueue, originalQueue: newOriginal });
