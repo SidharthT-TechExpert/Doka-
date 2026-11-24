@@ -76,10 +76,19 @@ export class YoutubeService implements OnModuleInit {
       decipher.update((forge as any).util.createBuffer(encrypted));
       decipher.finish();
       const dec = decipher.output.getBytes();
-      return dec.replace('_96.mp4', '_320.mp4');
+      return dec.trim().replace(/_96\.mp4|_160\.mp4/, '_320.mp4');
     } catch {
       return null;
     }
+  }
+
+  private cleanText(str: string): string {
+    return (str || '')
+      .toLowerCase()
+      .replace(/&quot;|&amp;|&#039;|&apos;/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   private normalizeSongText(str: string): string {
@@ -134,16 +143,19 @@ export class YoutubeService implements OnModuleInit {
       }
     }
 
-    // 3. Movie Guard: If target explicitly specifies a movie name via "from ...", candidate album must not contradict
+    // 3. Movie Guard: If target explicitly specifies a movie name via "from ...", candidate album must not contradict.
+    // We check raw album text without stripping (from ...) so that albums named 'Tum Tum (From "Enemy - Hindi")' preserve the movie name.
     if (candidateAlbum && targetTitle) {
-      const normCandAlbum = this.normalizeSongText(candidateAlbum);
+      const rawCandAlbum = this.cleanText(candidateAlbum);
       const movieMatch = targetTitle.match(/(?:from\s+["']?([^"'|()]+)["']?)/i);
       if (movieMatch) {
-        const targetMovie = this.normalizeSongText(movieMatch[1] || '');
-        const targetMovieTokens = targetMovie.split(' ').filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
+        const targetMovie = this.cleanText(movieMatch[1] || '');
+        const targetMovieTokens = targetMovie
+          .split(' ')
+          .filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
         if (targetMovieTokens.length > 0) {
-          const hasMovieMatch = targetMovieTokens.some((tok) => normCandAlbum.includes(tok));
-          if (!hasMovieMatch && normCandAlbum.length > 3) {
+          const hasMovieMatch = targetMovieTokens.some((tok) => rawCandAlbum.includes(tok));
+          if (!hasMovieMatch && rawCandAlbum.length > 3) {
             return false;
           }
         }
@@ -157,7 +169,7 @@ export class YoutubeService implements OnModuleInit {
 
     const normCandTitle = this.normalizeSongText(cleanCand || candidateTitle);
     const normTargetTitle = this.normalizeSongText(targetTitle);
-    const normCandSingers = this.normalizeSongText(candidateSingers);
+    const normCandSingers = this.cleanText(candidateSingers);
     const normTargetArtist = this.cleanArtistText(targetArtist);
 
     if (!normTargetTitle || !normCandTitle) return false;
@@ -183,8 +195,10 @@ export class YoutubeService implements OnModuleInit {
           const hasArtistMatch = candArtistTokens.some((a) => fullTarget.includes(a));
           if (!hasArtistMatch) {
             // Also check candidate album / movie: if album tokens match target title (e.g. movie "Enemy" or "Leo"), it's an exact match!
-            const normCandAlbum = this.normalizeSongText(candidateAlbum || '');
-            const albumTokens = normCandAlbum.split(' ').filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
+            const rawCandAlbum = this.cleanText(candidateAlbum || '');
+            const albumTokens = rawCandAlbum
+              .split(' ')
+              .filter((w) => w.length > 3 && !['chapter', 'part', 'movie', 'film', 'video', 'song'].includes(w));
             const hasAlbumMatch = albumTokens.length > 0 && albumTokens.some((tok) => fullTarget.includes(tok));
             if (hasAlbumMatch) {
               return true;
@@ -839,9 +853,43 @@ export class YoutubeService implements OnModuleInit {
     }
   }
 
+  private scoreSearchResult(track: ExtractedTrack, query: string): number {
+    let score = 0;
+    const cleanTitle = this.cleanText(track.title);
+    const cleanArtist = this.cleanText(track.artist);
+    const cleanQuery = this.cleanText(query);
+    const queryTokens = cleanQuery.split(' ').filter((w) => w.length > 1);
+
+    if (cleanTitle === cleanQuery) score += 60;
+    else if (cleanTitle.startsWith(cleanQuery)) score += 40;
+    else if (cleanTitle.includes(cleanQuery)) score += 30;
+
+    let tokenMatches = 0;
+    for (const tok of queryTokens) {
+      if (cleanTitle.includes(tok) || cleanArtist.includes(tok)) {
+        tokenMatches++;
+      }
+    }
+    score += (tokenMatches / Math.max(1, queryTokens.length)) * 40;
+
+    const OFFICIAL_LABELS_REGEX =
+      /(divo|sony|t-series|tseries|zeemusic|zee music|aditya|think music|saregama|lahari|muzik247|speed audio|satyam|manorama|yrf|tips|speed records|madhura|dharma|anirudh|ar rahman|rahman|sid sriram|yuvan|thaman|harris jayaraj|ilaiyaraaja)/i;
+    if (OFFICIAL_LABELS_REGEX.test(track.artist) || OFFICIAL_LABELS_REGEX.test(track.title)) {
+      score += 50;
+    }
+
+    // Demote foreign spam or low-quality meme songs that don't match the query
+    if (/(safadão|neguinho|tocanna|funk|dallas|brasil|tundundun)/i.test(track.title + ' ' + track.artist)) {
+      score -= 60;
+    }
+
+    return score;
+  }
+
   /**
-   * Search YouTube Music strictly filtered to the Song category
-   * (Filters out TV shows, serial episodes, full movies, and non-music videos)
+   * Search YouTube Music & YouTube strictly filtered to high-quality tracks
+   * Combines official music releases with high-view official video tracks,
+   * scored by relevance, channel authority, and query match.
    */
   async search(query: string): Promise<ExtractedTrack[]> {
     const norm = query.toLowerCase().trim();
@@ -854,15 +902,20 @@ export class YoutubeService implements OnModuleInit {
 
     try {
       const results: ExtractedTrack[] = [];
+      const seenIds = new Set<string>();
 
-      // 1. Primary Search: YouTube Music strictly with { type: 'song' }
-      const searchResults = await this.yt.music.search(query, { type: 'song' });
-      const shelf = (searchResults.contents || []).find((c: any) => c.type === 'MusicShelf');
+      // 1. Parallel Search: YouTube Music songs & Standard YouTube Video Search
+      const [mSearchResults, vSearchResults] = await Promise.all([
+        this.yt.music.search(query, { type: 'song' }).catch(() => null),
+        this.yt.search(query).catch(() => null),
+      ]);
 
+      // Process YouTube Music songs
+      const shelf = (mSearchResults?.contents || []).find((c: any) => c.type === 'MusicShelf');
       if (shelf && shelf.contents) {
         for (const item of shelf.contents) {
           const id = item.id;
-          if (!id) continue;
+          if (!id || seenIds.has(id)) continue;
 
           const title =
             typeof item.title === 'string'
@@ -874,7 +927,6 @@ export class YoutubeService implements OnModuleInit {
             continue;
           }
 
-          // Extract Artist from flex column #2 (e.g. "Vijay Yesudas & Manjari • Ponmudipuzhayorathu • 4:32")
           let artist = 'Various Artists';
           const flexCol1 = item.flex_columns?.[1]?.title?.text;
           if (flexCol1) {
@@ -888,17 +940,16 @@ export class YoutubeService implements OnModuleInit {
             artist = item.author.name;
           }
 
-          // Strict Duration Check: Individual music tracks are rarely > 15 mins (900s)
           const duration = item.duration?.seconds || 0;
-          if (duration > 900) continue; // Exclude 1-hour shows, movies, serials
+          if (duration > 900) continue;
 
-          // High-Resolution 1200x1200 Square Album Cover
           let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
           const rawThumb = item.thumbnail?.contents?.[0]?.url;
           if (rawThumb && rawThumb.includes('googleusercontent.com')) {
             thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
           }
 
+          seenIds.add(id);
           results.push({
             id,
             title,
@@ -911,59 +962,42 @@ export class YoutubeService implements OnModuleInit {
         }
       }
 
-      // 2. Secondary fallback (only if 0 results found): YouTube Music { type: 'video' } with strict music duration & title filtering
-      if (results.length === 0) {
-        const videoSearch = await this.yt.music.search(query, { type: 'video' }).catch(() => null);
-        const videoShelf = (videoSearch?.contents || []).find((c: any) => c.type === 'MusicShelf');
+      // Process Standard YouTube Videos (catches high-view official music videos)
+      if (vSearchResults && (vSearchResults as any).videos) {
+        for (const v of ((vSearchResults as any).videos || []).slice(0, 15)) {
+          const id = v.id;
+          if (!id || seenIds.has(id)) continue;
 
-        if (videoShelf && videoShelf.contents) {
-          for (const item of videoShelf.contents) {
-            const id = item.id;
-            if (!id) continue;
-
-            const title =
-              typeof item.title === 'string'
-                ? item.title
-                : (item.title?.text || 'Unknown Music Video');
-
-            // Strictly filter out TV episodes and non-music content
-            if (/(episode|ep\s*\d+|full\s*movie|serial|season\s*\d+|news|talk\s*show)/i.test(title)) {
-              continue;
-            }
-
-            const duration = item.duration?.seconds || 0;
-            if (duration > 900 || duration < 30) continue; // Must be between 30s and 15 mins
-
-            let artist = 'Various Artists';
-            const flexCol1 = item.flex_columns?.[1]?.title?.text;
-            if (flexCol1) {
-              const parts = flexCol1.split('•').map((p: string) => p.trim());
-              if (parts.length > 0 && parts[0]) artist = parts[0];
-            }
-
-            let thumb = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
-            const rawThumb = item.thumbnail?.contents?.[0]?.url;
-            if (rawThumb && rawThumb.includes('googleusercontent.com')) {
-              thumb = rawThumb.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj');
-            }
-
-            results.push({
-              id,
-              title,
-              artist,
-              album: item.album?.name,
-              duration,
-              durationFormatted: item.duration?.text || this.formatSeconds(duration),
-              thumbnailUrl: thumb,
-            });
+          const title = v.title?.text || v.title || '';
+          if (/(episode|ep\s*\d+|full\s*movie|serial|season\s*\d+|news|talk\s*show|reaction|review|interview)/i.test(title)) {
+            continue;
           }
+
+          const duration = v.duration?.seconds || 0;
+          if (duration > 900 || (duration > 0 && duration < 30)) continue;
+
+          seenIds.add(id);
+          results.push({
+            id,
+            title,
+            artist: v.author?.name || 'Various Artists',
+            duration,
+            durationFormatted: v.duration?.text || this.formatSeconds(duration),
+            thumbnailUrl: `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,
+          });
         }
       }
 
+      // 2. Score & Sort by relevance and authority
       if (results.length > 0) {
-        await this.redis.set(cacheKey, results, 86400); // 24 hours
+        results.sort((a, b) => this.scoreSearchResult(b, query) - this.scoreSearchResult(a, query));
+        // Take top 30
+        const topResults = results.slice(0, 30);
+        await this.redis.set(cacheKey, topResults, 86400); // 24 hours
+        return topResults;
       }
-      return results;
+
+      return [];
     } catch (err: any) {
       this.logger.error(`Search error for "${query}": ${err.message}`);
       return [];
