@@ -28,8 +28,7 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { colors, radii, typography } from '../../theme/theme';
-
-const APK_URL = 'https://expo.dev/artifacts/eas/VHja3uZQbiafyAp9gd2KqfoII0WjTbK4NI3EVchfxQ0.apk';
+import { APK_DOWNLOAD_URL } from '../../constants/appConfig';
 
 interface DesktopSidebarProps {
   activeRoute?: string;
@@ -222,7 +221,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       <View style={styles.divider} />
       <TouchableOpacity
         style={styles.apkBanner}
-        onPress={() => Linking.openURL(APK_URL)}
+        onPress={() => Linking.openURL(APK_DOWNLOAD_URL)}
         activeOpacity={0.85}
       >
         <View style={styles.apkBannerLeft}>

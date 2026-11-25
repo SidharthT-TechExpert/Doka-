@@ -41,9 +41,9 @@ import {
   Clock,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
+import { APK_DOWNLOAD_URL } from '../constants/appConfig';
 
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
-const APK_DOWNLOAD_URL = 'https://expo.dev/artifacts/eas/VHja3uZQbiafyAp9gd2KqfoII0WjTbK4NI3EVchfxQ0.apk';
 
 const CATEGORY_QUERIES: Record<string, string> = {
   Music: 'trending indian music audio hits',
