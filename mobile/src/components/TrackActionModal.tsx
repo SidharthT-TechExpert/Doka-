@@ -11,6 +11,7 @@ import {
   Share,
   TextInput,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import {
   ListPlus,
@@ -958,17 +959,27 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    justifyContent: 'flex-end',
+    justifyContent: Platform.OS === 'web' ? 'center' : 'flex-end',
+    alignItems: Platform.OS === 'web' ? 'center' : 'stretch',
+    paddingHorizontal: Platform.OS === 'web' ? 20 : 0,
   },
   sheetContainer: {
     backgroundColor: '#161A17',
     borderTopLeftRadius: radii.xl,
     borderTopRightRadius: radii.xl,
+    borderBottomLeftRadius: Platform.OS === 'web' ? radii.xl : 0,
+    borderBottomRightRadius: Platform.OS === 'web' ? radii.xl : 0,
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 460 : undefined,
     paddingTop: 10,
-    paddingBottom: 36,
+    paddingBottom: Platform.OS === 'web' ? 20 : 36,
     maxHeight: '85%',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.65,
+    shadowRadius: 24,
   },
   dragPill: {
     width: 38,

@@ -24,6 +24,7 @@ import { PlaylistActionModal, PlaylistActionOption } from '../components/Playlis
 import { DarkConfirmModal } from '../components/DarkConfirmModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
+import { upscaleArtworkUrl } from '../utils/artwork';
 import {
   ChevronLeft,
   Play,
@@ -686,7 +687,11 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
           <View style={styles.desktopHeroRow}>
             {playlist?.coverUrl ? (
-              <Image source={{ uri: playlist.coverUrl }} style={styles.desktopCover} />
+              <Image
+                source={{ uri: upscaleArtworkUrl(playlist.coverUrl, 800) || playlist.coverUrl }}
+                style={styles.desktopCover}
+                resizeMode="cover"
+              />
             ) : (
               <View style={[styles.desktopCover, styles.desktopCoverFallback]}>
                 <Music2 size={60} color={colors.textSecondary} />
@@ -802,7 +807,11 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             {/* Proportioned Artwork & Playlist Title Header */}
             <View style={styles.header}>
               {playlist?.coverUrl ? (
-                <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
+                <Image
+                  source={{ uri: upscaleArtworkUrl(playlist.coverUrl, 800) || playlist.coverUrl }}
+                  style={styles.cover}
+                  resizeMode="cover"
+                />
               ) : (
                 <View style={[styles.cover, styles.coverFallback]}>
                   <Music2 size={40} color={colors.textSecondary} />

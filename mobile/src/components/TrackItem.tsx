@@ -4,6 +4,7 @@ import { TrackData, MusicApi } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
+import { getTrackArtworkCandidates } from '../utils/artwork';
 import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
@@ -132,34 +133,15 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
     }
   }, [track.title, trackId]);
 
-  const optimizeThumbnailUrl = (url?: string): string | undefined => {
-    if (!url) return undefined;
-    if (url.includes('googleusercontent.com') && url.includes('=w1200')) {
-      return url.replace('=w1200-h1200', '=w180-h180');
-    }
-    return url;
-  };
-
   const localArtworkUri = isDownloaded ? DownloadService.getLocalArtworkUri(trackId) : null;
-  const optimizedRemote = optimizeThumbnailUrl(track.thumbnailUrl);
-
-  const getImageSource = () => {
-    if (localArtworkUri && imageErrorLevel === 0) {
-      return { uri: localArtworkUri };
-    }
-    if (imageErrorLevel === 0 && optimizedRemote) {
-      return { uri: optimizedRemote };
-    }
-    if (imageErrorLevel <= 1 && trackId) {
-      return { uri: `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg` };
-    }
-    if (trackId) {
-      return { uri: `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg` };
-    }
-    return null;
-  };
-
-  const imageSource = getImageSource();
+  const artworkCandidates = React.useMemo(
+    () => getTrackArtworkCandidates(track, 400, localArtworkUri),
+    [track, localArtworkUri],
+  );
+  const currentUri = artworkCandidates.length > 0
+    ? artworkCandidates[Math.min(imageErrorLevel, artworkCandidates.length - 1)]
+    : null;
+  const imageSource = currentUri ? { uri: currentUri } : null;
 
   useEffect(() => {
     setIsDownloaded(DownloadService.isDownloaded(trackId));
@@ -233,6 +215,7 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
             <Image
               source={imageSource}
               style={styles.thumbnail}
+              resizeMode="cover"
               onError={() => setImageErrorLevel((prev: number) => prev + 1)}
             />
           ) : typeof index === 'number' ? (

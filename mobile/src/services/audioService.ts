@@ -13,6 +13,7 @@ class AudioEngine {
   private isInitialized: boolean = false;
   private useNativeTrackPlayer: boolean = true;
   private sound: Audio.Sound | null = null;
+  private hasLoadedAudio: boolean = false;
   private onStatusUpdateCallback: ((status: any) => void) | null = null;
   private onPlaybackErrorCallback: ((error: any) => void) | null = null;
   private currentOperationId: number = 0;
@@ -35,6 +36,10 @@ class AudioEngine {
 
   setOnPlaybackError(callback: (error: any) => void) {
     this.onPlaybackErrorCallback = callback;
+  }
+
+  hasLoadedTrack(): boolean {
+    return this.hasLoadedAudio;
   }
 
   async init() {
@@ -223,6 +228,7 @@ class AudioEngine {
     track?: TrackData | null,
     nextTrack?: TrackData | null,
     repeatMode: 'off' | 'all' | 'one' = 'off',
+    startPositionMs: number = 0,
   ) {
     const operationId = ++this.currentOperationId;
     await this.init();
@@ -271,9 +277,10 @@ class AudioEngine {
     };
 
     try {
+      const resumePos = startPositionMs > 0 ? startPositionMs : 0;
       const { sound } = await Audio.Sound.createAsync(
         source,
-        { shouldPlay: true, progressUpdateIntervalMillis: 500, positionMillis: 0 },
+        { shouldPlay: true, progressUpdateIntervalMillis: 500, positionMillis: resumePos },
         safeStatusUpdate,
       );
       if (operationId !== this.currentOperationId) {
@@ -284,9 +291,10 @@ class AudioEngine {
         return;
       }
       this.sound = sound;
+      this.hasLoadedAudio = true;
       this.isPlaying = true;
       try {
-        await sound.setPositionAsync(0);
+        await sound.setPositionAsync(resumePos);
       } catch {}
       if (repeatMode === 'one') {
         await sound.setIsLoopingAsync(true);
@@ -334,6 +342,7 @@ class AudioEngine {
     track?: TrackData | null,
     nextTrack?: TrackData | null,
     repeatMode: 'off' | 'all' | 'one' = 'off',
+    startPositionMs: number = 0,
   ) {
     const operationId = ++this.currentOperationId;
     await this.init();
@@ -399,9 +408,10 @@ class AudioEngine {
 
         if (operationId !== this.currentOperationId) return;
         try {
-          await TrackPlayer.seekTo(0);
+          await TrackPlayer.seekTo(startPositionMs > 0 ? startPositionMs / 1000 : 0);
         } catch {}
         await TrackPlayer.play();
+        this.hasLoadedAudio = true;
         this.isPlaying = true;
         console.log('[AudioEngine] TrackPlayer playing with MediaStyle notification and Next button');
         return;
@@ -410,7 +420,7 @@ class AudioEngine {
       }
     }
 
-    return this.playWithExpoAv(audioUrl, track, nextTrack, repeatMode);
+    return this.playWithExpoAv(audioUrl, track, nextTrack, repeatMode, startPositionMs);
   }
 
   async resume() {
@@ -486,6 +496,7 @@ class AudioEngine {
   async stop() {
     this.currentOperationId++;
     this.isPlaying = false;
+    this.hasLoadedAudio = false;
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.pause();

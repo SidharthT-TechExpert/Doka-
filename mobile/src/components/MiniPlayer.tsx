@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from 'react-native';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
+import { getTrackArtworkCandidates } from '../utils/artwork';
 import { Play, Pause, SkipForward, Heart, Music } from 'lucide-react-native';
 import { colors, radii, typography } from '../theme/theme';
 
@@ -43,18 +44,11 @@ export const MiniPlayer: React.FC = () => {
 
   if (!currentTrack) return null;
 
-  const getArtworkUri = (): string | null => {
-    const local = DownloadService.getLocalArtworkUri(trackId);
-    if (local && imgErrorLevel === 0) return local;
-
-    const rawRemote = currentTrack.thumbnailUrl;
-    if (imgErrorLevel === 0 && rawRemote) return rawRemote;
-    if (imgErrorLevel <= 1 && trackId) return `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`;
-    if (trackId) return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
-    return null;
-  };
-
-  const artworkUri = getArtworkUri();
+  const local = DownloadService.getLocalArtworkUri(trackId);
+  const artworkCandidates = getTrackArtworkCandidates(currentTrack, 400, local);
+  const artworkUri = artworkCandidates.length > 0
+    ? artworkCandidates[Math.min(imgErrorLevel, artworkCandidates.length - 1)]
+    : null;
   const displayTitle = currentTrack.title?.startsWith('Track ') ? 'Playing Track' : currentTrack.title;
 
   return (

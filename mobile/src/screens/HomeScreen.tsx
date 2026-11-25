@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,26 +13,237 @@ import {
   Platform,
   useWindowDimensions,
   Linking,
+  ActivityIndicator,
 } from 'react-native';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
 import { HomeSkeleton } from '../components/HomeSkeleton';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
-import { usePlayerStore } from '../store/playerStore';
+import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { DogaLogo } from '../components/DogaLogo';
-import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart, Pin, ArrowDownCircle, WifiOff, RefreshCw, Smartphone, Download } from 'lucide-react-native';
+import { getTrackArtworkCandidates, upscaleArtworkUrl } from '../utils/artwork';
+import {
+  PlusCircle,
+  Sparkles,
+  Music,
+  Play,
+  Pause,
+  Flame,
+  Heart,
+  ArrowDownCircle,
+  WifiOff,
+  RefreshCw,
+  Smartphone,
+  Download,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+} from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
 const APK_DOWNLOAD_URL = 'https://expo.dev/artifacts/eas/VHja3uZQbiafyAp9gd2KqfoII0WjTbK4NI3EVchfxQ0.apk';
 
+const CATEGORY_QUERIES: Record<string, string> = {
+  Music: 'trending indian music audio hits',
+  Relax: 'chill lofi soft romantic melody songs',
+  Energize: 'high energy mass hype anthem songs',
+  Malayalam: 'malayalam superhit songs',
+  Workout: 'gym workout motivation pump bass songs',
+  Party: 'party dance club dj hit songs',
+};
+
+// Smart keyword-based category classifier (works even for non-English titles)
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  Relax: [
+    'lofi', 'chill', 'calm', 'peaceful', 'sleep', 'meditation', 'soft', 'slow', 'acoustic', 'gentle',
+    'soulful', 'instrumental', 'ambient', 'sad', 'love', 'romantic', 'melody', 'flute', 'piano',
+    'ballad', 'rain', 'night', 'raat', 'kadhal', 'unplugged', 'cover', 'paasam', 'thozha', 'lullaby',
+  ],
+  Energize: [
+    'mass', 'beast', 'power', 'hunter', 'fight', 'fire', 'storm', 'thunder', 'rush', 'battle',
+    'tum tum', 'pushpa', 'intro', 'title track', 'bgm', 'theme', 'anthem', 'fierce', 'beast mode',
+    'blockbuster', 'raw', 'intense', 'banger', 'vikram', 'leo', 'kgf', 'salaar', 'jailer', 'rage',
+  ],
+  Malayalam: [
+    'malayalam', 'mollywood', 'kerala', 'oru', 'njan', 'enthan', 'ennum', 'minnal', 'thattathin',
+    'premam', 'uyare', 'lucifer', 'mohanlal', 'dulquer', 'fahadh', 'vineeth', 'alphonse',
+    'shaan rahman', 'sushin shyam', 'aavesham', 'illuminati',
+  ],
+  Workout: [
+    'workout', 'gym', 'training', 'fitness', 'pump', 'sweat', 'run', 'running', 'sprint',
+    'cardio', 'beast', 'power', 'lift', 'motivation', 'energy', 'drive', 'hustle', 'grind',
+    'arabic kuthu', 'kuthu', 'gaana', 'dance', 'mass', 'beats', 'drop', 'bass',
+  ],
+  Party: [
+    'party', 'dance', 'disco', 'club', 'dj', 'remix', 'beat', 'groove', 'funk', 'hip-hop',
+    'rap', 'swag', 'celebrate', 'fiesta', 'jukebox', 'neon', 'night', 'floor',
+    'kuthu', 'gaana', 'tapori', 'chartbuster', 'viral', 'trend', 'reel',
+  ],
+};
+
+const matchesCategory = (item: { title?: string; artist?: string; description?: string }, pill: string): boolean => {
+  const kws = CATEGORY_KEYWORDS[pill];
+  if (!kws) return true;
+  const hay = `${item.title || ''} ${item.artist || ''} ${item.description || ''}`.toLowerCase();
+  return kws.some((kw) => hay.includes(kw));
+};
+
+const formatPlaybackClock = (ms: number): string => {
+  if (!ms || isNaN(ms) || ms < 0) return '0:00';
+  const totalSec = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+};
+
+// High-Resolution Artwork Image with automatic fallback cascade
+const UpscaledTrackImage: React.FC<{ track: TrackData; targetSize?: number; style: any }> = React.memo(
+  ({ track, targetSize = 544, style }) => {
+    const [errLevel, setErrLevel] = useState(0);
+    const tId = getTrackIdentifier(track);
+    const localUri = DownloadService.getLocalArtworkUri(tId);
+    const candidates = useMemo(
+      () => getTrackArtworkCandidates(track, targetSize, localUri),
+      [track, targetSize, localUri],
+    );
+
+    useEffect(() => {
+      setErrLevel(0);
+    }, [tId]);
+
+    const uri = candidates.length > 0 ? candidates[Math.min(errLevel, candidates.length - 1)] : null;
+    if (!uri) {
+      return (
+        <View style={[style, styles.gridFallback]}>
+          <Music size={24} color={colors.textSecondary} />
+        </View>
+      );
+    }
+
+    return (
+      <Image
+        source={{ uri, cache: 'force-cache' as const }}
+        style={style}
+        resizeMode="cover"
+        onError={() => setErrLevel((prev) => prev + 1)}
+      />
+    );
+  },
+);
+
+// Isolated Continue Listening / Now Playing Hero Strip on Main Page (re-renders smoothly on progress ticks)
+const ContinueListeningCard: React.FC<{ fallbackTrack?: TrackData | null; isDesktop: boolean }> = React.memo(
+  ({ fallbackTrack, isDesktop }) => {
+    const currentTrack = usePlayerStore((s) => s.currentTrack);
+    const isPlaying = usePlayerStore((s) => s.isPlaying);
+    const isLoading = usePlayerStore((s) => s.isLoading);
+    const positionMs = usePlayerStore((s) => s.positionMs);
+    const durationMs = usePlayerStore((s) => s.durationMs);
+    const recentTracks = usePlayerStore((s) => s.recentTracks);
+    const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
+    const playTrack = usePlayerStore((s) => s.playTrack);
+    const setFullScreen = usePlayerStore((s) => s.setFullScreen);
+
+    const activeTrack = currentTrack || recentTracks[0] || fallbackTrack || null;
+    if (!activeTrack) return null;
+
+    const isRestoredCurrent = !!currentTrack && getTrackIdentifier(currentTrack) === getTrackIdentifier(activeTrack);
+    const totalMs = isRestoredCurrent && durationMs > 0
+      ? durationMs
+      : activeTrack.duration
+      ? activeTrack.duration * 1000
+      : 0;
+    const posMs = isRestoredCurrent ? Math.max(0, positionMs || 0) : 0;
+    const progressPct = totalMs > 0 ? Math.min(100, Math.max(0, (posMs / totalMs) * 100)) : 0;
+
+    const timeLabel = isRestoredCurrent && posMs > 0
+      ? `${formatPlaybackClock(posMs)} / ${totalMs > 0 ? formatPlaybackClock(totalMs) : (activeTrack.durationFormatted || '0:00')}`
+      : activeTrack.durationFormatted || (totalMs > 0 ? formatPlaybackClock(totalMs) : '');
+
+    const handleCardPress = () => {
+      if (isRestoredCurrent) {
+        setFullScreen(true);
+      } else {
+        playTrack(activeTrack, recentTracks.length > 0 ? recentTracks : [activeTrack]);
+      }
+    };
+
+    const handlePlayBtn = () => {
+      if (isRestoredCurrent) {
+        togglePlayPause();
+      } else {
+        playTrack(activeTrack, recentTracks.length > 0 ? recentTracks : [activeTrack]);
+      }
+    };
+
+    return (
+      <TouchableOpacity
+        style={[styles.resumeCard, isDesktop && styles.desktopResumeCard]}
+        activeOpacity={0.86}
+        onPress={handleCardPress}
+      >
+        <View style={styles.resumeLeft}>
+          <View style={styles.resumeThumbWrapper}>
+            <UpscaledTrackImage track={activeTrack} targetSize={544} style={styles.resumeThumb} />
+          </View>
+          <View style={styles.resumeMeta}>
+            <View style={styles.resumeBadgeRow}>
+              <View style={[styles.resumeBadgeDot, isPlaying && styles.resumeBadgeDotLive]} />
+              <Text style={styles.resumeBadgeText}>
+                {isPlaying ? 'NOW PLAYING' : isRestoredCurrent && posMs > 0 ? 'CONTINUE LISTENING' : 'PLAYED BEFORE'}
+              </Text>
+              {timeLabel ? (
+                <View style={styles.resumeTimePill}>
+                  <Clock size={10} color={colors.primary} />
+                  <Text style={styles.resumeTimeText}>{timeLabel}</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={styles.resumeTitle} numberOfLines={1}>
+              {activeTrack.title}
+            </Text>
+            <Text style={styles.resumeArtist} numberOfLines={1}>
+              {activeTrack.artist || 'Doga Pure Audio'}
+            </Text>
+            {isRestoredCurrent && totalMs > 0 && (
+              <View style={styles.resumeProgressTrack}>
+                <View style={[styles.resumeProgressFill, { width: `${progressPct}%` }]} />
+              </View>
+            )}
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={styles.resumePlayBtn}
+          onPress={handlePlayBtn}
+          activeOpacity={0.85}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          {isLoading && isRestoredCurrent ? (
+            <ActivityIndicator size="small" color="#000000" />
+          ) : isPlaying && isRestoredCurrent ? (
+            <Pause size={18} color="#000000" fill="#000000" />
+          ) : (
+            <Play size={18} color="#000000" fill="#000000" style={{ marginLeft: 2 }} />
+          )}
+        </TouchableOpacity>
+      </TouchableOpacity>
+    );
+  },
+);
+
 export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
+  const isWideDesktop = Platform.OS === 'web' && width >= 1024;
 
   const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
   const [topTracks, setTopTracks] = useState<TrackData[]>([]);
+  const [recentHistory, setRecentHistory] = useState<TrackData[]>([]);
+  const [categoryTracksMap, setCategoryTracksMap] = useState<Record<string, TrackData[]>>({});
+  const [loadingCategory, setLoadingCategory] = useState(false);
   const [selectedPill, setSelectedPill] = useState('All');
   const [refreshing, setRefreshing] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
@@ -41,9 +252,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [isOffline, setIsOffline] = useState(false);
   const [pinnedPlaylistIds, setPinnedPlaylistIds] = useState<string[]>(() => DownloadService.getPinnedPlaylistIds());
 
+  const carouselRef = useRef<ScrollView>(null);
+  const carouselScrollX = useRef(0);
+
   // Selective store subscriptions to avoid full re-renders on every progress tick
   const playTrack = usePlayerStore((s) => s.playTrack);
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
+  const localRecentTracks = usePlayerStore((s) => s.recentTracks);
 
   useEffect(() => {
     setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
@@ -58,25 +273,34 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return unsubscribe;
   }, []);
 
-  // Pinned playlists get 1st priority in shortcuts
+  // Pinned playlists get 1st priority, and category-matched playlists sort to top when a category is chosen
   const sortedPlaylists = useMemo(() => {
     return [...playlists].sort((a, b) => {
+      if (selectedPill !== 'All' && selectedPill !== 'Music') {
+        const aCat = matchesCategory(a, selectedPill) ? 1 : 0;
+        const bCat = matchesCategory(b, selectedPill) ? 1 : 0;
+        if (aCat !== bCat) return bCat - aCat;
+      }
       const aPinned = DownloadService.isPinned(a._id) ? 1 : 0;
       const bPinned = DownloadService.isPinned(b._id) ? 1 : 0;
       if (aPinned !== bPinned) return bPinned - aPinned;
       return 0;
     });
-  }, [playlists, pinnedPlaylistIds]);
+  }, [playlists, pinnedPlaylistIds, selectedPill]);
 
   const loadData = useCallback(async (isRefresh = false) => {
     setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     try {
-      const [plist, tracks] = await Promise.all([
+      const [plist, tracks, history] = await Promise.all([
         MusicApi.getPlaylists(isRefresh),
         MusicApi.getTopTracks(isRefresh),
+        MusicApi.getRecentHistory(15),
       ]);
       setPlaylists(plist);
       setTopTracks(tracks);
+      if (history && history.length > 0) {
+        setRecentHistory(history);
+      }
       setIsOffline(false);
     } catch (err) {
       console.warn('Load home error:', err);
@@ -97,6 +321,27 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     setRefreshing(false);
   }, [loadData]);
 
+  const handleSelectPill = useCallback(async (pill: string) => {
+    setSelectedPill(pill);
+    if (pill === 'All') return;
+    if (categoryTracksMap[pill]?.length) return;
+
+    const query = CATEGORY_QUERIES[pill];
+    if (!query) return;
+
+    setLoadingCategory(true);
+    try {
+      const results = await MusicApi.search(query);
+      if (Array.isArray(results) && results.length > 0) {
+        setCategoryTracksMap((prev) => ({ ...prev, [pill]: results }));
+      }
+    } catch (err) {
+      console.warn('Category fetch error:', err);
+    } finally {
+      setLoadingCategory(false);
+    }
+  }, [categoryTracksMap]);
+
   const getGreeting = () => {
     const hours = new Date().getHours();
     if (hours < 12) return 'Good morning';
@@ -104,32 +349,64 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return 'Good evening';
   };
 
-  // Filter tracks based on selected pill, falling back to downloaded offline tracks when offline
+  // Deduplicate & combine category-matched tracks + fetched category results
   const filteredTracks = useMemo(() => {
-    let sourceTracks = topTracks;
-    if (sourceTracks.length === 0) {
-      sourceTracks = DownloadService.getAllDownloadedTracks();
+    const offline = DownloadService.getAllDownloadedTracks();
+    const basePool = topTracks.length > 0 ? topTracks : offline;
+
+    if (selectedPill === 'All') return basePool;
+
+    const remoteCat = categoryTracksMap[selectedPill] || [];
+    const localMatched = [...basePool, ...localRecentTracks, ...recentHistory].filter((t) =>
+      matchesCategory(t, selectedPill),
+    );
+
+    const combined = [...localMatched, ...remoteCat];
+    const seen = new Set<string>();
+    const deduped: TrackData[] = [];
+    for (const t of combined) {
+      const id = getTrackIdentifier(t);
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        deduped.push(t);
+      }
     }
-    if (selectedPill === 'All' || selectedPill === 'Music') return sourceTracks;
-    const term = selectedPill.toLowerCase();
-    return sourceTracks.filter((t) => {
-      const title = (t.title || '').toLowerCase();
-      const artist = (t.artist || '').toLowerCase();
-      return title.includes(term) || artist.includes(term);
-    });
-  }, [topTracks, selectedPill, downloadedCount]);
+    return deduped.length > 0 ? deduped : basePool;
+  }, [topTracks, selectedPill, categoryTracksMap, localRecentTracks, recentHistory, downloadedCount]);
+
+  const carouselTracks = useMemo(() => {
+    if (selectedPill !== 'All' && categoryTracksMap[selectedPill]?.length) {
+      return categoryTracksMap[selectedPill].slice(0, 12);
+    }
+    return (topTracks.length > 0 ? topTracks : recentHistory).slice(0, 12);
+  }, [selectedPill, categoryTracksMap, topTracks, recentHistory]);
+
+  const scrollCarousel = (direction: 'left' | 'right') => {
+    const delta = direction === 'right' ? 520 : -520;
+    const nextX = Math.max(0, carouselScrollX.current + delta);
+    carouselScrollX.current = nextX;
+    carouselRef.current?.scrollTo({ x: nextX, animated: true });
+  };
 
   const renderTrackItem = useCallback(
     ({ item, index }: { item: TrackData; index: number }) => (
-      <TrackItem track={item} index={index} queue={filteredTracks.length > 0 ? filteredTracks : topTracks} />
+      <View style={isWideDesktop ? styles.desktopTrackColItem : undefined}>
+        <TrackItem
+          track={item}
+          index={index}
+          queue={filteredTracks.length > 0 ? filteredTracks : topTracks}
+        />
+      </View>
     ),
-    [filteredTracks, topTracks],
+    [filteredTracks, topTracks, isWideDesktop],
   );
 
   const keyExtractor = useCallback(
     (item: TrackData, index: number) => item.youtubeId || (item as any).id || (item as any)._id || String(index),
     [],
   );
+
+  const resumeFallbackTrack = recentHistory[0] || topTracks[0] || null;
 
   const renderHeader = useMemo(() => {
     return (
@@ -150,16 +427,33 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </View>
         )}
 
-        {/* Greeting Top Section */}
-        <View style={styles.greetingContainer}>
-          <Text style={styles.greeting}>{getGreeting()}</Text>
+        {/* Greeting Top Section + Compact APK CTA on Desktop */}
+        <View style={[styles.greetingContainer, isDesktop && styles.desktopGreetingRow]}>
+          <View>
+            <Text style={styles.greeting}>{getGreeting()}</Text>
+            {isDesktop && (
+              <Text style={styles.desktopSubGreeting}>Ad-free HD streaming & offline listening</Text>
+            )}
+          </View>
+
+          {isDesktop && (
+            <TouchableOpacity
+              style={styles.desktopHeaderApkBtn}
+              onPress={() => Linking.openURL(APK_DOWNLOAD_URL)}
+              activeOpacity={0.85}
+            >
+              <Smartphone size={15} color={colors.primary} />
+              <Text style={styles.desktopHeaderApkText}>Android APK</Text>
+              <Download size={14} color={colors.primary} />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Filter Pills */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.pillsContainer}
+          contentContainerStyle={[styles.pillsContainer, isDesktop && { paddingHorizontal: 24 }]}
         >
           {FILTER_PILLS.map((pill) => {
             const isSelected = selectedPill === pill;
@@ -167,7 +461,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               <TouchableOpacity
                 key={pill}
                 style={[styles.pill, isSelected && styles.pillActive]}
-                onPress={() => setSelectedPill(pill)}
+                onPress={() => handleSelectPill(pill)}
                 delayPressIn={0}
                 activeOpacity={0.8}
               >
@@ -179,11 +473,20 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           })}
         </ScrollView>
 
-        {/* 2 or 3-Column Shortcut Cards (PINNED PLAYLISTS GET FIRST PRIORITY) */}
+        {/* Continue Listening / Last Played Song with Time */}
+        <View style={isDesktop ? styles.desktopResumeWrapper : styles.mobileResumeWrapper}>
+          <ContinueListeningCard fallbackTrack={resumeFallbackTrack} isDesktop={isDesktop} />
+        </View>
+
+        {/* 2, 3, or 4-Column Shortcut Cards (PINNED & CATEGORY PLAYLISTS FIRST) */}
         <View style={[styles.gridContainer, isDesktop && styles.desktopGridContainer]}>
           {/* Liked Songs Tile */}
           <TouchableOpacity
-            style={[styles.gridItem, isDesktop && styles.desktopGridItem]}
+            style={[
+              styles.gridItem,
+              isDesktop && styles.desktopGridItem,
+              isWideDesktop && styles.wideDesktopGridItem,
+            ]}
             delayPressIn={0}
             activeOpacity={0.8}
             onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'liked-songs' })}
@@ -196,9 +499,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             </Text>
           </TouchableOpacity>
 
-          {/* Downloaded Music Tile (Always accessible on Home) */}
+          {/* Downloaded Music Tile */}
           <TouchableOpacity
-            style={[styles.gridItem, isDesktop && styles.desktopGridItem]}
+            style={[
+              styles.gridItem,
+              isDesktop && styles.desktopGridItem,
+              isWideDesktop && styles.wideDesktopGridItem,
+            ]}
             delayPressIn={0}
             activeOpacity={0.8}
             onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
@@ -211,19 +518,28 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             </Text>
           </TouchableOpacity>
 
-          {/* User & Recent Playlists (Sorted with Pinned Priority) */}
-          {sortedPlaylists.slice(0, isDesktop ? 6 : 4).map((item) => {
+          {/* User & Recent Playlists */}
+          {sortedPlaylists.slice(0, isWideDesktop ? 6 : isDesktop ? 4 : 4).map((item) => {
             const isPinned = DownloadService.isPinned(item._id);
+            const coverUri = upscaleArtworkUrl(item.coverUrl, 400);
             return (
               <TouchableOpacity
                 key={item._id}
-                style={[styles.gridItem, isDesktop && styles.desktopGridItem]}
+                style={[
+                  styles.gridItem,
+                  isDesktop && styles.desktopGridItem,
+                  isWideDesktop && styles.wideDesktopGridItem,
+                ]}
                 delayPressIn={0}
                 activeOpacity={0.8}
                 onPress={() => navigation.navigate('PlaylistDetail', { playlistId: item._id })}
               >
-                {item.coverUrl ? (
-                  <Image source={{ uri: item.coverUrl, cache: 'force-cache' as const }} style={styles.gridImage} />
+                {coverUri ? (
+                  <Image
+                    source={{ uri: coverUri, cache: 'force-cache' as const }}
+                    style={styles.gridImage}
+                    resizeMode="cover"
+                  />
                 ) : (
                   <View style={[styles.gridImage, styles.gridFallback]}>
                     <Music size={20} color={colors.textSecondary} />
@@ -239,58 +555,64 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           })}
         </View>
 
-        {/* APK Download Banner (Desktop only) */}
-        {isDesktop && (
-          <TouchableOpacity
-            style={styles.apkDownloadBanner}
-            onPress={() => Linking.openURL(APK_DOWNLOAD_URL)}
-            activeOpacity={0.88}
-          >
-            <View style={styles.apkBannerLeft}>
-              <View style={styles.apkBannerIcon}>
-                <Smartphone size={22} color="#FFFFFF" />
-              </View>
-              <View style={styles.apkBannerText}>
-                <Text style={styles.apkBannerTitle}>Get Doga on Android</Text>
-                <Text style={styles.apkBannerSub}>Download the free APK — 100% offline playback, no ads</Text>
-              </View>
-            </View>
-            <View style={styles.apkBannerBtn}>
-              <Download size={15} color="#000000" />
-              <Text style={styles.apkBannerBtnText}>Download APK</Text>
-            </View>
-          </TouchableOpacity>
-        )}
-
-        {/* Horizontal Carousel: Trending & Quick Picks */}
-        {topTracks.length > 0 && (
+        {/* Horizontal Carousel: Trending & Quick Picks (or Active Category Highlights) */}
+        {carouselTracks.length > 0 && (
           <View style={styles.carouselSection}>
-            <View style={styles.sectionHeader}>
+            <View style={[styles.sectionHeader, isDesktop && { paddingHorizontal: 24 }]}>
               <View style={styles.sectionTitleRow}>
                 <Flame size={19} color="#FF6B35" />
-                <Text style={styles.sectionTitle}>Trending & Quick Picks</Text>
+                <Text style={styles.sectionTitle}>
+                  {selectedPill === 'All' ? 'Trending & Quick Picks' : `${selectedPill} Picks`}
+                </Text>
               </View>
-              <Text style={styles.sectionSub}>Top Plays</Text>
+              <View style={styles.carouselControlsRight}>
+                {isDesktop && (
+                  <View style={styles.carouselArrowGroup}>
+                    <TouchableOpacity
+                      style={styles.carouselArrowBtn}
+                      onPress={() => scrollCarousel('left')}
+                      activeOpacity={0.75}
+                    >
+                      <ChevronLeft size={16} color={colors.textPrimary} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.carouselArrowBtn}
+                      onPress={() => scrollCarousel('right')}
+                      activeOpacity={0.75}
+                    >
+                      <ChevronRight size={16} color={colors.textPrimary} />
+                    </TouchableOpacity>
+                  </View>
+                )}
+                {!isDesktop && <Text style={styles.sectionSub}>Top Plays</Text>}
+              </View>
             </View>
 
             <ScrollView
+              ref={carouselRef}
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.carouselContainer}
+              onScroll={(e) => {
+                carouselScrollX.current = e.nativeEvent.contentOffset.x;
+              }}
+              scrollEventThrottle={32}
+              contentContainerStyle={[styles.carouselContainer, isDesktop && { paddingHorizontal: 24 }]}
             >
-              {topTracks.slice(0, 10).map((track, idx) => (
+              {carouselTracks.map((track, idx) => (
                 <TouchableOpacity
-                  key={track.youtubeId || (track as any).id || idx}
-                  style={styles.carouselCard}
+                  key={getTrackIdentifier(track) || idx}
+                  style={[styles.carouselCard, isDesktop && styles.desktopCarouselCard]}
                   delayPressIn={0}
                   activeOpacity={0.85}
-                  onPress={() => playTrack(track, topTracks)}
+                  onPress={() => playTrack(track, carouselTracks)}
                 >
-                  <View style={styles.cardImageWrapper}>
-                    <Image
-                      source={{ uri: track.thumbnailUrl, cache: 'force-cache' as const }}
-                      style={styles.cardImage}
-                    />
+                  <View style={[styles.cardImageWrapper, isDesktop && styles.desktopCardImageWrapper]}>
+                    <UpscaledTrackImage track={track} targetSize={544} style={styles.cardImage} />
+                    {track.durationFormatted ? (
+                      <View style={styles.cardDurationBadge}>
+                        <Text style={styles.cardDurationText}>{track.durationFormatted}</Text>
+                      </View>
+                    ) : null}
                     <View style={styles.quickPlayOverlay}>
                       <Play size={15} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 2 }} />
                     </View>
@@ -308,16 +630,19 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         )}
 
         {/* Featured / Filtered Songs Section Header */}
-        <View style={styles.sectionHeader}>
+        <View style={[styles.sectionHeader, isDesktop && { paddingHorizontal: 24 }]}>
           <View style={styles.sectionTitleRow}>
             <Sparkles size={18} color={colors.primary} />
             <Text style={styles.sectionTitle}>
               {isOffline
                 ? 'Offline Music'
                 : selectedPill === 'All'
-                ? 'Discover & Play'
-                : `${selectedPill} Songs`}
+                  ? 'Discover & Play'
+                  : `${selectedPill} Songs`}
             </Text>
+            {loadingCategory && (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginLeft: 8 }} />
+            )}
           </View>
           <Text style={styles.songCountBadge}>{filteredTracks.length} tracks</Text>
         </View>
@@ -329,18 +654,23 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     downloadedCount,
     isOffline,
     selectedPill,
-    topTracks,
+    loadingCategory,
+    carouselTracks,
     filteredTracks.length,
+    resumeFallbackTrack,
+    isDesktop,
+    isWideDesktop,
     navigation,
     playTrack,
     onRefresh,
+    handleSelectPill,
   ]);
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
 
-      {/* STATIC TOP HEADER BAR (Always accessible, zero status bar conflict) */}
+      {/* STATIC TOP HEADER BAR (Mobile only) */}
       {!isDesktop && (
         <View style={styles.staticHeader}>
           <View style={styles.brandRow}>
@@ -371,6 +701,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </ScrollView>
       ) : (
         <FlatList
+          key={isWideDesktop ? 'home-2col' : 'home-1col'}
+          numColumns={isWideDesktop ? 2 : 1}
+          columnWrapperStyle={isWideDesktop ? styles.desktopTrackColumnWrapper : undefined}
           data={filteredTracks}
           renderItem={renderTrackItem}
           keyExtractor={keyExtractor}
@@ -428,7 +761,152 @@ const styles = StyleSheet.create({
   greetingContainer: {
     paddingHorizontal: 20,
     paddingTop: 14,
-    paddingBottom: 4,
+    paddingBottom: 8,
+  },
+  desktopGreetingRow: {
+    paddingHorizontal: 24,
+    paddingTop: 22,
+    paddingBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  desktopSubGreeting: {
+    color: colors.textMuted,
+    fontSize: 12.5,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  desktopHeaderApkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(29, 185, 84, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.35)',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: radii.full,
+  },
+  desktopHeaderApkText: {
+    color: colors.primary,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  mobileResumeWrapper: {
+    paddingHorizontal: 16,
+    marginBottom: 12,
+  },
+  desktopResumeWrapper: {
+    paddingHorizontal: 24,
+    marginBottom: 16,
+  },
+  resumeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#121814',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.25)',
+    borderRadius: radii.lg,
+    padding: 10,
+  },
+  desktopResumeCard: {
+    padding: 12,
+    paddingHorizontal: 14,
+    backgroundColor: '#101612',
+  },
+  resumeLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 12,
+    marginRight: 12,
+  },
+  resumeThumbWrapper: {
+    width: 52,
+    height: 52,
+    borderRadius: radii.sm + 2,
+    overflow: 'hidden',
+    backgroundColor: colors.bgElevated,
+  },
+  resumeThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  resumeMeta: {
+    flex: 1,
+  },
+  resumeBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 3,
+  },
+  resumeBadgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.textMuted,
+  },
+  resumeBadgeDotLive: {
+    backgroundColor: colors.primary,
+  },
+  resumeBadgeText: {
+    color: colors.primary,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  resumeTimePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(29, 185, 84, 0.12)',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radii.full,
+    marginLeft: 4,
+  },
+  resumeTimeText: {
+    color: colors.primary,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  resumeTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  resumeArtist: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 1,
+  },
+  resumeProgressTrack: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    marginTop: 6,
+    overflow: 'hidden',
+  },
+  resumeProgressFill: {
+    height: '100%',
+    backgroundColor: colors.primary,
+    borderRadius: 2,
+  },
+  resumePlayBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
   gridTextContainer: {
     flex: 1,
@@ -537,6 +1015,12 @@ const styles = StyleSheet.create({
     minWidth: 200,
     maxWidth: 380,
     height: 60,
+  },
+  wideDesktopGridItem: {
+    width: '23.8%',
+    minWidth: 210,
+    maxWidth: 340,
+    height: 62,
   },
   desktopScrollContent: {
     paddingHorizontal: 28,
@@ -649,8 +1133,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     gap: 14,
   },
+  carouselControlsRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  carouselArrowGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  carouselArrowBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   carouselCard: {
     width: 140,
+  },
+  desktopCarouselCard: {
+    width: 164,
   },
   cardImageWrapper: {
     position: 'relative',
@@ -659,10 +1165,39 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     overflow: 'hidden',
     backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  desktopCardImageWrapper: {
+    width: 164,
+    height: 164,
+    borderRadius: radii.lg,
   },
   cardImage: {
     width: '100%',
     height: '100%',
+  },
+  cardDurationBadge: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  cardDurationText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  desktopTrackColumnWrapper: {
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  desktopTrackColItem: {
+    flex: 1,
+    maxWidth: '50%',
   },
   quickPlayOverlay: {
     position: 'absolute',

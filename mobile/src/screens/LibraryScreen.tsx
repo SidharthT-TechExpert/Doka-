@@ -16,6 +16,7 @@ import { MusicApi, PlaylistData } from '../api/client';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
+import { upscaleArtworkUrl } from '../utils/artwork';
 import { Plus, Heart, Music, ArrowDownCircle, Pin, FolderHeart, Sparkles, WifiOff, RefreshCw } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
@@ -220,7 +221,11 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
                     >
                       <View style={styles.desktopArtworkWrapper}>
                         {pl.coverUrl ? (
-                          <Image source={{ uri: pl.coverUrl }} style={styles.desktopPlaylistCover} />
+                          <Image
+                            source={{ uri: upscaleArtworkUrl(pl.coverUrl, 544) || pl.coverUrl }}
+                            style={styles.desktopPlaylistCover}
+                            resizeMode="cover"
+                          />
                         ) : (
                           <View style={[styles.desktopPlaylistCover, styles.fallbackImage]}>
                             <Music size={32} color={colors.textSecondary} />

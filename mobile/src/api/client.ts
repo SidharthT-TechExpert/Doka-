@@ -241,6 +241,27 @@ export const MusicApi = {
     return api.post('/history', { youtubeId, duration, completed });
   },
 
+  // Get recently played tracks from backend history
+  getRecentHistory: async (limit: number = 20): Promise<TrackData[]> => {
+    try {
+      const res = await api.get('/history', { params: { limit } });
+      if (!Array.isArray(res.data)) return [];
+      const seen = new Set<string>();
+      const tracks: TrackData[] = [];
+      for (const entry of res.data) {
+        const t = entry?.track || entry;
+        const ytId = t?.youtubeId || t?.id;
+        if (t && ytId && !seen.has(ytId)) {
+          seen.add(ytId);
+          tracks.push(t);
+        }
+      }
+      return tracks;
+    } catch {
+      return [];
+    }
+  },
+
   // Get lyrics
   getLyrics: async (videoId: string): Promise<{ plainLyrics: string | null }> => {
     const res = await api.get(`/youtube/lyrics/${videoId}`);

@@ -6,6 +6,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   TouchableWithoutFeedback,
+  Platform,
 } from 'react-native';
 import {
   ListPlus,
@@ -167,19 +168,23 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    justifyContent: 'flex-end',
+    justifyContent: Platform.OS === 'web' ? 'center' : 'flex-end',
+    alignItems: Platform.OS === 'web' ? 'center' : 'stretch',
+    paddingHorizontal: Platform.OS === 'web' ? 20 : 0,
   },
   sheetContainer: {
     backgroundColor: '#141715',
     borderTopLeftRadius: radii.xl,
     borderTopRightRadius: radii.xl,
+    borderBottomLeftRadius: Platform.OS === 'web' ? radii.xl : 0,
+    borderBottomRightRadius: Platform.OS === 'web' ? radii.xl : 0,
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 460 : undefined,
     paddingTop: 8,
     paddingBottom: spacing.xl,
     paddingHorizontal: spacing.lg,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
   dragPill: {
     width: 36,

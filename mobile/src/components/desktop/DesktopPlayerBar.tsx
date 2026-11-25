@@ -11,6 +11,7 @@ import {
 import { usePlayerStore, getTrackIdentifier } from '../../store/playerStore';
 import { useModalStore } from '../../store/modalStore';
 import { DownloadService } from '../../services/downloadService';
+import { getTrackArtworkCandidates } from '../../utils/artwork';
 import {
   Play,
   Pause,
@@ -84,19 +85,14 @@ export const DesktopPlayerBar: React.FC = () => {
     setImgErrorLevel(0);
   }, [trackId]);
 
-  const getArtworkUri = (): string | null => {
-    if (!currentTrack) return null;
-    const local = DownloadService.getLocalArtworkUri(trackId);
-    if (local && imgErrorLevel === 0) return local;
-
-    const rawRemote = currentTrack.thumbnailUrl;
-    if (imgErrorLevel === 0 && rawRemote) return rawRemote;
-    if (imgErrorLevel <= 1 && trackId) return `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`;
-    if (trackId) return `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`;
-    return null;
-  };
-
-  const artworkUri = getArtworkUri();
+  const localArt = DownloadService.getLocalArtworkUri(trackId);
+  const artworkCandidates = React.useMemo(
+    () => getTrackArtworkCandidates(currentTrack, 544, localArt),
+    [currentTrack, localArt],
+  );
+  const artworkUri = artworkCandidates.length > 0
+    ? artworkCandidates[Math.min(imgErrorLevel, artworkCandidates.length - 1)]
+    : null;
 
   // Progress calculations
   const safePos = seekPreviewPos !== null ? seekPreviewPos : Math.max(0, positionMs || 0);

@@ -118,6 +118,7 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     width: '100%',
+    maxWidth: 460,
     backgroundColor: colors.bgElevated,
     borderRadius: radii.xl,
     padding: 24,
