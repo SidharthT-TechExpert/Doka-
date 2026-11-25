@@ -10,6 +10,7 @@ import {
   RefreshControl,
   StatusBar,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { MusicApi, PlaylistData } from '../api/client';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
@@ -19,6 +20,9 @@ import { Plus, Heart, Music, ArrowDownCircle, Pin, FolderHeart, Sparkles, WifiOf
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && width >= 768;
+
   const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -86,25 +90,27 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
       <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
 
       {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>D</Text>
+      {!isDesktop && (
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>D</Text>
+            </View>
+            <Text style={styles.title}>Your Library</Text>
           </View>
-          <Text style={styles.title}>Your Library</Text>
-        </View>
 
-        <TouchableOpacity
-          style={styles.addButton}
-          onPress={() => setShowImportModal(true)}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Plus size={22} color={colors.textPrimary} />
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={styles.addButton}
+            onPress={() => setShowImportModal(true)}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Plus size={22} color={colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
+      )}
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -134,131 +140,239 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
           </View>
         )}
 
-        {/* SECTION 1: YOUR COLLECTION */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Your Collection</Text>
-        </View>
-
-        {/* Offline Downloaded Music Special Row */}
-        <TouchableOpacity
-          style={styles.playlistRow}
-          activeOpacity={0.78}
-          delayPressIn={0}
-          onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
-        >
-          <View style={styles.downloadedIconBox}>
-            <ArrowDownCircle size={24} color={colors.primary} strokeWidth={2.4} />
-          </View>
-          <View style={styles.playlistInfo}>
-            <Text style={styles.playlistTitle}>Downloaded Music</Text>
-            <Text style={styles.playlistMeta}>
-              Offline Storage • {downloadedCount} songs
-            </Text>
-          </View>
-          {isDownloadedPinned && (
-            <View style={styles.pinButton}>
-              <Pin size={16} color={colors.primary} fill={colors.primary} />
-            </View>
-          )}
-        </TouchableOpacity>
-
-        {/* Liked Songs Special Row */}
-        <TouchableOpacity
-          style={styles.playlistRow}
-          activeOpacity={0.78}
-          delayPressIn={0}
-          onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'liked-songs' })}
-        >
-          <View style={styles.likedIconBox}>
-            <Heart size={22} color="#FFFFFF" fill="#FFFFFF" />
-          </View>
-          <View style={styles.playlistInfo}>
-            <Text style={styles.playlistTitle}>Liked Songs</Text>
-            <Text style={styles.playlistMeta}>
-              Auto-Playlist • {likedTrackIds.length} tracks
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        {/* SECTION 2: YOUR PLAYLISTS */}
-        <View style={[styles.sectionHeader, { marginTop: 20 }]}>
-          <Text style={styles.sectionTitle}>Your Playlists</Text>
-          <Text style={styles.playlistCountBadge}>{sortedPlaylists.length} playlists</Text>
-        </View>
-
-        {sortedPlaylists.length === 0 ? (
-          isOffline ? (
-            <View style={styles.emptyContainer}>
-              <WifiOff size={36} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>You're Currently Offline</Text>
-              <Text style={styles.emptySubtitle}>
-                Cloud playlists will sync automatically once an internet connection is restored.
-              </Text>
+        {isDesktop ? (
+          <View style={styles.desktopContainer}>
+            {/* Desktop Page Title */}
+            <View style={styles.desktopTopRow}>
+              <Text style={styles.desktopPageTitle}>Your Library</Text>
               <TouchableOpacity
-                style={styles.importCtaButton}
-                onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
-                delayPressIn={0}
-                activeOpacity={0.85}
-              >
-                <ArrowDownCircle size={16} color={colors.textDark} />
-                <Text style={styles.importCtaText}>Open Downloads ({downloadedCount} songs)</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.emptyContainer}>
-              <FolderHeart size={36} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>No Playlists Yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Paste any Spotify or YouTube link to import albums, playlists, or songs ad-free into Doga.
-              </Text>
-              <TouchableOpacity
-                style={styles.importCtaButton}
+                style={styles.desktopImportCta}
                 onPress={() => setShowImportModal(true)}
-                delayPressIn={0}
-                activeOpacity={0.85}
+                activeOpacity={0.8}
               >
-                <Sparkles size={16} color={colors.textDark} />
-                <Text style={styles.importCtaText}>Import Playlist</Text>
+                <Plus size={16} color="#000000" />
+                <Text style={styles.desktopImportCtaText}>Import Playlist</Text>
               </TouchableOpacity>
             </View>
-          )
-        ) : (
-          sortedPlaylists.map((pl) => {
-            const isPinned = DownloadService.isPinned(pl._id);
-            return (
-              <TouchableOpacity
-                key={pl._id}
-                style={[styles.playlistRow, isPinned && styles.pinnedRow]}
-                activeOpacity={0.78}
-                delayPressIn={0}
-                onPress={() => navigation.navigate('PlaylistDetail', { playlistId: pl._id })}
-              >
-                {pl.coverUrl ? (
-                  <Image source={{ uri: pl.coverUrl, cache: 'force-cache' as const }} style={styles.playlistImage} />
-                ) : (
-                  <View style={[styles.playlistImage, styles.fallbackImage]}>
-                    <Music size={22} color={colors.textSecondary} />
-                  </View>
-                )}
-                <View style={styles.playlistInfo}>
-                  <View style={styles.titleWithBadge}>
-                    <Text style={styles.playlistTitle} numberOfLines={1}>
-                      {pl.title}
-                    </Text>
-                  </View>
-                  <Text style={styles.playlistMeta}>
-                    {isPinned ? '📌 Pinned • ' : ''}Playlist • {pl.trackCount || pl.tracks?.length || 0} tracks
-                  </Text>
-                </View>
 
-                {isPinned && (
-                  <View style={styles.pinButton}>
-                    <Pin size={16} color={colors.primary} fill={colors.primary} />
+            {/* Desktop Collection Cards */}
+            <View style={styles.desktopCollectionGrid}>
+              {/* Liked Songs Card */}
+              <TouchableOpacity
+                style={[styles.desktopCollectionCard, styles.desktopLikedCard]}
+                activeOpacity={0.85}
+                onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'liked-songs' })}
+              >
+                <View style={styles.desktopCollectionCardContent}>
+                  <View style={styles.desktopLikedIcon}>
+                    <Heart size={26} color="#FFFFFF" fill="#FFFFFF" />
                   </View>
-                )}
+                  <View>
+                    <Text style={styles.desktopCollectionTitle}>Liked Songs</Text>
+                    <Text style={styles.desktopCollectionSub}>{likedTrackIds.length} tracks</Text>
+                  </View>
+                </View>
               </TouchableOpacity>
-            );
-          })
+
+              {/* Downloaded Music Card */}
+              <TouchableOpacity
+                style={[styles.desktopCollectionCard, styles.desktopDownloadCard]}
+                activeOpacity={0.85}
+                onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
+              >
+                <View style={styles.desktopCollectionCardContent}>
+                  <View style={styles.desktopDownloadIcon}>
+                    <ArrowDownCircle size={26} color={colors.primary} strokeWidth={2.4} />
+                  </View>
+                  <View>
+                    <Text style={styles.desktopCollectionTitle}>Downloaded Music</Text>
+                    <Text style={styles.desktopCollectionSub}>{downloadedCount} songs offline</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {/* Desktop Playlists Header */}
+            <View style={[styles.sectionHeader, { marginTop: 32, marginBottom: 16 }]}>
+              <Text style={styles.desktopSectionHeading}>Your Playlists</Text>
+              <Text style={styles.playlistCountBadge}>{sortedPlaylists.length} playlists</Text>
+            </View>
+
+            {/* Desktop Playlists Grid */}
+            {sortedPlaylists.length === 0 ? (
+              <View style={styles.desktopEmptyBox}>
+                <FolderHeart size={44} color={colors.textMuted} />
+                <Text style={styles.emptyTitle}>No Playlists Yet</Text>
+                <Text style={styles.emptySubtitle}>
+                  Import Spotify or YouTube links to start building your personal ad-free library.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.desktopPlaylistGrid}>
+                {sortedPlaylists.map((pl) => {
+                  const isPinned = DownloadService.isPinned(pl._id);
+                  return (
+                    <TouchableOpacity
+                      key={pl._id}
+                      style={styles.desktopPlaylistCard}
+                      activeOpacity={0.85}
+                      onPress={() => navigation.navigate('PlaylistDetail', { playlistId: pl._id })}
+                    >
+                      <View style={styles.desktopArtworkWrapper}>
+                        {pl.coverUrl ? (
+                          <Image source={{ uri: pl.coverUrl }} style={styles.desktopPlaylistCover} />
+                        ) : (
+                          <View style={[styles.desktopPlaylistCover, styles.fallbackImage]}>
+                            <Music size={32} color={colors.textSecondary} />
+                          </View>
+                        )}
+                        {isPinned && (
+                          <View style={styles.desktopPinBadge}>
+                            <Pin size={11} color="#000000" fill="#000000" />
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.desktopCardTitle} numberOfLines={1}>
+                        {pl.title}
+                      </Text>
+                      <Text style={styles.desktopCardSub} numberOfLines={1}>
+                        {pl.trackCount || pl.tracks?.length || 0} tracks • Playlist
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        ) : (
+          <>
+            {/* SECTION 1: YOUR COLLECTION */}
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Your Collection</Text>
+            </View>
+
+            {/* Offline Downloaded Music Special Row */}
+            <TouchableOpacity
+              style={styles.playlistRow}
+              activeOpacity={0.78}
+              delayPressIn={0}
+              onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
+            >
+              <View style={styles.downloadedIconBox}>
+                <ArrowDownCircle size={24} color={colors.primary} strokeWidth={2.4} />
+              </View>
+              <View style={styles.playlistInfo}>
+                <Text style={styles.playlistTitle}>Downloaded Music</Text>
+                <Text style={styles.playlistMeta}>
+                  Offline Storage • {downloadedCount} songs
+                </Text>
+              </View>
+              {isDownloadedPinned && (
+                <View style={styles.pinButton}>
+                  <Pin size={16} color={colors.primary} fill={colors.primary} />
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Liked Songs Special Row */}
+            <TouchableOpacity
+              style={styles.playlistRow}
+              activeOpacity={0.78}
+              delayPressIn={0}
+              onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'liked-songs' })}
+            >
+              <View style={styles.likedIconBox}>
+                <Heart size={22} color="#FFFFFF" fill="#FFFFFF" />
+              </View>
+              <View style={styles.playlistInfo}>
+                <Text style={styles.playlistTitle}>Liked Songs</Text>
+                <Text style={styles.playlistMeta}>
+                  Auto-Playlist • {likedTrackIds.length} tracks
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* SECTION 2: YOUR PLAYLISTS */}
+            <View style={[styles.sectionHeader, { marginTop: 20 }]}>
+              <Text style={styles.sectionTitle}>Your Playlists</Text>
+              <Text style={styles.playlistCountBadge}>{sortedPlaylists.length} playlists</Text>
+            </View>
+
+            {sortedPlaylists.length === 0 ? (
+              isOffline ? (
+                <View style={styles.emptyContainer}>
+                  <WifiOff size={36} color={colors.textMuted} />
+                  <Text style={styles.emptyTitle}>You're Currently Offline</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Cloud playlists will sync automatically once an internet connection is restored.
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.importCtaButton}
+                    onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
+                    delayPressIn={0}
+                    activeOpacity={0.85}
+                  >
+                    <ArrowDownCircle size={16} color={colors.textDark} />
+                    <Text style={styles.importCtaText}>Open Downloads ({downloadedCount} songs)</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.emptyContainer}>
+                  <FolderHeart size={36} color={colors.textMuted} />
+                  <Text style={styles.emptyTitle}>No Playlists Yet</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Paste any Spotify or YouTube link to import albums, playlists, or songs ad-free into Doga.
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.importCtaButton}
+                    onPress={() => setShowImportModal(true)}
+                    delayPressIn={0}
+                    activeOpacity={0.85}
+                  >
+                    <Sparkles size={16} color={colors.textDark} />
+                    <Text style={styles.importCtaText}>Import Playlist</Text>
+                  </TouchableOpacity>
+                </View>
+              )
+            ) : (
+              sortedPlaylists.map((pl) => {
+                const isPinned = DownloadService.isPinned(pl._id);
+                return (
+                  <TouchableOpacity
+                    key={pl._id}
+                    style={[styles.playlistRow, isPinned && styles.pinnedRow]}
+                    activeOpacity={0.78}
+                    delayPressIn={0}
+                    onPress={() => navigation.navigate('PlaylistDetail', { playlistId: pl._id })}
+                  >
+                    {pl.coverUrl ? (
+                      <Image source={{ uri: pl.coverUrl, cache: 'force-cache' as const }} style={styles.playlistImage} />
+                    ) : (
+                      <View style={[styles.playlistImage, styles.fallbackImage]}>
+                        <Music size={22} color={colors.textSecondary} />
+                      </View>
+                    )}
+                    <View style={styles.playlistInfo}>
+                      <View style={styles.titleWithBadge}>
+                        <Text style={styles.playlistTitle} numberOfLines={1}>
+                          {pl.title}
+                        </Text>
+                      </View>
+                      <Text style={styles.playlistMeta}>
+                        {isPinned ? '📌 Pinned • ' : ''}Playlist • {pl.trackCount || pl.tracks?.length || 0} tracks
+                      </Text>
+                    </View>
+
+                    {isPinned && (
+                      <View style={styles.pinButton}>
+                        <Pin size={16} color={colors.primary} fill={colors.primary} />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </>
         )}
       </ScrollView>
 
@@ -322,6 +436,148 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: spacing.bottomInset,
     paddingHorizontal: 16,
+  },
+  desktopScrollContent: {
+    paddingHorizontal: 32,
+    maxWidth: 1360,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 60,
+  },
+  desktopContainer: {
+    paddingTop: 24,
+  },
+  desktopTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 24,
+  },
+  desktopPageTitle: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  desktopImportCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.full,
+  },
+  desktopImportCtaText: {
+    color: '#000000',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  desktopCollectionGrid: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  desktopCollectionCard: {
+    flex: 1,
+    maxWidth: 320,
+    borderRadius: 8,
+    padding: 16,
+    height: 90,
+    justifyContent: 'center',
+  },
+  desktopLikedCard: {
+    backgroundColor: '#3E24A0',
+  },
+  desktopDownloadCard: {
+    backgroundColor: '#0D3820',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.25)',
+  },
+  desktopCollectionCardContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  desktopLikedIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 6,
+    backgroundColor: '#5A3CE0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopDownloadIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 6,
+    backgroundColor: 'rgba(29, 185, 84, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopCollectionTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  desktopCollectionSub: {
+    color: 'rgba(255, 255, 255, 0.7)',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  desktopSectionHeading: {
+    color: colors.textPrimary,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  desktopPlaylistGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 20,
+  },
+  desktopPlaylistCard: {
+    width: 180,
+    backgroundColor: '#121714',
+    borderRadius: 8,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#1C2520',
+  },
+  desktopArtworkWrapper: {
+    position: 'relative',
+    marginBottom: 10,
+  },
+  desktopPlaylistCover: {
+    width: 156,
+    height: 156,
+    borderRadius: 6,
+    backgroundColor: '#1C2520',
+  },
+  desktopPinBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: colors.primary,
+    padding: 4,
+    borderRadius: 4,
+  },
+  desktopCardTitle: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  desktopCardSub: {
+    color: colors.textMuted,
+    fontSize: 12,
+  },
+  desktopEmptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+    backgroundColor: '#101512',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#1C2520',
   },
   sectionHeader: {
     flexDirection: 'row',

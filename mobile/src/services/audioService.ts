@@ -465,6 +465,24 @@ class AudioEngine {
     }
   }
 
+  async setVolume(volume: number) {
+    const clamped = Math.max(0, Math.min(1, volume));
+    if (this.sound) {
+      try {
+        await this.sound.setVolumeAsync(clamped);
+      } catch (e) {
+        console.warn('[AudioEngine] Set volume error:', e);
+      }
+    }
+    if (this.useNativeTrackPlayer && this.isInitialized) {
+      try {
+        await TrackPlayer.setVolume(clamped);
+      } catch (e) {
+        console.warn('[AudioEngine] TrackPlayer set volume error:', e);
+      }
+    }
+  }
+
   async stop() {
     this.currentOperationId++;
     this.isPlaying = false;

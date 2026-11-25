@@ -24,6 +24,11 @@ interface PlayerState {
   likedTracks: TrackData[];
   likedSortMode: 'lifo' | 'fifo' | 'custom' | 'title';
 
+  // Volume & Audio Controls
+  volume: number;
+  isMuted: boolean;
+  prevVolume: number;
+
   // Sleep Timer
   sleepTimerType: 'duration' | 'end_of_song' | null;
   sleepTimerEndsAt: number | null;
@@ -38,6 +43,8 @@ interface PlayerState {
   seekTo: (positionMs: number) => Promise<void>;
   seekForward: (seconds?: number) => Promise<void>;
   seekBackward: (seconds?: number) => Promise<void>;
+  setVolume: (volume: number) => Promise<void>;
+  toggleMute: () => Promise<void>;
   setFullScreen: (open: boolean) => void;
   toggleLike: (trackOrId: TrackData | string) => void;
   setLikedTracks: (tracks: TrackData[]) => void;
@@ -202,6 +209,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     likedTrackIds: [],
     likedTracks: [],
     likedSortMode: 'lifo',
+    volume: 1.0,
+    isMuted: false,
+    prevVolume: 1.0,
     sleepTimerType: null,
     sleepTimerEndsAt: null,
     sleepTimerRemainingSeconds: null,
@@ -513,6 +523,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const currentPos = typeof positionMs === 'number' && !isNaN(positionMs) && isFinite(positionMs) ? positionMs : 0;
       const target = Math.max(0, currentPos - seconds * 1000);
       await seekTo(target);
+    },
+
+    setVolume: async (volume: number) => {
+      const clamped = Math.max(0, Math.min(1, volume));
+      set({ volume: clamped, isMuted: clamped === 0 });
+      await AudioService.setVolume(clamped);
+    },
+
+    toggleMute: async () => {
+      const { volume, isMuted, prevVolume, setVolume } = get();
+      if (isMuted || volume === 0) {
+        const restoreVol = prevVolume > 0 ? prevVolume : 0.8;
+        await setVolume(restoreVol);
+      } else {
+        set({ prevVolume: volume });
+        await setVolume(0);
+      }
     },
 
     setFullScreen: (open: boolean) => {

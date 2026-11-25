@@ -11,6 +11,7 @@ import {
   RefreshControl,
   StatusBar,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
@@ -25,6 +26,9 @@ import { colors, radii, spacing, typography } from '../theme/theme';
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
 
 export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && width >= 768;
+
   const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
   const [topTracks, setTopTracks] = useState<TrackData[]>([]);
   const [selectedPill, setSelectedPill] = useState('All');
@@ -173,11 +177,11 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           })}
         </ScrollView>
 
-        {/* 2-Column Shortcut Cards (PINNED PLAYLISTS GET FIRST PRIORITY) */}
-        <View style={styles.gridContainer}>
+        {/* 2 or 3-Column Shortcut Cards (PINNED PLAYLISTS GET FIRST PRIORITY) */}
+        <View style={[styles.gridContainer, isDesktop && styles.desktopGridContainer]}>
           {/* Liked Songs Tile */}
           <TouchableOpacity
-            style={styles.gridItem}
+            style={[styles.gridItem, isDesktop && styles.desktopGridItem]}
             delayPressIn={0}
             activeOpacity={0.8}
             onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'liked-songs' })}
@@ -192,7 +196,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
           {/* Downloaded Music Tile (Always accessible on Home) */}
           <TouchableOpacity
-            style={styles.gridItem}
+            style={[styles.gridItem, isDesktop && styles.desktopGridItem]}
             delayPressIn={0}
             activeOpacity={0.8}
             onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
@@ -206,12 +210,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </TouchableOpacity>
 
           {/* User & Recent Playlists (Sorted with Pinned Priority) */}
-          {sortedPlaylists.slice(0, 4).map((item) => {
+          {sortedPlaylists.slice(0, isDesktop ? 6 : 4).map((item) => {
             const isPinned = DownloadService.isPinned(item._id);
             return (
               <TouchableOpacity
                 key={item._id}
-                style={styles.gridItem}
+                style={[styles.gridItem, isDesktop && styles.desktopGridItem]}
                 delayPressIn={0}
                 activeOpacity={0.8}
                 onPress={() => navigation.navigate('PlaylistDetail', { playlistId: item._id })}
@@ -312,30 +316,32 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       <StatusBar barStyle="light-content" backgroundColor={colors.bgPrimary} />
 
       {/* STATIC TOP HEADER BAR (Always accessible, zero status bar conflict) */}
-      <View style={styles.staticHeader}>
-        <View style={styles.brandRow}>
-          <View style={styles.brandIconWrapper}>
-            <DogaLogo size={22} />
+      {!isDesktop && (
+        <View style={styles.staticHeader}>
+          <View style={styles.brandRow}>
+            <View style={styles.brandIconWrapper}>
+              <DogaLogo size={22} />
+            </View>
+            <Text style={styles.brandName}>Doga</Text>
+            <View style={styles.adFreeBadge}>
+              <Text style={styles.adFreeText}>100% AD-FREE</Text>
+            </View>
           </View>
-          <Text style={styles.brandName}>Doga</Text>
-          <View style={styles.adFreeBadge}>
-            <Text style={styles.adFreeText}>100% AD-FREE</Text>
-          </View>
-        </View>
 
-        <TouchableOpacity
-          style={styles.importButton}
-          onPress={() => setShowImportModal(true)}
-          delayPressIn={0}
-          activeOpacity={0.8}
-        >
-          <PlusCircle size={18} color={colors.primary} />
-          <Text style={styles.importButtonText}>Import</Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={styles.importButton}
+            onPress={() => setShowImportModal(true)}
+            delayPressIn={0}
+            activeOpacity={0.8}
+          >
+            <PlusCircle size={18} color={colors.primary} />
+            <Text style={styles.importButtonText}>Import</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {loadingInitial && topTracks.length === 0 ? (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}>
           <HomeSkeleton />
         </ScrollView>
       ) : (
@@ -348,7 +354,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           maxToRenderPerBatch={10}
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -486,6 +492,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 8,
   },
+  desktopGridContainer: {
+    paddingHorizontal: 24,
+    gap: 12,
+  },
   gridItem: {
     width: '48.5%',
     backgroundColor: colors.bgCard,
@@ -496,6 +506,19 @@ const styles = StyleSheet.create({
     height: 56,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
+  },
+  desktopGridItem: {
+    width: '31.8%',
+    minWidth: 200,
+    maxWidth: 380,
+    height: 60,
+  },
+  desktopScrollContent: {
+    paddingHorizontal: 28,
+    maxWidth: 1360,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 40,
   },
   gridImage: {
     width: 56,

@@ -15,6 +15,7 @@ import {
   Animated,
   Vibration,
   Dimensions,
+  useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
@@ -50,6 +51,9 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   navigation,
 }) => {
   const { playlistId } = route.params;
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && width >= 768;
+
   const [playlist, setPlaylist] = useState<PlaylistData | null>(null);
   const [loading, setLoading] = useState(true);
   const [isPinned, setIsPinned] = useState(false);
@@ -669,132 +673,244 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
   const renderHeader = () => (
     <>
-      {/* Dynamic Gradient Top Section */}
-      <LinearGradient
-        colors={colors.heroGradient}
-        style={styles.heroGradient}
-      >
-        {/* Navigation Bar */}
-        <View style={styles.navBar}>
+      {isDesktop ? (
+        <View style={styles.desktopHeroWrapper}>
           <TouchableOpacity
-            style={styles.backButton}
+            style={styles.desktopBackButton}
             onPress={() => navigation.goBack()}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            activeOpacity={0.8}
           >
-            <ChevronLeft size={26} color={colors.textPrimary} />
+            <ChevronLeft size={20} color={colors.textPrimary} />
+            <Text style={styles.desktopBackText}>Back</Text>
           </TouchableOpacity>
-        </View>
 
-        {/* Proportioned Artwork & Playlist Title Header */}
-        <View style={styles.header}>
-          {playlist?.coverUrl ? (
-            <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
-          ) : (
-            <View style={[styles.cover, styles.coverFallback]}>
-              <Music2 size={40} color={colors.textSecondary} />
+          <View style={styles.desktopHeroRow}>
+            {playlist?.coverUrl ? (
+              <Image source={{ uri: playlist.coverUrl }} style={styles.desktopCover} />
+            ) : (
+              <View style={[styles.desktopCover, styles.desktopCoverFallback]}>
+                <Music2 size={60} color={colors.textSecondary} />
+              </View>
+            )}
+
+            <View style={styles.desktopHeroDetails}>
+              <Text style={styles.desktopPlaylistTag}>PLAYLIST</Text>
+              <Text style={styles.desktopHeroTitle} numberOfLines={2}>
+                {playlist?.title}
+              </Text>
+
+              {playlist?.description ? (
+                <Text style={styles.desktopHeroDescription} numberOfLines={2}>
+                  {playlist.description}
+                </Text>
+              ) : null}
+
+              <Text style={styles.desktopHeroMeta}>
+                Doga Pure • {tracks.length} songs • 100% Ad-Free
+              </Text>
+
+              {/* Desktop Actions */}
+              <View style={styles.desktopActionRow}>
+                <TouchableOpacity
+                  style={styles.desktopPlayBtn}
+                  onPress={handlePlayAll}
+                  activeOpacity={0.85}
+                >
+                  <Play size={22} color="#000000" fill="#000000" style={{ marginLeft: 2 }} />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.desktopRoundBtn, isShuffled && styles.desktopRoundBtnActive]}
+                  onPress={handleShufflePlay}
+                >
+                  <Shuffle size={18} color={isShuffled ? colors.primary : colors.textSecondary} />
+                </TouchableOpacity>
+
+                {/* Sort Mode Pill */}
+                <TouchableOpacity
+                  style={styles.desktopSortPill}
+                  onPress={() => setSortModalVisible(true)}
+                >
+                  <ArrowUpDown size={14} color={colors.primary} />
+                  <Text style={styles.desktopSortPillText}>{getSortLabel(sortMode)}</Text>
+                </TouchableOpacity>
+
+                {/* Pin Button */}
+                <TouchableOpacity
+                  style={[styles.desktopRoundBtn, isPinned && styles.desktopRoundBtnActive]}
+                  onPress={handleTogglePin}
+                >
+                  <Pin
+                    size={17}
+                    color={isPinned ? colors.primary : colors.textSecondary}
+                    fill={isPinned ? colors.primary : 'transparent'}
+                  />
+                </TouchableOpacity>
+
+                {/* Download Playlist Button */}
+                {playlistId !== 'downloaded-tracks' && (
+                  <TouchableOpacity
+                    style={styles.desktopRoundBtn}
+                    onPress={handleDownloadPlaylist}
+                  >
+                    {isDownloading ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : allDownloaded ? (
+                      <CheckCircle2 size={18} color={colors.primary} />
+                    ) : (
+                      <ArrowDownToLine size={18} color={colors.textSecondary} />
+                    )}
+                  </TouchableOpacity>
+                )}
+
+                {/* 3-dots More Options */}
+                <TouchableOpacity
+                  style={styles.desktopRoundBtn}
+                  onPress={handlePlaylistMore}
+                >
+                  <MoreVertical size={18} color={colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
             </View>
-          )}
+          </View>
 
-          <Text style={styles.title} numberOfLines={2}>
-            {playlist?.title}
-          </Text>
-
-          {playlist?.description ? (
-            <Text style={styles.description} numberOfLines={2}>
-              {playlist.description}
-            </Text>
-          ) : null}
-
-          <View style={styles.metaBadgeRow}>
-            <Text style={styles.meta}>
-              Doga Pure • {tracks.length} songs • 100% Ad-Free
-            </Text>
+          {/* Desktop Table Header */}
+          <View style={styles.desktopTableHeader}>
+            <Text style={styles.desktopThIndex}>#</Text>
+            <Text style={styles.desktopThTitle}>TITLE</Text>
+            <Text style={styles.desktopThDuration}>DURATION / ACTIONS</Text>
           </View>
         </View>
-      </LinearGradient>
-
-      {/* Action Controls Bar */}
-      <View style={styles.actionsBar}>
-        <View style={styles.leftActions}>
-          {/* Pin Button */}
-          <TouchableOpacity
-            style={[styles.actionIcon, isPinned && styles.actionIconPinned]}
-            onPress={handleTogglePin}
-            delayPressIn={0}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+      ) : (
+        <>
+          {/* Dynamic Gradient Top Section */}
+          <LinearGradient
+            colors={colors.heroGradient}
+            style={styles.heroGradient}
           >
-            <Pin size={20} color={isPinned ? colors.primary : colors.textSecondary} fill={isPinned ? colors.primary : 'transparent'} />
-          </TouchableOpacity>
+            {/* Navigation Bar */}
+            <View style={styles.navBar}>
+              <TouchableOpacity
+                style={styles.backButton}
+                onPress={() => navigation.goBack()}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              >
+                <ChevronLeft size={26} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
 
-          {/* Download Playlist Button */}
-          {playlistId !== 'downloaded-tracks' && (
-            <TouchableOpacity
-              style={styles.actionIcon}
-              onPress={handleDownloadPlaylist}
-              delayPressIn={0}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              {isDownloading ? (
-                <View style={styles.downloadBadge}>
-                  <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
-                  <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
-                </View>
-              ) : allDownloaded ? (
-                <CheckCircle2 size={22} color={colors.primary} />
+            {/* Proportioned Artwork & Playlist Title Header */}
+            <View style={styles.header}>
+              {playlist?.coverUrl ? (
+                <Image source={{ uri: playlist.coverUrl }} style={styles.cover} />
               ) : (
-                <ArrowDownToLine size={22} color={colors.textSecondary} />
+                <View style={[styles.cover, styles.coverFallback]}>
+                  <Music2 size={40} color={colors.textSecondary} />
+                </View>
               )}
+
+              <Text style={styles.title} numberOfLines={2}>
+                {playlist?.title}
+              </Text>
+
+              {playlist?.description ? (
+                <Text style={styles.description} numberOfLines={2}>
+                  {playlist.description}
+                </Text>
+              ) : null}
+
+              <View style={styles.metaBadgeRow}>
+                <Text style={styles.meta}>
+                  Doga Pure • {tracks.length} songs • 100% Ad-Free
+                </Text>
+              </View>
+            </View>
+          </LinearGradient>
+
+          {/* Action Controls Bar */}
+          <View style={styles.actionsBar}>
+            <View style={styles.leftActions}>
+              {/* Pin Button */}
+              <TouchableOpacity
+                style={[styles.actionIcon, isPinned && styles.actionIconPinned]}
+                onPress={handleTogglePin}
+                delayPressIn={0}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              >
+                <Pin size={20} color={isPinned ? colors.primary : colors.textSecondary} fill={isPinned ? colors.primary : 'transparent'} />
+              </TouchableOpacity>
+
+              {/* Download Playlist Button */}
+              {playlistId !== 'downloaded-tracks' && (
+                <TouchableOpacity
+                  style={styles.actionIcon}
+                  onPress={handleDownloadPlaylist}
+                  delayPressIn={0}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                >
+                  {isDownloading ? (
+                    <View style={styles.downloadBadge}>
+                      <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.75 }] }} />
+                      <Text style={styles.downloadBadgeText}>{downloadProgress}</Text>
+                    </View>
+                  ) : allDownloaded ? (
+                    <CheckCircle2 size={22} color={colors.primary} />
+                  ) : (
+                    <ArrowDownToLine size={22} color={colors.textSecondary} />
+                  )}
+                </TouchableOpacity>
+              )}
+
+              {/* Shuffle Button with Active Indicator */}
+              <TouchableOpacity
+                style={[styles.actionIcon, isShuffled && styles.actionIconActive]}
+                onPress={handleShufflePlay}
+                delayPressIn={0}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              >
+                <Shuffle size={20} color={isShuffled ? colors.primary : colors.textSecondary} />
+                {isShuffled && <View style={styles.activeDot} />}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.actionIcon}
+                onPress={handlePlaylistMore}
+                delayPressIn={0}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              >
+                <MoreVertical size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Prominent Play Floating Button */}
+            <View style={styles.rightActions}>
+              <TouchableOpacity
+                style={styles.playButton}
+                onPress={handlePlayAll}
+                delayPressIn={0}
+                activeOpacity={0.88}
+              >
+                <Play size={24} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 2 }} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Sleek Sort Bar (Pill & Drag Order Hint) */}
+          <View style={styles.sortBar}>
+            <TouchableOpacity
+              style={styles.sortPill}
+              onPress={() => setSortModalVisible(true)}
+              activeOpacity={0.8}
+            >
+              <ArrowUpDown size={13} color={colors.primary} />
+              <Text style={styles.sortPillText}>{getSortLabel(sortMode)}</Text>
             </TouchableOpacity>
-          )}
-
-          {/* Shuffle Button with Active Indicator */}
-          <TouchableOpacity
-            style={[styles.actionIcon, isShuffled && styles.actionIconActive]}
-            onPress={handleShufflePlay}
-            delayPressIn={0}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Shuffle size={20} color={isShuffled ? colors.primary : colors.textSecondary} />
-            {isShuffled && <View style={styles.activeDot} />}
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionIcon}
-            onPress={handlePlaylistMore}
-            delayPressIn={0}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <MoreVertical size={20} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Prominent Play Floating Button */}
-        <View style={styles.rightActions}>
-          <TouchableOpacity
-            style={styles.playButton}
-            onPress={handlePlayAll}
-            delayPressIn={0}
-            activeOpacity={0.88}
-          >
-            <Play size={24} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 2 }} />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Sleek Sort Bar (Pill & Drag Order Hint) */}
-      <View style={styles.sortBar}>
-        <TouchableOpacity
-          style={styles.sortPill}
-          onPress={() => setSortModalVisible(true)}
-          activeOpacity={0.8}
-        >
-          <ArrowUpDown size={13} color={colors.primary} />
-          <Text style={styles.sortPillText}>{getSortLabel(sortMode)}</Text>
-        </TouchableOpacity>
-        <Text style={styles.sortSubText}>
-          {sortMode === 'custom' ? 'Drag = to reorder' : 'Tap to change order'}
-        </Text>
-      </View>
+            <Text style={styles.sortSubText}>
+              {sortMode === 'custom' ? 'Drag = to reorder' : 'Tap to change order'}
+            </Text>
+          </View>
+        </>
+      )}
     </>
   );
 
@@ -844,7 +960,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         maxToRenderPerBatch={8}
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android' && draggingIndex === null}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopListContent]}
         showsVerticalScrollIndicator={false}
       />
 
@@ -945,6 +1061,162 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: spacing.bottomInset,
+  },
+  desktopListContent: {
+    paddingHorizontal: 32,
+    maxWidth: 1360,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 60,
+  },
+  desktopHeroWrapper: {
+    paddingTop: 24,
+    paddingBottom: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: '#17201B',
+    marginBottom: 12,
+  },
+  desktopBackButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 18,
+    alignSelf: 'flex-start',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  desktopBackText: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  desktopHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 28,
+  },
+  desktopCover: {
+    width: 200,
+    height: 200,
+    borderRadius: 8,
+    backgroundColor: '#1E2521',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.5,
+    shadowRadius: 16,
+  },
+  desktopCoverFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopHeroDetails: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  desktopPlaylistTag: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    marginBottom: 6,
+  },
+  desktopHeroTitle: {
+    color: '#FFFFFF',
+    fontSize: 36,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    marginBottom: 8,
+  },
+  desktopHeroDescription: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 8,
+  },
+  desktopHeroMeta: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 16,
+  },
+  desktopActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  desktopPlayBtn: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+  },
+  desktopRoundBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopRoundBtnActive: {
+    backgroundColor: 'rgba(29, 185, 84, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.35)',
+  },
+  desktopSortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  desktopSortPillText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  desktopTableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#17201B',
+    marginTop: 20,
+  },
+  desktopThIndex: {
+    width: 44,
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  desktopThTitle: {
+    flex: 1,
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  desktopThDuration: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    textAlign: 'right',
+    paddingRight: 16,
   },
   heroGradient: {
     paddingBottom: 14,

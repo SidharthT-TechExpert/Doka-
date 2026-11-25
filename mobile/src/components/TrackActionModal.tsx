@@ -37,6 +37,7 @@ import {
 } from 'lucide-react-native';
 import { TrackData, MusicApi, PlaylistData } from '../api/client';
 import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
+import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
 import { useOrientation } from '../services/orientationService';
 import { colors, radii, spacing, typography } from '../theme/theme';
@@ -76,6 +77,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
   } = usePlayerStore();
 
   const { orientationMode, setOrientation } = useOrientation();
+  const initialView = useModalStore((s) => s.initialView);
   const [currentView, setCurrentView] = useState<ModalView>('main');
   const [customMinutes, setCustomMinutes] = useState(45);
   const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
@@ -93,11 +95,11 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
   // Reset view when opened
   useEffect(() => {
     if (visible) {
-      setCurrentView('main');
+      setCurrentView((initialView as ModalView) || 'main');
       setFeedbackMessage(null);
       setImgErr(false);
     }
-  }, [visible, track]);
+  }, [visible, track, initialView]);
 
   // Load playlists when playlist view is opened
   useEffect(() => {

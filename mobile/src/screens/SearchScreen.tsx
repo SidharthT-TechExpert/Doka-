@@ -11,6 +11,7 @@ import {
   FlatList,
   Platform,
   Keyboard,
+  useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MusicApi, TrackData } from '../api/client';
@@ -30,6 +31,9 @@ const CATEGORIES = [
 ];
 
 export const SearchScreen: React.FC = () => {
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && width >= 768;
+
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<TrackData[]>([]);
   const [loading, setLoading] = useState(false);
@@ -105,7 +109,7 @@ export const SearchScreen: React.FC = () => {
                 key={cat.name}
                 activeOpacity={0.8}
                 delayPressIn={0}
-                style={styles.categoryCardWrapper}
+                style={[styles.categoryCardWrapper, isDesktop && styles.desktopCategoryCardWrapper]}
                 onPress={() => handleCategoryPress(cat.name)}
               >
                 <LinearGradient
@@ -184,7 +188,7 @@ export const SearchScreen: React.FC = () => {
         maxToRenderPerBatch={10}
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android'}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       />
@@ -266,6 +270,17 @@ const styles = StyleSheet.create({
     width: '48%',
     borderRadius: radii.md,
     overflow: 'hidden',
+  },
+  desktopCategoryCardWrapper: {
+    width: '23.5%',
+    minWidth: 160,
+  },
+  desktopScrollContent: {
+    paddingHorizontal: 28,
+    maxWidth: 1360,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 60,
   },
   categoryCard: {
     height: 90,

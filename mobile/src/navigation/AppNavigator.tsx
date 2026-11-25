@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, Platform, Keyboard } from 'react-native';
+import React, { useEffect, useState, useRef } from 'react';
+import { View, StyleSheet, Platform, Keyboard, useWindowDimensions } from 'react-native';
 import {
   createBottomTabNavigator,
   BottomTabBar,
@@ -13,6 +13,7 @@ import { LibraryScreen } from '../screens/LibraryScreen';
 import { PlaylistDetailScreen } from '../screens/PlaylistDetailScreen';
 import { MiniPlayer } from '../components/MiniPlayer';
 import { FullScreenPlayer } from '../components/FullScreenPlayer';
+import { DesktopShell } from '../components/desktop/DesktopShell';
 import { TrackActionModal } from '../components/TrackActionModal';
 import { useModalStore } from '../store/modalStore';
 import { Home, Search, Library } from 'lucide-react-native';
@@ -71,6 +72,8 @@ function LibraryStackNavigator() {
 }
 
 function CustomTabBar(props: BottomTabBarProps) {
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && width >= 768;
   const [isKeyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -88,7 +91,8 @@ function CustomTabBar(props: BottomTabBarProps) {
     };
   }, []);
 
-  if (isKeyboardVisible) {
+  // Hide mobile bottom tab bar and floating mini player completely on desktop
+  if (isDesktop || isKeyboardVisible) {
     return null;
   }
 
@@ -160,6 +164,12 @@ function TabNavigator() {
 }
 
 export const AppNavigator: React.FC = () => {
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && width >= 768;
+  const [currentRoute, setCurrentRoute] = useState('Home');
+  const [currentPlaylistId, setCurrentPlaylistId] = useState<string | undefined>(undefined);
+  const navigationRef = useRef<any>(null);
+
   const {
     isTrackModalVisible,
     selectedTrack,
@@ -174,10 +184,33 @@ export const AppNavigator: React.FC = () => {
     NotificationService.dismiss().catch(() => {});
   }, []);
 
+  const handleStateChange = () => {
+    if (navigationRef.current) {
+      const route = navigationRef.current.getCurrentRoute();
+      if (route) {
+        setCurrentRoute(route.name);
+        setCurrentPlaylistId(route.params?.playlistId);
+      }
+    }
+  };
+
   return (
     <View style={styles.container}>
-      <NavigationContainer theme={dokaDarkTheme}>
-        <TabNavigator />
+      <NavigationContainer
+        ref={navigationRef}
+        theme={dokaDarkTheme}
+        onStateChange={handleStateChange}
+      >
+        {isDesktop ? (
+          <DesktopShell
+            activeRoute={currentRoute}
+            activePlaylistId={currentPlaylistId}
+          >
+            <TabNavigator />
+          </DesktopShell>
+        ) : (
+          <TabNavigator />
+        )}
         {/* Full-Screen Modal Player */}
         <FullScreenPlayer />
         {/* Shared Global Track Action & Sleep Timer Modal */}
