@@ -7,6 +7,7 @@ import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { buildCorsOptions } from './common/utils/cors.util';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -24,12 +25,8 @@ async function bootstrap() {
   app.use(json({ limit: '1mb' }));
   app.use(urlencoded({ extended: true, limit: '1mb' }));
 
-  // 3. CORS Configuration
-  app.enableCors({
-    origin: '*',
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
-  });
+  // 3. Strict CORS Configuration (explicit allowlist + project previews, no wildcard *)
+  app.enableCors(buildCorsOptions());
 
   // 4. Global Security Exception Filter (Prevents leaking stack traces / database secrets)
   app.useGlobalFilters(new AllExceptionsFilter());

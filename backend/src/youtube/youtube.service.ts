@@ -5,6 +5,7 @@ import { Innertube, ClientType, Platform, Utils } from 'youtubei.js';
 import { Response, Request } from 'express';
 import axios from 'axios';
 import { RedisService } from '../redis/redis.service';
+import { applyProxyCorsHeaders } from '../common/utils/cors.util';
 
 export interface AudioStreamResult {
   url: string;
@@ -722,7 +723,7 @@ export class YoutubeService implements OnModuleInit {
 
       // Direct CDN URL: Redirect with HTTP 302 for instant gigabit Akamai streaming
       if (streamInfo.url.includes('saavncdn.com')) {
-        res.setHeader('Access-Control-Allow-Origin', '*');
+        applyProxyCorsHeaders(req, res);
         res.setHeader('Cache-Control', 'public, max-age=86400');
         return res.redirect(302, streamInfo.url);
       }
@@ -773,7 +774,7 @@ export class YoutubeService implements OnModuleInit {
       res.setHeader('Content-Length', contentLength.toString());
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      applyProxyCorsHeaders(req, res);
 
       const arrayBuf = await upstream.arrayBuffer();
       res.end(Buffer.from(arrayBuf));

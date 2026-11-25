@@ -12,7 +12,7 @@ export class AppController {
       version: '1.0.0',
       status: 'online',
       documentation: '/api/docs',
-      frontend: 'https://doka.sidhartht.online',
+      frontend: 'https://doga.sidhartht.online',
       endpoints: {
         search: '/api/youtube/search?q={query}',
         stream: '/api/youtube/stream/{videoId}',
