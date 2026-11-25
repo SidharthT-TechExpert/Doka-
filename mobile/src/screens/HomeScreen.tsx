@@ -12,6 +12,7 @@ import {
   StatusBar,
   Platform,
   useWindowDimensions,
+  Linking,
 } from 'react-native';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
@@ -20,10 +21,11 @@ import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { DogaLogo } from '../components/DogaLogo';
-import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart, Pin, ArrowDownCircle, WifiOff, RefreshCw } from 'lucide-react-native';
+import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart, Pin, ArrowDownCircle, WifiOff, RefreshCw, Smartphone, Download } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
+const APK_DOWNLOAD_URL = 'https://expo.dev/artifacts/eas/VHja3uZQbiafyAp9gd2KqfoII0WjTbK4NI3EVchfxQ0.apk';
 
 export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { width } = useWindowDimensions();
@@ -236,6 +238,29 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             );
           })}
         </View>
+
+        {/* APK Download Banner (Desktop only) */}
+        {isDesktop && (
+          <TouchableOpacity
+            style={styles.apkDownloadBanner}
+            onPress={() => Linking.openURL(APK_DOWNLOAD_URL)}
+            activeOpacity={0.88}
+          >
+            <View style={styles.apkBannerLeft}>
+              <View style={styles.apkBannerIcon}>
+                <Smartphone size={22} color="#FFFFFF" />
+              </View>
+              <View style={styles.apkBannerText}>
+                <Text style={styles.apkBannerTitle}>Get Doga on Android</Text>
+                <Text style={styles.apkBannerSub}>Download the free APK — 100% offline playback, no ads</Text>
+              </View>
+            </View>
+            <View style={styles.apkBannerBtn}>
+              <Download size={15} color="#000000" />
+              <Text style={styles.apkBannerBtnText}>Download APK</Text>
+            </View>
+          </TouchableOpacity>
+        )}
 
         {/* Horizontal Carousel: Trending & Quick Picks */}
         {topTracks.length > 0 && (
@@ -667,5 +692,66 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
     fontWeight: '400',
+  },
+  apkDownloadBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(29, 185, 84, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.25)',
+    borderRadius: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    marginTop: 20,
+    marginHorizontal: 0,
+  },
+  apkBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    flex: 1,
+  },
+  apkBannerIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+  },
+  apkBannerText: {
+    flex: 1,
+  },
+  apkBannerTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    marginBottom: 3,
+  },
+  apkBannerSub: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  apkBannerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: colors.primary,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    marginLeft: 16,
+  },
+  apkBannerBtnText: {
+    color: '#000000',
+    fontSize: 13,
+    fontWeight: '800',
   },
 });

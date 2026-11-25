@@ -5,7 +5,9 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
+  Linking,
   Platform,
+  Image,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { DogaLogo } from '../DogaLogo';
@@ -21,8 +23,13 @@ import {
   ArrowDownCircle,
   Pin,
   Music,
+  Smartphone,
+  Download,
+  ChevronRight,
 } from 'lucide-react-native';
 import { colors, radii, typography } from '../../theme/theme';
+
+const APK_URL = 'https://expo.dev/artifacts/eas/VHja3uZQbiafyAp9gd2KqfoII0WjTbK4NI3EVchfxQ0.apk';
 
 interface DesktopSidebarProps {
   activeRoute?: string;
@@ -210,6 +217,27 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           );
         })}
       </ScrollView>
+
+      {/* ── Android App Download Banner ── */}
+      <View style={styles.divider} />
+      <TouchableOpacity
+        style={styles.apkBanner}
+        onPress={() => Linking.openURL(APK_URL)}
+        activeOpacity={0.85}
+      >
+        <View style={styles.apkBannerLeft}>
+          <View style={styles.apkIconBox}>
+            <Smartphone size={18} color={colors.primary} />
+          </View>
+          <View style={styles.apkTextCol}>
+            <Text style={styles.apkTitle}>Get Android App</Text>
+            <Text style={styles.apkSub}>Download free APK · v1.0</Text>
+          </View>
+        </View>
+        <View style={styles.apkArrow}>
+          <Download size={15} color={colors.primary} />
+        </View>
+      </TouchableOpacity>
     </View>
   );
 };
@@ -218,11 +246,11 @@ const styles = StyleSheet.create({
   sidebar: {
     width: 256,
     height: '100%',
-    backgroundColor: '#080B09',
+    backgroundColor: '#050807',
     borderRightWidth: 1,
-    borderRightColor: '#17201B',
+    borderRightColor: '#141D17',
     paddingTop: 20,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     display: 'flex',
     flexDirection: 'column',
   },
@@ -408,5 +436,50 @@ const styles = StyleSheet.create({
   playlistTracksCount: {
     color: colors.textMuted,
     fontSize: 11,
+  },
+  apkBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(29, 185, 84, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.22)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginTop: 10,
+    marginBottom: 16,
+  },
+  apkBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  apkIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(29, 185, 84, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.25)',
+  },
+  apkTextCol: {
+    flex: 1,
+  },
+  apkTitle: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 1,
+  },
+  apkSub: {
+    color: colors.textMuted,
+    fontSize: 10,
+  },
+  apkArrow: {
+    marginLeft: 6,
   },
 });

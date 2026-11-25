@@ -116,7 +116,7 @@ export const SearchScreen: React.FC = () => {
                   colors={cat.colors as [string, string]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
-                  style={styles.categoryCard}
+                  style={[styles.categoryCard, isDesktop && styles.desktopCategoryCard]}
                 >
                   <Text style={styles.categoryName}>{cat.name}</Text>
                 </LinearGradient>
@@ -286,6 +286,11 @@ const styles = StyleSheet.create({
     height: 90,
     padding: 14,
     justifyContent: 'flex-start',
+  },
+  desktopCategoryCard: {
+    height: 108,
+    padding: 16,
+    justifyContent: 'flex-end',
   },
   categoryName: {
     color: colors.textPrimary,
