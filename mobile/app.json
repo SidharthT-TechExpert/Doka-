@@ -39,15 +39,15 @@
     },
     "extra": {
       "eas": {
-        "projectId": "135d9cf8-fc6c-47d8-af4a-4e50680dcdce"
+        "projectId": "e8e1ceb7-631d-4314-ab6b-1644bd3a8d03"
       }
     },
-    "owner": "sidhartht23",
+    "owner": "sidhartht23s-team",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/135d9cf8-fc6c-47d8-af4a-4e50680dcdce",
+      "url": "https://u.expo.dev/e8e1ceb7-631d-4314-ab6b-1644bd3a8d03",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 5000
     },

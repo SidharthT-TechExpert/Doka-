@@ -86,9 +86,9 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
         }).start();
 
         if (!__DEV__ && Updates.isEnabled) {
-          // Fast timeout of 1800ms for swift app startup while retaining reliable OTA checks
+          // Generous timeout of 6000ms so cellular / mobile data reliably completes OTA check
           const timeoutPromise = new Promise<{ timeout: boolean }>((resolve) =>
-            setTimeout(() => resolve({ timeout: true }), 1800)
+            setTimeout(() => resolve({ timeout: true }), 6000)
           );
 
           const checkPromise = (async () => {
@@ -100,8 +100,8 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
 
           if (!result.timeout && 'update' in result && result.update?.isAvailable) {
             if (isMounted) {
-              setStatusMessage('Downloading new update...');
-              setSubMessage('Installing improvements & visual enhancements');
+              setStatusMessage('Downloading latest version...');
+              setSubMessage('Installing new features and fixes');
             }
 
             Animated.timing(progressAnim, {
@@ -127,6 +127,9 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
               await Updates.reloadAsync();
               return;
             }
+          } else if (result.timeout) {
+            // If timed out due to slow network, continue fetching in the background!
+            Updates.fetchUpdateAsync().catch(() => {});
           }
         }
       } catch (err: any) {
