@@ -276,36 +276,78 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
 
-        // Tier 1: Verified High-Speed CDN Stream (with low-bandwidth fast-buffer fallback)
+        // Tier 1: Verified High-Speed CDN Stream (with multi-tier fallback & smart matcher)
+        let streamInfo: { url: string; bitrate?: number; duration?: number } | null = null;
         try {
           if (requestId !== activePlaybackRequestId) return;
-          const streamInfo = await MusicApi.getStreamUrl(trackId, track.duration);
-          if (streamInfo?.url) {
+          streamInfo = await MusicApi.getStreamUrl(trackId, track.duration);
+        } catch (streamWithDurErr) {
+          console.warn('[Player] Backend stream resolution with duration failed, retrying without duration:', streamWithDurErr);
+        }
+
+        // Tier 1b: Retry without duration restriction (handles YouTube teasers / clips)
+        if (!streamInfo?.url) {
+          try {
             if (requestId !== activePlaybackRequestId) return;
-            console.log('[Player] Playing verified backend CDN stream:', streamInfo.url);
-            try {
-              await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode);
+            streamInfo = await MusicApi.getStreamUrl(trackId);
+          } catch (streamNoDurErr) {
+            console.warn('[Player] Backend stream resolution without duration failed:', streamNoDurErr);
+          }
+        }
+
+        // Tier 1c: Smart Matcher for video edits, promos, teasers
+        // If trackId was a short promo or custom edit, extract clean song title and resolve official audio track
+        if (!streamInfo?.url && track.title) {
+          try {
+            if (requestId !== activePlaybackRequestId) return;
+            const cleanTitle = track.title.split(/\||\s*[\u2013\u2014-]\s*|:\s*|•/)[0].trim();
+            if (cleanTitle && cleanTitle.length >= 2) {
+              console.log(`[Player] Attempting smart match for "${cleanTitle}"...`);
+              const searchResults = await MusicApi.search(cleanTitle);
+              if (searchResults && searchResults.length > 0) {
+                const normClean = cleanTitle.toLowerCase();
+                const matched = searchResults.find(
+                  (t) =>
+                    (t.youtubeId || (t as any).id) !== trackId &&
+                    (t.title || '').toLowerCase().includes(normClean),
+                );
+                if (matched) {
+                  const altId = matched.youtubeId || (matched as any).id;
+                  if (altId) {
+                    console.log(`[Player] Smart match found official track ${altId} (${matched.title})`);
+                    streamInfo = await MusicApi.getStreamUrl(altId);
+                  }
+                }
+              }
+            }
+          } catch (smartErr) {
+            console.warn('[Player] Smart match fallback error:', smartErr);
+          }
+        }
+
+        if (streamInfo?.url) {
+          if (requestId !== activePlaybackRequestId) return;
+          console.log('[Player] Playing verified backend CDN stream:', streamInfo.url);
+          try {
+            await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode);
+            if (requestId !== activePlaybackRequestId) return;
+            set({ isPlaying: true, isLoading: false });
+            MusicApi.logPlay(trackId);
+            prefetchNextTrack(queue, trackId);
+            return;
+          } catch (play320Err) {
+            // Low internet fallback: try 160kbps stream which buffers twice as fast!
+            const lowBandwidthUrl = streamInfo.url.replace('_320.mp4', '_160.mp4').replace('_320.m4a', '_160.m4a');
+            if (lowBandwidthUrl !== streamInfo.url) {
+              console.log('[Player] Falling back to low-bandwidth 160kbps stream:', lowBandwidthUrl);
+              await AudioService.playStream(lowBandwidthUrl, track, upcomingTrack, state.repeatMode);
               if (requestId !== activePlaybackRequestId) return;
               set({ isPlaying: true, isLoading: false });
               MusicApi.logPlay(trackId);
               prefetchNextTrack(queue, trackId);
               return;
-            } catch (play320Err) {
-              // Low internet fallback: try 160kbps stream which buffers twice as fast!
-              const lowBandwidthUrl = streamInfo.url.replace('_320.mp4', '_160.mp4').replace('_320.m4a', '_160.m4a');
-              if (lowBandwidthUrl !== streamInfo.url) {
-                console.log('[Player] Falling back to low-bandwidth 160kbps stream:', lowBandwidthUrl);
-                await AudioService.playStream(lowBandwidthUrl, track, upcomingTrack, state.repeatMode);
-                if (requestId !== activePlaybackRequestId) return;
-                set({ isPlaying: true, isLoading: false });
-                MusicApi.logPlay(trackId);
-                prefetchNextTrack(queue, trackId);
-                return;
-              }
             }
           }
-        } catch (streamErr) {
-          console.warn('[Player] Backend stream resolution skipped/failed, attempting client direct resolution:', streamErr);
         }
 
         // Tier 2: Client Direct Resolution (100% authentic original YouTube audio directly on device, zero bot block on mobile IP)
@@ -362,15 +404,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     togglePlayPause: async () => {
-      const { isPlaying, currentTrack } = get();
+      const { isPlaying, currentTrack, playTrack } = get();
       if (!currentTrack) return;
 
       if (isPlaying) {
         await AudioService.pause();
         set({ isPlaying: false });
       } else {
-        await AudioService.resume();
-        set({ isPlaying: true });
+        try {
+          await AudioService.resume();
+          set({ isPlaying: true });
+        } catch {
+          // If resuming failed because stream wasn't loaded into native player, trigger playTrack!
+          await playTrack(currentTrack);
+        }
       }
     },
 

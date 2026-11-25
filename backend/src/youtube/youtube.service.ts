@@ -110,10 +110,6 @@ export class YoutubeService implements OnModuleInit {
     'zee tamil': 'tamil',
     'kalaignar tv': 'tamil',
     'jaya tv': 'tamil',
-    'divo music': 'tamil',
-    'divo': 'tamil',
-    'think music': 'tamil',
-    'think music india': 'tamil',
     'gemini tv': 'telugu',
     'sun gemini': 'telugu',
     'star maa': 'telugu',
@@ -123,7 +119,6 @@ export class YoutubeService implements OnModuleInit {
     'sun surya': 'malayalam',
     'asianet': 'malayalam',
     'zee keralam': 'malayalam',
-    'muzik247': 'malayalam',
     'udaya tv': 'kannada',
     'sun udaya': 'kannada',
     'zee kannada': 'kannada',
@@ -157,7 +152,7 @@ export class YoutubeService implements OnModuleInit {
     // 1. Duration Guard: If target duration is known, candidate must match within sensible bounds.
     if (targetDuration && targetDuration > 0 && candidateDuration && candidateDuration > 0) {
       const diff = targetDuration - candidateDuration;
-      if (diff > 95 || diff < -65) {
+      if (diff > 95 || diff < -120) {
         return false;
       }
     }
@@ -180,7 +175,15 @@ export class YoutubeService implements OnModuleInit {
     } else if (inferredLang && candidateLanguage) {
       const candLang = candidateLanguage.toLowerCase().trim();
       if (candLang !== inferredLang) {
-        return false;
+        // If movie/album or song title matches, do not reject based on channel category
+        const candAlbumClean = this.cleanText(candidateAlbum || '');
+        const targetClean = this.cleanText(targetTitle);
+        const hasAlbumOverlap = candAlbumClean && candAlbumClean.split(' ').some((w) => w.length > 3 && targetClean.includes(w));
+        const candTitleClean = this.normalizeSongText(candidateTitle);
+        const isExactTitle = candTitleClean && targetClean.includes(candTitleClean);
+        if (!hasAlbumOverlap && !isExactTitle) {
+          return false;
+        }
       }
     }
 
@@ -578,7 +581,7 @@ export class YoutubeService implements OnModuleInit {
                 }
                 if (targetDuration && targetDuration > 0) {
                   const diff = targetDuration - duration;
-                  if (diff > 95 || diff < -65) {
+                  if (diff > 95 || diff < -120) {
                     continue;
                   }
                 }
