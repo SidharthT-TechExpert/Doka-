@@ -17,6 +17,7 @@ import { DesktopShell } from '../components/desktop/DesktopShell';
 import { TrackActionModal } from '../components/TrackActionModal';
 import { useModalStore } from '../store/modalStore';
 import { usePlayerStore } from '../store/playerStore';
+import { formatDocumentTitleForTrack } from '../services/webMediaSession';
 import { Home, Search, Library } from 'lucide-react-native';
 import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
@@ -216,6 +217,9 @@ export const AppNavigator: React.FC = () => {
         ref={navigationRef}
         theme={dokaDarkTheme}
         onStateChange={handleStateChange}
+        documentTitle={{
+          formatter: () => formatDocumentTitleForTrack(usePlayerStore.getState().currentTrack),
+        }}
       >
         {isDesktop ? (
           <DesktopShell

@@ -120,7 +120,7 @@ const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
   useEffect(() => {
     setImgErrLevel(0);
   }, [tId]);
-  
+
   // Silky smooth displacement animation with native cubic easing (matches YouTube Music)
   const shiftAnim = React.useRef(new Animated.Value(0)).current;
 
@@ -308,8 +308,8 @@ export const FullScreenPlayer: React.FC = () => {
   const artworkSize = isDesktopWeb
     ? Math.min(Math.max(windowHeight - 330, 240), 380)
     : isLandscape
-    ? Math.min(Math.max(windowHeight - 120, 180), Math.floor(windowWidth * 0.38))
-    : Math.min(windowWidth - 64, windowHeight < 750 ? 270 : 320);
+      ? Math.min(Math.max(windowHeight - 120, 180), Math.floor(windowWidth * 0.38))
+      : Math.min(windowWidth - 64, windowHeight < 750 ? 270 : 320);
 
   const {
     isTrackModalVisible,
@@ -437,7 +437,7 @@ export const FullScreenPlayer: React.FC = () => {
       setDragTargetIdx(newHover);
       try {
         Vibration.vibrate(14);
-      } catch {}
+      } catch { }
     }
   }, []);
 
@@ -481,7 +481,7 @@ export const FullScreenPlayer: React.FC = () => {
         if (gesture.dy > 50 || gesture.vy > 0.45) {
           try {
             Vibration.vibrate(20);
-          } catch {}
+          } catch { }
           setFullScreen(false);
         }
       },
@@ -500,7 +500,7 @@ export const FullScreenPlayer: React.FC = () => {
       onPanResponderGrant: () => {
         try {
           Vibration.vibrate(25);
-        } catch {}
+        } catch { }
         setScrollEnabled(false);
         dragStartQueueIdxRef.current = idx;
         currentHoverQueueIdxRef.current = idx;
@@ -543,7 +543,7 @@ export const FullScreenPlayer: React.FC = () => {
             queuePanRespondersRef.current = {};
             try {
               Vibration.vibrate(20);
-            } catch {}
+            } catch { }
             usePlayerStore.getState().reorderUpcomingTrackRange(fromIdx, toIdx);
           });
         } else {
@@ -665,7 +665,7 @@ export const FullScreenPlayer: React.FC = () => {
       <QueueTrackRow
         track={currentTrack}
         isActive={true}
-        onPress={() => {}}
+        onPress={() => { }}
         onMorePress={() => handleOpenTrackModal(currentTrack, 'queue')}
       />
 
@@ -685,7 +685,7 @@ export const FullScreenPlayer: React.FC = () => {
             index={idx + 1}
             itemIndex={idx}
             track={t}
-            onPress={() => playTrack(t, queue)}
+            onPress={() => playTrack(t)}
             onMorePress={() => handleOpenTrackModal(t, 'queue')}
             canReorder={true}
             isDragging={draggingQueueIdx === idx}
@@ -947,7 +947,7 @@ export const FullScreenPlayer: React.FC = () => {
                   onPress={async () => {
                     try {
                       Vibration.vibrate(20);
-                    } catch {}
+                    } catch { }
                     await toggleOrientation();
                   }}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
@@ -1109,8 +1109,8 @@ export const FullScreenPlayer: React.FC = () => {
                 {desktopRightTab === 'queue'
                   ? renderQueuePanel()
                   : desktopRightTab === 'similar'
-                  ? renderSimilarPanel()
-                  : renderLyricsPanel()}
+                    ? renderSimilarPanel()
+                    : renderLyricsPanel()}
               </View>
             </View>
           ) : (
@@ -1119,360 +1119,360 @@ export const FullScreenPlayer: React.FC = () => {
               {/* TAB 1: MAIN SONG PLAYER VIEW */}
               {activeTab === 'song' ? (
                 isLandscape ? (
-              <View style={styles.landscapeSongContainer}>
-                {/* Left Column: Artwork + Song Metadata + Like */}
-                <View style={styles.landscapeLeftCol}>
-                  <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize, marginTop: 0 }]}>
-                    {artworkUri ? (
-                      <Image
-                        key={`main-ls-${trackId}-${artworkUri}`}
-                        source={{ uri: artworkUri }}
-                        style={[styles.artwork, cropHeroBars && { transform: [{ scale: 1.34 }] }]}
-                        resizeMode="cover"
-                        onError={() => {
-                          setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
-                        }}
-                      />
-                    ) : (
-                      <LinearGradient
-                        colors={['#1E2C22', '#111713', '#080A09']}
-                        style={[styles.artwork, styles.artworkFallback]}
-                      >
-                        <Music2 size={48} color={colors.primary} />
-                        <Text style={styles.artworkFallbackTitle} numberOfLines={1}>
-                          {currentTrack.title}
-                        </Text>
-                        <Text style={styles.artworkFallbackArtist} numberOfLines={1}>
-                          {currentTrack.artist || 'Doga Music'}
-                        </Text>
-                      </LinearGradient>
-                    )}
-                  </View>
+                  <View style={styles.landscapeSongContainer}>
+                    {/* Left Column: Artwork + Song Metadata + Like */}
+                    <View style={styles.landscapeLeftCol}>
+                      <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize, marginTop: 0 }]}>
+                        {artworkUri ? (
+                          <Image
+                            key={`main-ls-${trackId}-${artworkUri}`}
+                            source={{ uri: artworkUri }}
+                            style={[styles.artwork, cropHeroBars && { transform: [{ scale: 1.34 }] }]}
+                            resizeMode="cover"
+                            onError={() => {
+                              setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
+                            }}
+                          />
+                        ) : (
+                          <LinearGradient
+                            colors={['#1E2C22', '#111713', '#080A09']}
+                            style={[styles.artwork, styles.artworkFallback]}
+                          >
+                            <Music2 size={48} color={colors.primary} />
+                            <Text style={styles.artworkFallbackTitle} numberOfLines={1}>
+                              {currentTrack.title}
+                            </Text>
+                            <Text style={styles.artworkFallbackArtist} numberOfLines={1}>
+                              {currentTrack.artist || 'Doga Music'}
+                            </Text>
+                          </LinearGradient>
+                        )}
+                      </View>
 
-                  <View style={styles.landscapeMetaBox}>
-                    <View style={{ flex: 1, marginRight: 8 }}>
-                      <Text style={styles.title} numberOfLines={1}>
-                        {currentTrack.title}
-                      </Text>
-                      <View style={styles.artistRow}>
-                        <Text style={styles.artist} numberOfLines={1}>
-                          {currentTrack.artist || 'Doga Pure Audio'}
-                        </Text>
-                        <View style={styles.qualityBadge}>
-                          <Text style={styles.qualityText}>320K HQ</Text>
+                      <View style={styles.landscapeMetaBox}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.title} numberOfLines={1}>
+                            {currentTrack.title}
+                          </Text>
+                          <View style={styles.artistRow}>
+                            <Text style={styles.artist} numberOfLines={1}>
+                              {currentTrack.artist || 'Doga Pure Audio'}
+                            </Text>
+                            <View style={styles.qualityBadge}>
+                              <Text style={styles.qualityText}>320K HQ</Text>
+                            </View>
+                          </View>
                         </View>
+
+                        <TouchableOpacity
+                          onPress={() => toggleLike(trackId)}
+                          style={styles.heartButton}
+                          hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                        >
+                          <Heart
+                            size={24}
+                            color={isLiked ? colors.primary : colors.textSecondary}
+                            fill={isLiked ? colors.primary : 'transparent'}
+                          />
+                        </TouchableOpacity>
                       </View>
                     </View>
 
-                    <TouchableOpacity
-                      onPress={() => toggleLike(trackId)}
-                      style={styles.heartButton}
-                      hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                    >
-                      <Heart
-                        size={24}
-                        color={isLiked ? colors.primary : colors.textSecondary}
-                        fill={isLiked ? colors.primary : 'transparent'}
-                      />
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                    {/* Right Column: Scrubber + Controls + Extra Actions */}
+                    <View style={styles.landscapeRightCol}>
+                      {/* Scrubber / Slider */}
+                      <View style={[styles.sliderContainer, { width: '100%', marginTop: 0 }]}>
+                        <Slider
+                          style={styles.slider}
+                          value={displayPosition}
+                          minimumValue={0}
+                          maximumValue={durationMs > 0 && !isNaN(durationMs) && isFinite(durationMs) ? durationMs : 1}
+                          minimumTrackTintColor={colors.primary}
+                          maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
+                          thumbTintColor={colors.textPrimary}
+                          onSlidingStart={() => setIsDragging(true)}
+                          onValueChange={(val) => {
+                            setIsDragging(true);
+                            setDragValue(val);
+                          }}
+                          onSlidingComplete={async (val) => {
+                            if (isDragging) {
+                              setIsDragging(false);
+                              await seekTo(val);
+                            }
+                          }}
+                        />
+                        <View style={styles.timeRow}>
+                          <Text style={styles.timeText}>{formatTime(displayPosition)}</Text>
+                          <Text style={styles.timeText}>{formatTime(durationMs)}</Text>
+                        </View>
+                      </View>
 
-                {/* Right Column: Scrubber + Controls + Extra Actions */}
-                <View style={styles.landscapeRightCol}>
-                  {/* Scrubber / Slider */}
-                  <View style={[styles.sliderContainer, { width: '100%', marginTop: 0 }]}>
-                    <Slider
-                      style={styles.slider}
-                      value={displayPosition}
-                      minimumValue={0}
-                      maximumValue={durationMs > 0 && !isNaN(durationMs) && isFinite(durationMs) ? durationMs : 1}
-                      minimumTrackTintColor={colors.primary}
-                      maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
-                      thumbTintColor={colors.textPrimary}
-                      onSlidingStart={() => setIsDragging(true)}
-                      onValueChange={(val) => {
-                        setIsDragging(true);
-                        setDragValue(val);
-                      }}
-                      onSlidingComplete={async (val) => {
-                        if (isDragging) {
-                          setIsDragging(false);
-                          await seekTo(val);
-                        }
-                      }}
-                    />
-                    <View style={styles.timeRow}>
-                      <Text style={styles.timeText}>{formatTime(displayPosition)}</Text>
-                      <Text style={styles.timeText}>{formatTime(durationMs)}</Text>
+                      {/* Main Playback Controls */}
+                      <View style={[styles.controlsContainer, { marginTop: 12 }]}>
+                        <TouchableOpacity onPress={previousTrack} style={styles.secondaryControl} delayPressIn={0}>
+                          <SkipBack size={26} color={colors.textPrimary} />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity onPress={() => seekBackward(10)} style={styles.secondaryControl} delayPressIn={0}>
+                          <RotateCcw size={22} color={colors.textSecondary} />
+                          <Text style={styles.seekSecondsText}>10</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity onPress={togglePlayPause} style={styles.playButton} delayPressIn={0} activeOpacity={0.85}>
+                          {isLoading ? (
+                            <ActivityIndicator size="small" color={colors.textDark} />
+                          ) : isPlaying ? (
+                            <Pause size={32} color={colors.textDark} fill={colors.textDark} />
+                          ) : (
+                            <Play size={32} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
+                          )}
+                        </TouchableOpacity>
+
+                        <TouchableOpacity onPress={() => seekForward(10)} style={styles.secondaryControl} delayPressIn={0}>
+                          <RotateCw size={22} color={colors.textSecondary} />
+                          <Text style={styles.seekSecondsText}>10</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity onPress={nextTrack} style={styles.secondaryControl} delayPressIn={0}>
+                          <SkipForward size={26} color={colors.textPrimary} />
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* Secondary Controls: Shuffle, Repeat, Up Next Pill */}
+                      <View style={styles.landscapeExtraRow}>
+                        <TouchableOpacity onPress={toggleShuffle} style={styles.extraControlBtn} delayPressIn={0}>
+                          <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
+                          {isShuffled && <View style={styles.activeDot} />}
+                        </TouchableOpacity>
+
+                        <TouchableOpacity onPress={toggleRepeat} style={styles.extraControlBtn} delayPressIn={0}>
+                          {repeatMode === 'one' ? (
+                            <Repeat1 size={20} color={colors.primary} />
+                          ) : (
+                            <Repeat size={20} color={repeatMode === 'all' ? colors.primary : colors.textMuted} />
+                          )}
+                          {repeatMode !== 'off' && <View style={styles.activeDot} />}
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.landscapeQueuePill}
+                          onPress={() => setActiveTab('queue')}
+                          activeOpacity={0.8}
+                        >
+                          <ListMusic size={16} color={colors.textDark} />
+                          <Text style={styles.landscapeQueuePillText}>Up Next ({upcomingQueueTracks.length})</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   </View>
-
-                  {/* Main Playback Controls */}
-                  <View style={[styles.controlsContainer, { marginTop: 12 }]}>
-                    <TouchableOpacity onPress={previousTrack} style={styles.secondaryControl} delayPressIn={0}>
-                      <SkipBack size={26} color={colors.textPrimary} />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={() => seekBackward(10)} style={styles.secondaryControl} delayPressIn={0}>
-                      <RotateCcw size={22} color={colors.textSecondary} />
-                      <Text style={styles.seekSecondsText}>10</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={togglePlayPause} style={styles.playButton} delayPressIn={0} activeOpacity={0.85}>
-                      {isLoading ? (
-                        <ActivityIndicator size="small" color={colors.textDark} />
-                      ) : isPlaying ? (
-                        <Pause size={32} color={colors.textDark} fill={colors.textDark} />
-                      ) : (
-                        <Play size={32} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
-                      )}
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={() => seekForward(10)} style={styles.secondaryControl} delayPressIn={0}>
-                      <RotateCw size={22} color={colors.textSecondary} />
-                      <Text style={styles.seekSecondsText}>10</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={nextTrack} style={styles.secondaryControl} delayPressIn={0}>
-                      <SkipForward size={26} color={colors.textPrimary} />
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Secondary Controls: Shuffle, Repeat, Up Next Pill */}
-                  <View style={styles.landscapeExtraRow}>
-                    <TouchableOpacity onPress={toggleShuffle} style={styles.extraControlBtn} delayPressIn={0}>
-                      <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
-                      {isShuffled && <View style={styles.activeDot} />}
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={toggleRepeat} style={styles.extraControlBtn} delayPressIn={0}>
-                      {repeatMode === 'one' ? (
-                        <Repeat1 size={20} color={colors.primary} />
-                      ) : (
-                        <Repeat size={20} color={repeatMode === 'all' ? colors.primary : colors.textMuted} />
-                      )}
-                      {repeatMode !== 'off' && <View style={styles.activeDot} />}
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.landscapeQueuePill}
-                      onPress={() => setActiveTab('queue')}
-                      activeOpacity={0.8}
-                    >
-                      <ListMusic size={16} color={colors.textDark} />
-                      <Text style={styles.landscapeQueuePillText}>Up Next ({upcomingQueueTracks.length})</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
-            ) : (
-              <ScrollView
-                scrollEnabled={scrollEnabled}
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-              >
-                {/* Main Album Artwork */}
-                <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize }]}>
-                {artworkUri ? (
-                  <Image
-                    key={`main-${trackId}-${artworkUri}`}
-                    source={{ uri: artworkUri }}
-                    style={[styles.artwork, cropHeroBars && { transform: [{ scale: 1.34 }] }]}
-                    resizeMode="cover"
-                    onError={() => {
-                      setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
-                    }}
-                  />
                 ) : (
-                  <LinearGradient
-                    colors={['#1E2C22', '#111713', '#080A09']}
-                    style={[styles.artwork, styles.artworkFallback]}
+                  <ScrollView
+                    scrollEnabled={scrollEnabled}
+                    contentContainerStyle={styles.scrollContent}
+                    showsVerticalScrollIndicator={false}
                   >
-                    <Music2 size={64} color={colors.primary} />
-                    <Text style={styles.artworkFallbackTitle} numberOfLines={1}>
-                      {currentTrack.title}
-                    </Text>
-                    <Text style={styles.artworkFallbackArtist} numberOfLines={1}>
-                      {currentTrack.artist || 'Doga Music'}
-                    </Text>
-                  </LinearGradient>
-                )}
-              </View>
-
-              {/* Track Metadata & Direct Audio Badge */}
-              <View style={styles.metadataContainer}>
-                <View style={styles.trackInfo}>
-                  <Text style={styles.title} numberOfLines={1}>
-                    {currentTrack.title}
-                  </Text>
-                  <View style={styles.artistRow}>
-                    <Text style={styles.artist} numberOfLines={1}>
-                      {currentTrack.artist || 'Doga Pure Audio'}
-                    </Text>
-                    <View style={styles.qualityBadge}>
-                      <Text style={styles.qualityText}>320K HQ</Text>
+                    {/* Main Album Artwork */}
+                    <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize }]}>
+                      {artworkUri ? (
+                        <Image
+                          key={`main-${trackId}-${artworkUri}`}
+                          source={{ uri: artworkUri }}
+                          style={[styles.artwork, cropHeroBars && { transform: [{ scale: 1.34 }] }]}
+                          resizeMode="cover"
+                          onError={() => {
+                            setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
+                          }}
+                        />
+                      ) : (
+                        <LinearGradient
+                          colors={['#1E2C22', '#111713', '#080A09']}
+                          style={[styles.artwork, styles.artworkFallback]}
+                        >
+                          <Music2 size={64} color={colors.primary} />
+                          <Text style={styles.artworkFallbackTitle} numberOfLines={1}>
+                            {currentTrack.title}
+                          </Text>
+                          <Text style={styles.artworkFallbackArtist} numberOfLines={1}>
+                            {currentTrack.artist || 'Doga Music'}
+                          </Text>
+                        </LinearGradient>
+                      )}
                     </View>
-                  </View>
-                </View>
 
-                <TouchableOpacity
-                  onPress={() => toggleLike(trackId)}
-                  style={styles.heartButton}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                >
-                  <Heart
-                    size={26}
-                    color={isLiked ? colors.primary : colors.textSecondary}
-                    fill={isLiked ? colors.primary : 'transparent'}
-                  />
-                </TouchableOpacity>
-              </View>
+                    {/* Track Metadata & Direct Audio Badge */}
+                    <View style={styles.metadataContainer}>
+                      <View style={styles.trackInfo}>
+                        <Text style={styles.title} numberOfLines={1}>
+                          {currentTrack.title}
+                        </Text>
+                        <View style={styles.artistRow}>
+                          <Text style={styles.artist} numberOfLines={1}>
+                            {currentTrack.artist || 'Doga Pure Audio'}
+                          </Text>
+                          <View style={styles.qualityBadge}>
+                            <Text style={styles.qualityText}>320K HQ</Text>
+                          </View>
+                        </View>
+                      </View>
 
-              {/* Scrubber / Slider with Real-time Seeking */}
-              <View style={styles.sliderContainer}>
-                <Slider
-                  style={styles.slider}
-                  value={displayPosition}
-                  minimumValue={0}
-                  maximumValue={durationMs > 0 && !isNaN(durationMs) && isFinite(durationMs) ? durationMs : 1}
-                  minimumTrackTintColor={colors.primary}
-                  maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
-                  thumbTintColor={colors.textPrimary}
-                  onSlidingStart={() => setIsDragging(true)}
-                  onValueChange={(val) => {
-                    setIsDragging(true);
-                    setDragValue(val);
-                  }}
-                  onSlidingComplete={async (val) => {
-                    if (isDragging) {
-                      setIsDragging(false);
-                      await seekTo(val);
-                    }
-                  }}
-                />
-                <View style={styles.timeRow}>
-                  <Text style={styles.timeText}>{formatTime(displayPosition)}</Text>
-                  <Text style={styles.timeText}>{formatTime(durationMs)}</Text>
-                </View>
-              </View>
+                      <TouchableOpacity
+                        onPress={() => toggleLike(trackId)}
+                        style={styles.heartButton}
+                        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                      >
+                        <Heart
+                          size={26}
+                          color={isLiked ? colors.primary : colors.textSecondary}
+                          fill={isLiked ? colors.primary : 'transparent'}
+                        />
+                      </TouchableOpacity>
+                    </View>
 
-              {/* Playback Controls (|<<, -10s, Play/Pause, +10s, >>|) */}
-              <View style={styles.controlsContainer}>
-                {/* Previous Track */}
-                <TouchableOpacity
-                  onPress={previousTrack}
-                  style={styles.secondaryControl}
-                  delayPressIn={0}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                >
-                  <SkipBack size={26} color={colors.textPrimary} />
-                </TouchableOpacity>
+                    {/* Scrubber / Slider with Real-time Seeking */}
+                    <View style={styles.sliderContainer}>
+                      <Slider
+                        style={styles.slider}
+                        value={displayPosition}
+                        minimumValue={0}
+                        maximumValue={durationMs > 0 && !isNaN(durationMs) && isFinite(durationMs) ? durationMs : 1}
+                        minimumTrackTintColor={colors.primary}
+                        maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
+                        thumbTintColor={colors.textPrimary}
+                        onSlidingStart={() => setIsDragging(true)}
+                        onValueChange={(val) => {
+                          setIsDragging(true);
+                          setDragValue(val);
+                        }}
+                        onSlidingComplete={async (val) => {
+                          if (isDragging) {
+                            setIsDragging(false);
+                            await seekTo(val);
+                          }
+                        }}
+                      />
+                      <View style={styles.timeRow}>
+                        <Text style={styles.timeText}>{formatTime(displayPosition)}</Text>
+                        <Text style={styles.timeText}>{formatTime(durationMs)}</Text>
+                      </View>
+                    </View>
 
-                {/* 10s Backward */}
-                <TouchableOpacity
-                  onPress={() => seekBackward(10)}
-                  style={styles.secondaryControl}
-                  delayPressIn={0}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                >
-                  <RotateCcw size={22} color={colors.textSecondary} />
-                  <Text style={styles.seekSecondsText}>10</Text>
-                </TouchableOpacity>
+                    {/* Playback Controls (|<<, -10s, Play/Pause, +10s, >>|) */}
+                    <View style={styles.controlsContainer}>
+                      {/* Previous Track */}
+                      <TouchableOpacity
+                        onPress={previousTrack}
+                        style={styles.secondaryControl}
+                        delayPressIn={0}
+                        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                      >
+                        <SkipBack size={26} color={colors.textPrimary} />
+                      </TouchableOpacity>
 
-                {/* Main Play / Pause Button */}
-                <TouchableOpacity
-                  onPress={togglePlayPause}
-                  style={styles.playButton}
-                  delayPressIn={0}
-                  activeOpacity={0.85}
-                >
-                  {isLoading ? (
-                    <ActivityIndicator size="small" color={colors.textDark} />
-                  ) : isPlaying ? (
-                    <Pause size={32} color={colors.textDark} fill={colors.textDark} />
-                  ) : (
-                    <Play size={32} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
-                  )}
-                </TouchableOpacity>
+                      {/* 10s Backward */}
+                      <TouchableOpacity
+                        onPress={() => seekBackward(10)}
+                        style={styles.secondaryControl}
+                        delayPressIn={0}
+                        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                      >
+                        <RotateCcw size={22} color={colors.textSecondary} />
+                        <Text style={styles.seekSecondsText}>10</Text>
+                      </TouchableOpacity>
 
-                {/* 10s Forward */}
-                <TouchableOpacity
-                  onPress={() => seekForward(10)}
-                  style={styles.secondaryControl}
-                  delayPressIn={0}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                >
-                  <RotateCw size={22} color={colors.textSecondary} />
-                  <Text style={styles.seekSecondsText}>10</Text>
-                </TouchableOpacity>
+                      {/* Main Play / Pause Button */}
+                      <TouchableOpacity
+                        onPress={togglePlayPause}
+                        style={styles.playButton}
+                        delayPressIn={0}
+                        activeOpacity={0.85}
+                      >
+                        {isLoading ? (
+                          <ActivityIndicator size="small" color={colors.textDark} />
+                        ) : isPlaying ? (
+                          <Pause size={32} color={colors.textDark} fill={colors.textDark} />
+                        ) : (
+                          <Play size={32} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
+                        )}
+                      </TouchableOpacity>
 
-                {/* Next Track */}
-                <TouchableOpacity
-                  onPress={nextTrack}
-                  style={styles.secondaryControl}
-                  delayPressIn={0}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                >
-                  <SkipForward size={26} color={colors.textPrimary} />
-                </TouchableOpacity>
-              </View>
+                      {/* 10s Forward */}
+                      <TouchableOpacity
+                        onPress={() => seekForward(10)}
+                        style={styles.secondaryControl}
+                        delayPressIn={0}
+                        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                      >
+                        <RotateCw size={22} color={colors.textSecondary} />
+                        <Text style={styles.seekSecondsText}>10</Text>
+                      </TouchableOpacity>
 
-              {/* Shuffle & Repeat Toggles */}
-              <View style={styles.extraControlsContainer}>
-                <TouchableOpacity
-                  onPress={toggleShuffle}
-                  style={styles.extraControlBtn}
-                  delayPressIn={0}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                >
-                  <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
-                  {isShuffled && <View style={styles.activeDot} />}
-                </TouchableOpacity>
+                      {/* Next Track */}
+                      <TouchableOpacity
+                        onPress={nextTrack}
+                        style={styles.secondaryControl}
+                        delayPressIn={0}
+                        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                      >
+                        <SkipForward size={26} color={colors.textPrimary} />
+                      </TouchableOpacity>
+                    </View>
 
-                <TouchableOpacity
-                  onPress={toggleRepeat}
-                  style={styles.extraControlBtn}
-                  delayPressIn={0}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                >
-                  {repeatMode === 'one' ? (
-                    <Repeat1 size={20} color={colors.primary} />
-                  ) : (
-                    <Repeat size={20} color={repeatMode === 'all' ? colors.primary : colors.textMuted} />
-                  )}
-                  {repeatMode !== 'off' && <View style={styles.activeDot} />}
-                </TouchableOpacity>
-              </View>
+                    {/* Shuffle & Repeat Toggles */}
+                    <View style={styles.extraControlsContainer}>
+                      <TouchableOpacity
+                        onPress={toggleShuffle}
+                        style={styles.extraControlBtn}
+                        delayPressIn={0}
+                        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                      >
+                        <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
+                        {isShuffled && <View style={styles.activeDot} />}
+                      </TouchableOpacity>
 
-              {/* Bottom Section: Up Next Peek Bar to Open Queue */}
-              <TouchableOpacity
-                style={styles.bottomQueueBar}
-                activeOpacity={0.85}
-                onPress={() => setActiveTab('queue')}
-              >
-                <View style={styles.bottomQueueBarLeft}>
-                  <View style={styles.bottomQueueIconBox}>
-                    <ListMusic size={20} color={colors.primary} />
-                  </View>
-                  <View style={styles.bottomQueueBarInfo}>
-                    <Text style={styles.bottomQueueBarTitle} numberOfLines={1}>
-                      {upcomingQueueTracks.length > 0
-                        ? `Up Next: ${upcomingQueueTracks[0].title}`
-                        : 'Up Next: End of playlist'}
-                    </Text>
-                    <Text style={styles.bottomQueueBarSubtitle}>
-                      {upcomingQueueTracks.length > 0
-                        ? `${upcomingQueueTracks.length} upcoming tracks • Tap to view queue`
-                        : 'Tap to view full queue'}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.bottomQueueBarChevron}>
-                  <ChevronUp size={20} color={colors.primary} />
-                </View>
-              </TouchableOpacity>
-            </ScrollView>
+                      <TouchableOpacity
+                        onPress={toggleRepeat}
+                        style={styles.extraControlBtn}
+                        delayPressIn={0}
+                        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                      >
+                        {repeatMode === 'one' ? (
+                          <Repeat1 size={20} color={colors.primary} />
+                        ) : (
+                          <Repeat size={20} color={repeatMode === 'all' ? colors.primary : colors.textMuted} />
+                        )}
+                        {repeatMode !== 'off' && <View style={styles.activeDot} />}
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Bottom Section: Up Next Peek Bar to Open Queue */}
+                    <TouchableOpacity
+                      style={styles.bottomQueueBar}
+                      activeOpacity={0.85}
+                      onPress={() => setActiveTab('queue')}
+                    >
+                      <View style={styles.bottomQueueBarLeft}>
+                        <View style={styles.bottomQueueIconBox}>
+                          <ListMusic size={20} color={colors.primary} />
+                        </View>
+                        <View style={styles.bottomQueueBarInfo}>
+                          <Text style={styles.bottomQueueBarTitle} numberOfLines={1}>
+                            {upcomingQueueTracks.length > 0
+                              ? `Up Next: ${upcomingQueueTracks[0].title}`
+                              : 'Up Next: End of playlist'}
+                          </Text>
+                          <Text style={styles.bottomQueueBarSubtitle}>
+                            {upcomingQueueTracks.length > 0
+                              ? `${upcomingQueueTracks.length} upcoming tracks • Tap to view queue`
+                              : 'Tap to view full queue'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.bottomQueueBarChevron}>
+                        <ChevronUp size={20} color={colors.primary} />
+                      </View>
+                    </TouchableOpacity>
+                  </ScrollView>
                 )
               ) : activeTab === 'queue' ? (
                 renderQueuePanel()

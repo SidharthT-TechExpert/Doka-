@@ -4,6 +4,11 @@ import { TrackData, MusicApi } from '../api/client';
 import { AudioService } from '../services/audioService';
 import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
+import {
+  registerWebMediaSessionHandlers,
+  syncWebMediaMetadata,
+  syncWebMediaPosition,
+} from '../services/webMediaSession';
 
 const STORAGE_KEY_LIKED_TRACKS = '@doka_liked_tracks_v2';
 const STORAGE_KEY_LIKED_SORT = '@doka_liked_sort_mode_v1';
@@ -140,11 +145,15 @@ const prefetchNextTrack = (queue: TrackData[], currentTrackId: string) => {
   } catch {}
 };
 
-const shuffleArray = <T,>(array: T[]): T[] => {
+const shuffleArray = <T,>(array: T[], avoidFirstId?: string): T[] => {
   const arr = [...array];
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  if (arr.length > 1 && avoidFirstId && getTrackIdentifier(arr[0] as any) === avoidFirstId) {
+    const swapIdx = 1 + Math.floor(Math.random() * (arr.length - 1));
+    [arr[0], arr[swapIdx]] = [arr[swapIdx], arr[0]];
   }
   return arr;
 };
@@ -171,6 +180,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     onPause: () => get().togglePlayPause(),
     onNext: () => get().nextTrack(true),
     onPrevious: () => get().previousTrack(),
+  });
+
+  // Hook up desktop/laptop browser Web Media Session controls & metadata
+  registerWebMediaSessionHandlers({
+    onPlay: () => {
+      if (!get().isPlaying) get().togglePlayPause();
+    },
+    onPause: () => {
+      if (get().isPlaying) get().togglePlayPause();
+    },
+    onNext: () => get().nextTrack(true),
+    onPrevious: () => get().previousTrack(),
+    onSeekBackward: (seconds) => get().seekBackward(seconds),
+    onSeekForward: (seconds) => get().seekForward(seconds),
+    onSeekTo: (ms) => get().seekTo(ms),
   });
 
   const recoveryAttempts: Record<string, number> = {};
@@ -254,7 +278,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       let queue: TrackData[];
       let originalQueue = state.originalQueue;
 
-      if (newQueue && newQueue.length > 0) {
+      if (newQueue && newQueue.length > 0 && newQueue !== state.queue) {
         originalQueue = [...newQueue];
         if (state.isShuffled && newQueue.length > 1) {
           // Keep currently selected track at head, shuffle the rest with Fisher-Yates
@@ -264,14 +288,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           queue = [...newQueue];
         }
       } else {
-        queue = state.queue.length > 0 ? state.queue : [track];
+        queue = state.queue.length > 0 ? [...state.queue] : [track];
         if (!originalQueue || originalQueue.length === 0) {
           originalQueue = [...queue];
         }
       }
 
+      const prevCurIdx = state.currentTrack ? getTrackIndex(queue, state.currentTrack) : -1;
       let index = getTrackIndex(queue, track);
       if (index < 0) index = 0;
+
+      // When Shuffle is active and advancing forward in the queue, freshly shuffle all upcoming tracks after the new current track
+      if (
+        (!newQueue || newQueue === state.queue) &&
+        state.isShuffled &&
+        prevCurIdx >= 0 &&
+        index > prevCurIdx &&
+        index < queue.length - 2
+      ) {
+        const remaining = queue.slice(index + 1);
+        const prevUpcomingFirstId = getTrackIdentifier(remaining[0]);
+        queue = [...queue.slice(0, index + 1), ...shuffleArray(remaining, prevUpcomingFirstId)];
+      }
 
       // Update recentTracks history (deduplicated, newest first)
       const updatedRecent = [
@@ -295,7 +333,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         positionMs: resumeMs,
         durationMs: initDurMs,
       });
+      syncWebMediaMetadata(track, false, true);
       persistLastPlayback(track, queue, index, resumeMs, initDurMs);
+
+      const markTrackStarted = () => {
+        set({ isPlaying: true, isLoading: false });
+        syncWebMediaMetadata(track, true);
+        syncWebMediaPosition(resumeMs, initDurMs, true);
+        MusicApi.logPlay(trackId);
+        prefetchNextTrack(queue, trackId);
+      };
 
       // 2. Stop existing audio immediately to prevent overlap and invalidate in-flight operations
       await AudioService.stop();
@@ -321,9 +368,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           console.log('[Player] Playing from offline local storage:', localUri);
           await AudioService.playStream(localUri, track, upcomingTrack, state.repeatMode, resumeMs);
           if (requestId !== activePlaybackRequestId) return;
-          set({ isPlaying: true, isLoading: false });
-          MusicApi.logPlay(trackId);
-          prefetchNextTrack(queue, trackId);
+          markTrackStarted();
           return;
         }
 
@@ -382,9 +427,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           try {
             await AudioService.playStream(streamInfo.url, track, upcomingTrack, state.repeatMode, resumeMs);
             if (requestId !== activePlaybackRequestId) return;
-            set({ isPlaying: true, isLoading: false });
-            MusicApi.logPlay(trackId);
-            prefetchNextTrack(queue, trackId);
+            markTrackStarted();
             return;
           } catch (play320Err) {
             // Low internet fallback: try 160kbps stream which buffers twice as fast!
@@ -393,9 +436,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               console.log('[Player] Falling back to low-bandwidth 160kbps stream:', lowBandwidthUrl);
               await AudioService.playStream(lowBandwidthUrl, track, upcomingTrack, state.repeatMode, resumeMs);
               if (requestId !== activePlaybackRequestId) return;
-              set({ isPlaying: true, isLoading: false });
-              MusicApi.logPlay(trackId);
-              prefetchNextTrack(queue, trackId);
+              markTrackStarted();
               return;
             }
           }
@@ -411,9 +452,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             try {
               await AudioService.playStream(directUrl, track, upcomingTrack, state.repeatMode, resumeMs);
               if (requestId !== activePlaybackRequestId) return;
-              set({ isPlaying: true, isLoading: false });
-              MusicApi.logPlay(trackId);
-              prefetchNextTrack(queue, trackId);
+              markTrackStarted();
               return;
             } catch (playErr) {
               console.warn('[Player] Direct stream playback failed, retrying with fresh token:', playErr);
@@ -421,9 +460,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               if (freshUrl && requestId === activePlaybackRequestId) {
                 await AudioService.playStream(freshUrl, track, upcomingTrack, state.repeatMode, resumeMs);
                 if (requestId !== activePlaybackRequestId) return;
-                set({ isPlaying: true, isLoading: false });
-                MusicApi.logPlay(trackId);
-                prefetchNextTrack(queue, trackId);
+                markTrackStarted();
                 return;
               }
             }
@@ -439,9 +476,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           console.log('[Player] Playing via proxy stream:', proxyUrl);
           await AudioService.playStream(proxyUrl, track, upcomingTrack, state.repeatMode, resumeMs);
           if (requestId !== activePlaybackRequestId) return;
-          set({ isPlaying: true, isLoading: false });
-          MusicApi.logPlay(trackId);
-          prefetchNextTrack(queue, trackId);
+          markTrackStarted();
           return;
         } catch (proxyErr) {
           console.warn('[Player] Proxy streaming failed:', proxyErr);
@@ -451,6 +486,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (requestId !== activePlaybackRequestId) return;
         console.error('All playback strategies failed:', err?.message || err);
         set({ isLoading: false, isPlaying: false });
+        syncWebMediaMetadata(track, false);
       }
     },
 
@@ -461,26 +497,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (isPlaying) {
         await AudioService.pause();
         set({ isPlaying: false });
+        syncWebMediaMetadata(currentTrack, false);
         persistLastPlayback(currentTrack, queue, currentIndex, positionMs, durationMs);
       } else {
         // If track was restored from storage and AudioService hasn't loaded its stream yet, load & resume!
         if (!AudioService.hasLoadedTrack()) {
-          await playTrack(currentTrack, queue.length > 0 ? queue : undefined, positionMs);
+          await playTrack(currentTrack, undefined, positionMs);
           return;
         }
         try {
           await AudioService.resume();
           set({ isPlaying: true });
+          syncWebMediaMetadata(currentTrack, true);
+          syncWebMediaPosition(positionMs, durationMs, true);
         } catch {
           // If resuming failed because stream wasn't loaded into native player, trigger playTrack!
-          await playTrack(currentTrack, queue.length > 0 ? queue : undefined, positionMs);
+          await playTrack(currentTrack, undefined, positionMs);
         }
       }
     },
 
     nextTrack: async (isManual?: boolean | any) => {
       const manual = isManual === false ? false : true;
-      const { queue, currentTrack, repeatMode, playTrack } = get();
+      const { queue, originalQueue, currentTrack, isShuffled, repeatMode, playTrack } = get();
       if (!queue || queue.length === 0) return;
 
       // Always reset position to 0 immediately so UI and player start clean from 0:00
@@ -499,12 +538,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const nextIndex = curIdx + 1;
       if (nextIndex < queue.length) {
         await playTrack(queue[nextIndex]);
-      } else if (repeatMode === 'all') {
-        // Repeat entire playlist
-        await playTrack(queue[0]);
-      } else if (manual && queue.length > 1) {
-        // User manually pressed next on the last song -> wrap to start
-        await playTrack(queue[0]);
+      } else if (repeatMode === 'all' || (manual && queue.length > 1)) {
+        if (isShuffled && queue.length > 1) {
+          const curId = getTrackIdentifier(currentTrack);
+          const sourceTracks = originalQueue && originalQueue.length > 1 ? originalQueue : queue;
+          const freshlyShuffled = shuffleArray(sourceTracks, curId);
+          set({ queue: freshlyShuffled, currentIndex: 0 });
+          await playTrack(freshlyShuffled[0]);
+        } else {
+          await playTrack(queue[0]);
+        }
       } else {
         // Infinite auto-mix: smoothly fetch related songs when queue reaches end
         try {
@@ -513,9 +556,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             const related = await MusicApi.getRelatedTracks(trackId);
             const filtered = related.filter((t) => getTrackIdentifier(t) !== trackId);
             if (filtered.length > 0) {
-              const newQueue = [...queue, ...filtered];
-              set({ queue: newQueue, originalQueue: newQueue });
-              await playTrack(filtered[0], newQueue);
+              const orderedNext = isShuffled ? shuffleArray(filtered) : filtered;
+              const newQueue = [...queue, ...orderedNext];
+              const baseOriginal = originalQueue && originalQueue.length > 0 ? originalQueue : queue;
+              set({ queue: newQueue, originalQueue: [...baseOriginal, ...filtered] });
+              await playTrack(orderedNext[0]);
               return;
             }
           }
@@ -523,6 +568,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Fallback: Repeat is OFF and playlist finished: pause cleanly at end
         await AudioService.pause();
         set({ isPlaying: false, positionMs: 0 });
+        syncWebMediaMetadata(currentTrack, false);
       }
     },
 
@@ -555,6 +601,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const safeMs = typeof ms === 'number' && !isNaN(ms) && isFinite(ms) ? Math.max(0, ms) : 0;
       set({ positionMs: safeMs });
       const st = get();
+      syncWebMediaPosition(safeMs, st.durationMs, true);
       if (st.currentTrack) {
         persistLastPlayback(st.currentTrack, st.queue, st.currentIndex, safeMs, st.durationMs);
       }
@@ -729,7 +776,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         currentIndex: 0,
       });
 
-      await get().playTrack(selectedTrack, shuffledQueue);
+      await get().playTrack(selectedTrack);
     },
 
     toggleRepeat: () => {
@@ -1017,16 +1064,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         ? duration
         : currentDur;
 
+      const nextPlaying = typeof isPlaying === 'boolean' ? isPlaying : get().isPlaying;
       set({
         positionMs: validPosition,
         durationMs: validDuration,
-        isPlaying: typeof isPlaying === 'boolean' ? isPlaying : get().isPlaying,
+        isPlaying: nextPlaying,
       });
+
+      const st = get();
+      if (st.currentTrack) {
+        syncWebMediaMetadata(st.currentTrack, nextPlaying);
+        syncWebMediaPosition(validPosition, validDuration, false);
+      }
 
       const nowMs = Date.now();
       if (nowMs - lastPersistTick > 4000) {
         lastPersistTick = nowMs;
-        const st = get();
         if (st.currentTrack) {
           persistLastPlayback(st.currentTrack, st.queue, st.currentIndex, validPosition, validDuration);
         }
@@ -1106,6 +1159,10 @@ Promise.all([
 
     if (Object.keys(patch).length > 0) {
       usePlayerStore.setState(patch);
+      if (patch.currentTrack) {
+        syncWebMediaMetadata(patch.currentTrack, false);
+        syncWebMediaPosition(patch.positionMs || 0, patch.durationMs || 0, true);
+      }
     }
   })
   .catch(() => {});
