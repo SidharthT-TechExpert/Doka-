@@ -14,7 +14,10 @@ import {
   useWindowDimensions,
   Linking,
   ActivityIndicator,
+  Modal,
+  TextInput,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
 import { HomeSkeleton } from '../components/HomeSkeleton';
@@ -25,6 +28,7 @@ import { DogaLogo } from '../components/DogaLogo';
 import { getTrackArtworkCandidates, needsLetterboxCrop, upscaleArtworkUrl } from '../utils/artwork';
 import {
   PlusCircle,
+  Plus,
   Sparkles,
   Music,
   Play,
@@ -39,37 +43,92 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Pin,
+  Trash2,
+  X,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 import { APK_DOWNLOAD_URL } from '../constants/appConfig';
 
-const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
+const STORAGE_KEY_CUSTOM_CATEGORIES = '@doka_custom_categories_v1';
+const STORAGE_KEY_PINNED_CATEGORIES = '@doka_pinned_categories_v1';
+
+const DEFAULT_CATEGORIES = [
+  'All',
+  'Tamil',
+  'Hindi',
+  'English',
+  'Malayalam',
+  'Melody',
+  'Relax',
+  'Energize',
+  'Workout',
+  'Party',
+];
 
 const CATEGORY_QUERIES: Record<string, string> = {
-  Music: 'trending indian music audio hits',
+  Tamil: 'tamil latest superhit songs',
+  Hindi: 'hindi bollywood superhit songs',
+  English: 'english top pop hit songs',
+  Malayalam: 'malayalam superhit songs',
+  Melody: 'best soulful melody songs tamil hindi malayalam',
   Relax: 'chill lofi soft romantic melody songs',
   Energize: 'high energy mass hype anthem songs',
-  Malayalam: 'malayalam superhit songs',
   Workout: 'gym workout motivation pump bass songs',
   Party: 'party dance club dj hit songs',
 };
 
-// Smart keyword-based category classifier (works even for non-English titles)
+const getQueryForCategory = (pill: string): string => {
+  return CATEGORY_QUERIES[pill] || `${pill} superhit songs`;
+};
+
+const readStoredListSync = (key: string): string[] => {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+// Smart keyword-based category classifier (works for Tamil, Hindi, English, Malayalam, Melody, etc.)
 const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  Tamil: [
+    'tamil', 'kollywood', 'anirudh', 'ar rahman', 'yuvan', 'harris', 'ilayaraja', 'gv prakash',
+    'dhanush', 'vijay', 'ajith', 'suriya', 'vikram', 'leo', 'jailer', 'thuli', 'vaathi', 'kuthu',
+    'aalaporaan', 'singam', 'karigalan', 'tum tum', 'monica',
+  ],
+  Hindi: [
+    'hindi', 'bollywood', 'arijit', 'pritam', 'shreya', 'atif', 'jubin', 'vishal', 'shekhar',
+    'amitabh', 'diljit', 'jawan', 'chaleya', 'tum hi ho', 'tere bina', 'raat', 'cocktail', 'sahiba',
+    'kabir', 'aashiqui', 'kya fitoor',
+  ],
+  English: [
+    'english', 'pop', 'edm', 'remix', 'daft punk', 'weeknd', 'taylor', 'justin', 'coldplay',
+    'random access', 'billie', 'dua lipa', 'imagine dragons', 'alan walker', 'marshmello', 'love me',
+  ],
+  Malayalam: [
+    'malayalam', 'mollywood', 'kerala', 'oru', 'njan', 'enthan', 'ennum', 'minnal', 'thattathin',
+    'premam', 'uyare', 'lucifer', 'mohanlal', 'dulquer', 'fahadh', 'vineeth', 'alphonse',
+    'shaan rahman', 'sushin shyam', 'aavesham', 'illuminati', 'innalekalil',
+  ],
+  Melody: [
+    'melody', 'romantic', 'love', 'soulful', 'unplugged', 'acoustic', 'flute', 'piano', 'kadhal',
+    'ennavale', 'munbe', 'thuli', 'tere bina', 'tum hi ho', 'nenjukkul', 'adiye', 'mundhinam',
+    'innum konjam', 'paasam', 'vizhigal', 'malliyapoo',
+  ],
   Relax: [
     'lofi', 'chill', 'calm', 'peaceful', 'sleep', 'meditation', 'soft', 'slow', 'acoustic', 'gentle',
     'soulful', 'instrumental', 'ambient', 'sad', 'love', 'romantic', 'melody', 'flute', 'piano',
-    'ballad', 'rain', 'night', 'raat', 'kadhal', 'unplugged', 'cover', 'paasam', 'thozha', 'lullaby',
+    'ballad', 'rain', 'night', 'raat', 'kadhal', 'unplugged', 'cover', 'lullaby',
   ],
   Energize: [
     'mass', 'beast', 'power', 'hunter', 'fight', 'fire', 'storm', 'thunder', 'rush', 'battle',
     'tum tum', 'pushpa', 'intro', 'title track', 'bgm', 'theme', 'anthem', 'fierce', 'beast mode',
     'blockbuster', 'raw', 'intense', 'banger', 'vikram', 'leo', 'kgf', 'salaar', 'jailer', 'rage',
-  ],
-  Malayalam: [
-    'malayalam', 'mollywood', 'kerala', 'oru', 'njan', 'enthan', 'ennum', 'minnal', 'thattathin',
-    'premam', 'uyare', 'lucifer', 'mohanlal', 'dulquer', 'fahadh', 'vineeth', 'alphonse',
-    'shaan rahman', 'sushin shyam', 'aavesham', 'illuminati',
   ],
   Workout: [
     'workout', 'gym', 'training', 'fitness', 'pump', 'sweat', 'run', 'running', 'sprint',
@@ -84,8 +143,7 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
 };
 
 const matchesCategory = (item: { title?: string; artist?: string; description?: string }, pill: string): boolean => {
-  const kws = CATEGORY_KEYWORDS[pill];
-  if (!kws) return true;
+  const kws = CATEGORY_KEYWORDS[pill] || [pill.toLowerCase()];
   const hay = `${item.title || ''} ${item.artist || ''} ${item.description || ''}`.toLowerCase();
   return kws.some((kw) => hay.includes(kw));
 };
@@ -190,7 +248,7 @@ const ContinueListeningCard: React.FC<{ fallbackTrack?: TrackData | null; isDesk
       >
         <View style={styles.resumeLeft}>
           <View style={styles.resumeThumbWrapper}>
-            <UpscaledTrackImage track={activeTrack} targetSize={544} style={styles.resumeThumb} />
+            <UpscaledTrackImage track={activeTrack} targetSize={240} style={styles.resumeThumb} />
           </View>
           <View style={styles.resumeMeta}>
             <View style={styles.resumeBadgeRow}>
@@ -250,10 +308,19 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [playlists, setPlaylists] = useState<PlaylistData[]>(initialPlaylists);
   const [topTracks, setTopTracks] = useState<TrackData[]>(initialTopTracks);
   const [recentHistory, setRecentHistory] = useState<TrackData[]>(initialHistory);
+  const [customCategories, setCustomCategories] = useState<string[]>(() =>
+    readStoredListSync(STORAGE_KEY_CUSTOM_CATEGORIES),
+  );
+  const [pinnedCategories, setPinnedCategories] = useState<string[]>(() =>
+    readStoredListSync(STORAGE_KEY_PINNED_CATEGORIES),
+  );
+  const [categoryModalVisible, setCategoryModalVisible] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
   const [categoryTracksMap, setCategoryTracksMap] = useState<Record<string, TrackData[]>>(() => {
     const initialMap: Record<string, TrackData[]> = {};
-    for (const [pill, query] of Object.entries(CATEGORY_QUERIES)) {
-      const cached = MusicApi.getCachedSearchSync(query);
+    const allNames = [...DEFAULT_CATEGORIES.slice(1), ...readStoredListSync(STORAGE_KEY_CUSTOM_CATEGORIES)];
+    for (const pill of allNames) {
+      const cached = MusicApi.getCachedSearchSync(getQueryForCategory(pill));
       if (cached && cached.length > 0) initialMap[pill] = cached;
     }
     return initialMap;
@@ -281,6 +348,27 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     });
 
+    // Hydrate custom & pinned categories cleanly on native mobile too
+    Promise.all([
+      AsyncStorage.getItem(STORAGE_KEY_CUSTOM_CATEGORIES),
+      AsyncStorage.getItem(STORAGE_KEY_PINNED_CATEGORIES),
+    ])
+      .then(([rawCustom, rawPinned]) => {
+        if (rawCustom) {
+          try {
+            const parsed = JSON.parse(rawCustom);
+            if (Array.isArray(parsed)) setCustomCategories(parsed);
+          } catch {}
+        }
+        if (rawPinned) {
+          try {
+            const parsed = JSON.parse(rawPinned);
+            if (Array.isArray(parsed)) setPinnedCategories(parsed);
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
     const unsubscribe = DownloadService.subscribe(() => {
       setPinnedPlaylistIds(DownloadService.getPinnedPlaylistIds());
       setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
@@ -288,10 +376,23 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return unsubscribe;
   }, []);
 
+  // Ordered categories: 'All' first -> Pinned Categories -> Custom Categories -> Remaining Built-ins
+  const orderedCategories = useMemo(() => {
+    const allUnique = Array.from(new Set([...DEFAULT_CATEGORIES.slice(1), ...customCategories]));
+    const pinnedSet = new Set(pinnedCategories);
+    const customSet = new Set(customCategories);
+
+    const pinnedList = allUnique.filter((c) => pinnedSet.has(c));
+    const unpinnedCustom = allUnique.filter((c) => !pinnedSet.has(c) && customSet.has(c));
+    const unpinnedBuiltIn = allUnique.filter((c) => !pinnedSet.has(c) && !customSet.has(c));
+
+    return ['All', ...pinnedList, ...unpinnedCustom, ...unpinnedBuiltIn];
+  }, [customCategories, pinnedCategories]);
+
   // Pinned playlists get 1st priority, and category-matched playlists sort to top when a category is chosen
   const sortedPlaylists = useMemo(() => {
     return [...playlists].sort((a, b) => {
-      if (selectedPill !== 'All' && selectedPill !== 'Music') {
+      if (selectedPill !== 'All') {
         const aCat = matchesCategory(a, selectedPill) ? 1 : 0;
         const bCat = matchesCategory(b, selectedPill) ? 1 : 0;
         if (aCat !== bCat) return bCat - aCat;
@@ -303,27 +404,34 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     });
   }, [playlists, pinnedPlaylistIds, selectedPill]);
 
+  // Fire independent non-blocking parallel fetches so topTracks unlocks UI immediately without waiting for slow calls
   const loadData = useCallback(async (isRefresh = false) => {
     setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
-    try {
-      const [plist, tracks, history] = await Promise.all([
-        MusicApi.getPlaylists(isRefresh),
-        MusicApi.getTopTracks(isRefresh),
-        MusicApi.getRecentHistory(15),
-      ]);
-      setPlaylists(plist);
-      setTopTracks(tracks);
-      if (history && history.length > 0) {
-        setRecentHistory(history);
-      }
-      setIsOffline(false);
-    } catch (err) {
-      console.warn('Load home error:', err);
-      setIsOffline(true);
-    } finally {
-      setLoadingInitial(false);
-      setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
-    }
+
+    const topPromise = MusicApi.getTopTracks(isRefresh)
+      .then((tracks) => {
+        if (Array.isArray(tracks)) setTopTracks(tracks);
+        setIsOffline(false);
+      })
+      .catch(() => setIsOffline(true))
+      .finally(() => {
+        setLoadingInitial(false);
+        setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
+      });
+
+    const playlistsPromise = MusicApi.getPlaylists(isRefresh)
+      .then((plist) => {
+        if (Array.isArray(plist)) setPlaylists(plist);
+      })
+      .catch(() => {});
+
+    const historyPromise = MusicApi.getRecentHistory(15)
+      .then((history) => {
+        if (Array.isArray(history) && history.length > 0) setRecentHistory(history);
+      })
+      .catch(() => {});
+
+    await Promise.all([topPromise, playlistsPromise, historyPromise]);
   }, []);
 
   useEffect(() => {
@@ -341,9 +449,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     if (pill === 'All') return;
     if (categoryTracksMap[pill]?.length) return;
 
-    const query = CATEGORY_QUERIES[pill];
-    if (!query) return;
-
+    const query = getQueryForCategory(pill);
     setLoadingCategory(true);
     try {
       const results = await MusicApi.search(query);
@@ -356,6 +462,70 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setLoadingCategory(false);
     }
   }, [categoryTracksMap]);
+
+  const togglePinCategory = useCallback((catName: string) => {
+    if (catName === 'All') return;
+    setPinnedCategories((prev) => {
+      const next = prev.includes(catName)
+        ? prev.filter((c) => c !== catName)
+        : [catName, ...prev];
+      AsyncStorage.setItem(STORAGE_KEY_PINNED_CATEGORIES, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const handleCreateCategory = useCallback(
+    (pinOnCreate: boolean = false) => {
+      const cleaned = newCategoryName.trim();
+      if (!cleaned) return;
+
+      const existing = [...DEFAULT_CATEGORIES, ...customCategories].find(
+        (c) => c.toLowerCase() === cleaned.toLowerCase(),
+      );
+      const targetName = existing || cleaned;
+
+      if (!existing) {
+        setCustomCategories((prev) => {
+          const next = [cleaned, ...prev];
+          AsyncStorage.setItem(STORAGE_KEY_CUSTOM_CATEGORIES, JSON.stringify(next)).catch(() => {});
+          return next;
+        });
+      }
+
+      if (pinOnCreate) {
+        setPinnedCategories((prev) => {
+          if (prev.includes(targetName)) return prev;
+          const next = [targetName, ...prev];
+          AsyncStorage.setItem(STORAGE_KEY_PINNED_CATEGORIES, JSON.stringify(next)).catch(() => {});
+          return next;
+        });
+      }
+
+      setNewCategoryName('');
+      setCategoryModalVisible(false);
+      handleSelectPill(targetName);
+    },
+    [newCategoryName, customCategories, handleSelectPill],
+  );
+
+  const handleDeleteCustomCategory = useCallback(
+    (catName: string) => {
+      setCustomCategories((prev) => {
+        const next = prev.filter((c) => c !== catName);
+        AsyncStorage.setItem(STORAGE_KEY_CUSTOM_CATEGORIES, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+      setPinnedCategories((prev) => {
+        const next = prev.filter((c) => c !== catName);
+        AsyncStorage.setItem(STORAGE_KEY_PINNED_CATEGORIES, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+      if (selectedPill === catName) {
+        setSelectedPill('All');
+      }
+    },
+    [selectedPill],
+  );
 
   const getGreeting = () => {
     const hours = new Date().getHours();
@@ -464,28 +634,46 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           )}
         </View>
 
-        {/* Filter Pills */}
+        {/* Filter Pills (Ordered: All -> Pinned -> Custom -> Built-in) + Manage/Pin trigger */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[styles.pillsContainer, isDesktop && { paddingHorizontal: 24 }]}
         >
-          {FILTER_PILLS.map((pill) => {
+          {orderedCategories.map((pill) => {
             const isSelected = selectedPill === pill;
+            const isPinnedCat = pill !== 'All' && pinnedCategories.includes(pill);
             return (
               <TouchableOpacity
                 key={pill}
-                style={[styles.pill, isSelected && styles.pillActive]}
+                style={[styles.pill, isSelected && styles.pillActive, isPinnedCat && !isSelected && styles.pillPinned]}
                 onPress={() => handleSelectPill(pill)}
+                onLongPress={() => togglePinCategory(pill)}
                 delayPressIn={0}
                 activeOpacity={0.8}
               >
+                {isPinnedCat && (
+                  <Pin
+                    size={11}
+                    color={isSelected ? colors.textDark : colors.primary}
+                    fill={isSelected ? colors.textDark : colors.primary}
+                  />
+                )}
                 <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
                   {pill}
                 </Text>
               </TouchableOpacity>
             );
           })}
+
+          <TouchableOpacity
+            style={styles.manageCategoriesPill}
+            onPress={() => setCategoryModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Plus size={14} color={colors.primary} />
+            <Text style={styles.manageCategoriesPillText}>Add / Pin</Text>
+          </TouchableOpacity>
         </ScrollView>
 
         {/* Continue Listening / Last Played Song with Time */}
@@ -536,7 +724,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           {/* User & Recent Playlists */}
           {sortedPlaylists.slice(0, isWideDesktop ? 6 : isDesktop ? 4 : 4).map((item) => {
             const isPinned = DownloadService.isPinned(item._id);
-            const coverUri = upscaleArtworkUrl(item.coverUrl, 400);
+            const coverUri = upscaleArtworkUrl(item.coverUrl, 200);
+            const imgSource = coverUri
+              ? Platform.OS === 'web'
+                ? { uri: coverUri }
+                : { uri: coverUri, cache: 'force-cache' as const }
+              : null;
             return (
               <TouchableOpacity
                 key={item._id}
@@ -549,9 +742,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 activeOpacity={0.8}
                 onPress={() => navigation.navigate('PlaylistDetail', { playlistId: item._id })}
               >
-                {coverUri ? (
+                {imgSource ? (
                   <Image
-                    source={{ uri: coverUri, cache: 'force-cache' as const }}
+                    source={imgSource}
                     style={styles.gridImage}
                     resizeMode="cover"
                   />
@@ -622,7 +815,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   onPress={() => playTrack(track, carouselTracks)}
                 >
                   <View style={[styles.cardImageWrapper, isDesktop && styles.desktopCardImageWrapper]}>
-                    <UpscaledTrackImage track={track} targetSize={544} style={styles.cardImage} />
+                    <UpscaledTrackImage track={track} targetSize={360} style={styles.cardImage} />
                     {track.durationFormatted ? (
                       <View style={styles.cardDurationBadge}>
                         <Text style={styles.cardDurationText}>{track.durationFormatted}</Text>
@@ -669,6 +862,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     downloadedCount,
     isOffline,
     selectedPill,
+    orderedCategories,
+    pinnedCategories,
     loadingCategory,
     carouselTracks,
     filteredTracks.length,
@@ -679,6 +874,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     playTrack,
     onRefresh,
     handleSelectPill,
+    togglePinCategory,
   ]);
 
   return (
@@ -749,6 +945,118 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           navigation.navigate('PlaylistDetail', { playlistId: newPlaylist._id });
         }}
       />
+
+      {/* Custom Category & Pin Manager Modal */}
+      <Modal
+        visible={categoryModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCategoryModalVisible(false)}
+      >
+        <View style={styles.catModalOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setCategoryModalVisible(false)}
+          />
+          <View style={styles.catModalCard}>
+            <View style={styles.catModalHeader}>
+              <Text style={styles.catModalTitle}>Categories & Pins</Text>
+              <TouchableOpacity
+                onPress={() => setCategoryModalVisible(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.catModalSub}>
+              Create custom music categories or pin your favorites to the front.
+            </Text>
+
+            {/* Create Custom Category Input */}
+            <View style={styles.catInputRow}>
+              <TextInput
+                style={styles.catInput}
+                placeholder="New category (e.g. 90s Tamil, Anirudh)..."
+                placeholderTextColor={colors.textMuted}
+                value={newCategoryName}
+                onChangeText={setNewCategoryName}
+                onSubmitEditing={() => handleCreateCategory(true)}
+                returnKeyType="done"
+              />
+              <TouchableOpacity
+                style={[styles.catAddBtn, !newCategoryName.trim() && { opacity: 0.45 }]}
+                disabled={!newCategoryName.trim()}
+                onPress={() => handleCreateCategory(true)}
+                activeOpacity={0.85}
+              >
+                <Plus size={16} color="#000000" />
+                <Text style={styles.catAddBtnText}>Add & Pin</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* All Categories List with Pin / Delete Actions */}
+            <ScrollView style={styles.catListScroll} showsVerticalScrollIndicator={false}>
+              {orderedCategories
+                .filter((c) => c !== 'All')
+                .map((cat) => {
+                  const isPinnedCat = pinnedCategories.includes(cat);
+                  const isCustom = customCategories.includes(cat);
+                  const isSelectedCat = selectedPill === cat;
+                  return (
+                    <View key={`cat-mgr-${cat}`} style={styles.catListRow}>
+                      <TouchableOpacity
+                        style={styles.catListMain}
+                        onPress={() => {
+                          setCategoryModalVisible(false);
+                          handleSelectPill(cat);
+                        }}
+                      >
+                        <Text
+                          style={[styles.catListName, isSelectedCat && { color: colors.primary }]}
+                          numberOfLines={1}
+                        >
+                          {cat}
+                        </Text>
+                        <Text style={styles.catListBadge}>
+                          {isCustom ? 'Custom' : 'Built-in'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <View style={styles.catListActions}>
+                        <TouchableOpacity
+                          style={[styles.catPinBtn, isPinnedCat && styles.catPinBtnActive]}
+                          onPress={() => togglePinCategory(cat)}
+                          activeOpacity={0.8}
+                        >
+                          <Pin
+                            size={14}
+                            color={isPinnedCat ? '#000000' : colors.textSecondary}
+                            fill={isPinnedCat ? '#000000' : 'transparent'}
+                          />
+                          <Text style={[styles.catPinBtnText, isPinnedCat && styles.catPinBtnTextActive]}>
+                            {isPinnedCat ? 'Pinned' : 'Pin'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        {isCustom && (
+                          <TouchableOpacity
+                            style={styles.catDeleteBtn}
+                            onPress={() => handleDeleteCustomCategory(cat)}
+                            activeOpacity={0.8}
+                          >
+                            <Trash2 size={15} color="#EF4444" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  );
+                })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -984,16 +1292,39 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingVertical: 7,
-    paddingHorizontal: 16,
+    paddingHorizontal: 15,
     borderRadius: radii.full,
     backgroundColor: colors.bgElevated,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
+  pillPinned: {
+    borderColor: 'rgba(29, 185, 84, 0.38)',
+    backgroundColor: 'rgba(29, 185, 84, 0.08)',
+  },
   pillActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
+  },
+  manageCategoriesPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: radii.full,
+    backgroundColor: 'rgba(29, 185, 84, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.35)',
+  },
+  manageCategoriesPillText: {
+    color: colors.primary,
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   pillText: {
     color: colors.textSecondary,
@@ -1303,5 +1634,131 @@ const styles = StyleSheet.create({
     color: '#000000',
     fontSize: 13,
     fontWeight: '800',
+  },
+  catModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  catModalCard: {
+    width: '100%',
+    maxWidth: 480,
+    maxHeight: '82%',
+    backgroundColor: '#121614',
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    padding: 20,
+  },
+  catModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  catModalTitle: {
+    color: colors.textPrimary,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  catModalSub: {
+    color: colors.textMuted,
+    fontSize: 12.5,
+    marginBottom: 14,
+  },
+  catInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
+  catInput: {
+    flex: 1,
+    backgroundColor: '#0A0D0B',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: colors.textPrimary,
+    fontSize: 13.5,
+  },
+  catAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.primary,
+    borderRadius: radii.md,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  catAddBtnText: {
+    color: '#000000',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  catListScroll: {
+    maxHeight: 340,
+  },
+  catListRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  catListMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginRight: 10,
+  },
+  catListName: {
+    color: colors.textPrimary,
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  catListBadge: {
+    color: colors.textMuted,
+    fontSize: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radii.full,
+  },
+  catListActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  catPinBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  catPinBtnActive: {
+    backgroundColor: colors.primary,
+  },
+  catPinBtnText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  catPinBtnTextActive: {
+    color: '#000000',
+    fontWeight: '800',
+  },
+  catDeleteBtn: {
+    padding: 6,
+    borderRadius: radii.sm,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
   },
 });

@@ -87,7 +87,7 @@ export const DesktopPlayerBar: React.FC = () => {
 
   const localArt = DownloadService.getLocalArtworkUri(trackId);
   const artworkCandidates = React.useMemo(
-    () => getTrackArtworkCandidates(currentTrack, 544, localArt),
+    () => getTrackArtworkCandidates(currentTrack, 240, localArt),
     [currentTrack, localArt],
   );
   const artworkUri = artworkCandidates.length > 0

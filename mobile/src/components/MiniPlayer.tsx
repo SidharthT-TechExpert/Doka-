@@ -45,7 +45,7 @@ export const MiniPlayer: React.FC = () => {
   if (!currentTrack) return null;
 
   const local = DownloadService.getLocalArtworkUri(trackId);
-  const artworkCandidates = getTrackArtworkCandidates(currentTrack, 400, local);
+  const artworkCandidates = getTrackArtworkCandidates(currentTrack, 200, local);
   const artworkUri = artworkCandidates.length > 0
     ? artworkCandidates[Math.min(imgErrorLevel, artworkCandidates.length - 1)]
     : null;

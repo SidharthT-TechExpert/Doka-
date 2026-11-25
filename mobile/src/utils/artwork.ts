@@ -14,22 +14,23 @@ export function extractYoutubeId(track?: Partial<TrackData> | null): string {
 
 /**
  * Returns true when a URL is a 4:3 YouTube hqdefault thumbnail (480x360 with top/bottom letterbox bars)
- * so square UI containers can slightly zoom-crop the bars out cleanly with zero extra HTTP 404s.
+ * so square UI containers can slightly zoom-crop the bars out cleanly without extra HTTP 404s.
  */
 export function needsLetterboxCrop(uri?: string | null): boolean {
   return !!uri && (uri.includes('/hqdefault.jpg') || uri.includes('/0.jpg'));
 }
 
 /**
- * Upgrade Googleusercontent / ggpht URLs to high-resolution square art (always 200 OK),
- * and keep ytimg URLs on reliable resolution tiers to avoid HTTP 404 stalls across grids/lists.
+ * Resize Googleusercontent / ggpht URLs to match exact UI container density (~15-40KB instead of 250KB w1200)
+ * and serve fast, bar-free mqdefault.jpg for ytimg cards/rows while reserving HD tiers for large heroes.
  */
-export function upscaleArtworkUrl(url?: string | null, targetSize: number = 544): string | undefined {
+export function upscaleArtworkUrl(url?: string | null, targetSize: number = 360): string | undefined {
   if (!url) return undefined;
 
   if (url.includes('googleusercontent.com') || url.includes('ggpht.com')) {
+    const safeSize = Math.min(800, Math.max(180, targetSize));
     if (/=(w\d+-h\d+|s\d+)/.test(url)) {
-      return url.replace(/=(w\d+-h\d+|s\d+)[^?#]*/, `=w${targetSize}-h${targetSize}-l90-rj`);
+      return url.replace(/=(w\d+-h\d+|s\d+)[^?#]*/, `=w${safeSize}-h${safeSize}-l90-rj`);
     }
     return url;
   }
@@ -37,9 +38,9 @@ export function upscaleArtworkUrl(url?: string | null, targetSize: number = 544)
   if (url.includes('ytimg.com') || url.includes('img.youtube.com')) {
     const ytMatch = url.match(/\/vi\/([a-zA-Z0-9_-]{11})\//);
     if (ytMatch?.[1]) {
-      // Only request maxresdefault for large hero displays (>=900px); use guaranteed hqdefault for lists/cards
-      const quality = targetSize >= 900 ? 'maxresdefault' : 'hqdefault';
-      return `https://i.ytimg.com/vi/${ytMatch[1]}/${quality}.jpg`;
+      if (targetSize >= 600) return `https://i.ytimg.com/vi/${ytMatch[1]}/maxresdefault.jpg`;
+      // mqdefault (320x180, ~12KB) loads 3-5x faster than hqdefault and has zero 4:3 black bars
+      return `https://i.ytimg.com/vi/${ytMatch[1]}/mqdefault.jpg`;
     }
   }
 
@@ -47,12 +48,11 @@ export function upscaleArtworkUrl(url?: string | null, targetSize: number = 544)
 }
 
 /**
- * Build an ordered, deduplicated list of artwork candidate URLs.
- * Lists & cards (<900px) use fast, reliable URLs first to eliminate 404 stalls & blank thumbnails.
+ * Build an ordered, deduplicated list of artwork candidate URLs optimized for speed & visual quality.
  */
 export function getTrackArtworkCandidates(
   track?: Partial<TrackData> | null,
-  targetSize: number = 544,
+  targetSize: number = 240,
   localArtworkUri?: string | null,
 ): string[] {
   if (!track) return [];
@@ -77,12 +77,14 @@ export function getTrackArtworkCandidates(
   }
 
   if (ytId) {
-    if (targetSize >= 900) {
+    if (targetSize >= 600) {
       add(`https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`);
-      add(`https://i.ytimg.com/vi/${ytId}/sddefault.jpg`);
+      add(`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`);
+      add(`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`);
+    } else {
+      add(`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`);
+      add(`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`);
     }
-    add(`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`);
-    add(`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`);
   } else if (rawUrl) {
     add(rawUrl);
   }

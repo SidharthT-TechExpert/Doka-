@@ -222,7 +222,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
                       <View style={styles.desktopArtworkWrapper}>
                         {pl.coverUrl ? (
                           <Image
-                            source={{ uri: upscaleArtworkUrl(pl.coverUrl, 544) || pl.coverUrl }}
+                            source={{ uri: upscaleArtworkUrl(pl.coverUrl, 360) || pl.coverUrl }}
                             style={styles.desktopPlaylistCover}
                             resizeMode="cover"
                           />

@@ -135,7 +135,7 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
 
   const localArtworkUri = isDownloaded ? DownloadService.getLocalArtworkUri(trackId) : null;
   const artworkCandidates = React.useMemo(
-    () => getTrackArtworkCandidates(track, 400, localArtworkUri),
+    () => getTrackArtworkCandidates(track, 200, localArtworkUri),
     [track, localArtworkUri],
   );
   const currentUri = artworkCandidates.length > 0

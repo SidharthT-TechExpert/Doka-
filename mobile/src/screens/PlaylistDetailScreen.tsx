@@ -688,7 +688,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           <View style={styles.desktopHeroRow}>
             {playlist?.coverUrl ? (
               <Image
-                source={{ uri: upscaleArtworkUrl(playlist.coverUrl, 800) || playlist.coverUrl }}
+                source={{ uri: upscaleArtworkUrl(playlist.coverUrl, 720) || playlist.coverUrl }}
                 style={styles.desktopCover}
                 resizeMode="cover"
               />
@@ -808,7 +808,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
             <View style={styles.header}>
               {playlist?.coverUrl ? (
                 <Image
-                  source={{ uri: upscaleArtworkUrl(playlist.coverUrl, 800) || playlist.coverUrl }}
+                  source={{ uri: upscaleArtworkUrl(playlist.coverUrl, 720) || playlist.coverUrl }}
                   style={styles.cover}
                   resizeMode="cover"
                 />

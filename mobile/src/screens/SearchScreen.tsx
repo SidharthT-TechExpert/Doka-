@@ -20,14 +20,14 @@ import { Search, X, Compass } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const CATEGORIES = [
-  { name: 'Malayalam Hits', colors: ['#E91429', '#8a0a16'] },
-  { name: 'Indie & Pop', colors: ['#19C66A', '#0D7B40'] },
-  { name: 'Bollywood', colors: ['#FF416C', '#FF4B2B'] },
-  { name: 'Hip-Hop & Rap', colors: ['#BA5D07', '#6c3202'] },
-  { name: 'Chill & Relax', colors: ['#1A2980', '#26D0CE'] },
+  { name: 'Tamil Hits', colors: ['#E91429', '#8a0a16'] },
+  { name: 'Hindi & Bollywood', colors: ['#FF416C', '#FF4B2B'] },
+  { name: 'English Pop', colors: ['#19C66A', '#0D7B40'] },
+  { name: 'Malayalam Hits', colors: ['#BA5D07', '#6c3202'] },
+  { name: 'Melody Classics', colors: ['#1A2980', '#26D0CE'] },
+  { name: 'Chill & Relax', colors: ['#0f2027', '#203a43'] },
   { name: 'Workout Bass', colors: ['#4776E6', '#8E54E9'] },
-  { name: 'Rock Classics', colors: ['#780206', '#061161'] },
-  { name: 'Focus & Study', colors: ['#0f2027', '#203a43'] },
+  { name: 'Party Hits', colors: ['#780206', '#061161'] },
 ];
 
 export const SearchScreen: React.FC = () => {

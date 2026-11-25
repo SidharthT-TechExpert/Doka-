@@ -152,9 +152,9 @@ const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
     }).start();
   }, [draggingQueueIdx, dragTargetIdx, itemIndex, isDragging, shiftAnim]);
 
-  // Use locally cached artwork for offline support, falling back cleanly through reliable URLs
+  // Use locally cached artwork for offline support, falling back cleanly through fast reliable URLs
   const localArtwork = DownloadService.getLocalArtworkUri(tId);
-  const thumbCandidates = getTrackArtworkCandidates(track, 320, localArtwork);
+  const thumbCandidates = getTrackArtworkCandidates(track, 200, localArtwork);
   const uri = thumbCandidates.length > 0 ? thumbCandidates[Math.min(imgErrLevel, thumbCandidates.length - 1)] : null;
   const cropLetterbox = needsLetterboxCrop(uri);
 
@@ -343,12 +343,13 @@ export const FullScreenPlayer: React.FC = () => {
   }, [trackId]);
 
   const artworkCandidates = useMemo(
-    () => getTrackArtworkCandidates(currentTrack, 1200, DownloadService.getLocalArtworkUri(trackId)),
+    () => getTrackArtworkCandidates(currentTrack, 800, DownloadService.getLocalArtworkUri(trackId)),
     [currentTrack, trackId],
   );
   const artworkUri = artworkCandidates.length > 0
     ? artworkCandidates[Math.min(artworkErrorLevel, artworkCandidates.length - 1)]
     : null;
+  const cropHeroBars = needsLetterboxCrop(artworkUri);
 
   // Fetch lyrics only when player is open AND lyrics tab is selected
   useEffect(() => {
@@ -977,9 +978,9 @@ export const FullScreenPlayer: React.FC = () => {
                 <View style={[styles.artworkContainer, styles.desktopArtworkShadow, { width: artworkSize, height: artworkSize, marginTop: 0 }]}>
                   {artworkUri ? (
                     <Image
-                      key={`main-dt-${trackId}-${artworkErrorLevel}`}
+                      key={`main-dt-${trackId}-${artworkUri}`}
                       source={{ uri: artworkUri }}
-                      style={styles.artwork}
+                      style={[styles.artwork, cropHeroBars && { transform: [{ scale: 1.34 }] }]}
                       resizeMode="cover"
                       onError={() => {
                         setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 5));
@@ -1124,9 +1125,9 @@ export const FullScreenPlayer: React.FC = () => {
                   <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize, marginTop: 0 }]}>
                     {artworkUri ? (
                       <Image
-                        key={`main-ls-${trackId}-${artworkErrorLevel}`}
+                        key={`main-ls-${trackId}-${artworkUri}`}
                         source={{ uri: artworkUri }}
-                        style={styles.artwork}
+                        style={[styles.artwork, cropHeroBars && { transform: [{ scale: 1.34 }] }]}
                         resizeMode="cover"
                         onError={() => {
                           setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
@@ -1275,9 +1276,9 @@ export const FullScreenPlayer: React.FC = () => {
                 <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize }]}>
                 {artworkUri ? (
                   <Image
-                    key={`main-${trackId}-${artworkErrorLevel}`}
+                    key={`main-${trackId}-${artworkUri}`}
                     source={{ uri: artworkUri }}
-                    style={styles.artwork}
+                    style={[styles.artwork, cropHeroBars && { transform: [{ scale: 1.34 }] }]}
                     resizeMode="cover"
                     onError={() => {
                       setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
