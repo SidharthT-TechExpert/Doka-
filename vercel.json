@@ -1,9 +1,15 @@
 {
-  "version": 2,
+  "buildCommand": "cd mobile && npm run build",
+  "outputDirectory": "mobile/dist",
+  "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/api/:match*",
-      "destination": "https://dokapi.sidhartht.online/api/:match*"
+      "source": "/api/(.*)",
+      "destination": "https://dokapi.sidhartht.online/api/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }

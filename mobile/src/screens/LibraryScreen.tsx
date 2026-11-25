@@ -15,29 +15,40 @@ import { MusicApi, PlaylistData } from '../api/client';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
-import { Plus, Heart, Music, ArrowDownCircle, Pin, FolderHeart, Sparkles } from 'lucide-react-native';
+import { Plus, Heart, Music, ArrowDownCircle, Pin, FolderHeart, Sparkles, WifiOff, RefreshCw } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [downloadedCount, setDownloadedCount] = useState(0);
+  const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
+  const [isOffline, setIsOffline] = useState(false);
   const [, setPinRevision] = useState(0);
 
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
   const loadPlaylists = useCallback(async (isRefresh = false) => {
+    // Keep local offline count accurate before and after network calls
+    setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     try {
       const data = await MusicApi.getPlaylists(isRefresh);
       setPlaylists(data);
-      setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
+      setIsOffline(false);
     } catch (err) {
       console.warn('Library load error:', err);
+      setIsOffline(true);
+    } finally {
+      setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     }
   }, []);
 
   useEffect(() => {
+    setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
+    DownloadService.init().then(() => {
+      setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
+    });
+
     loadPlaylists(false);
 
     const unsubscribe = DownloadService.subscribe(() => {
@@ -104,6 +115,25 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
           />
         }
       >
+        {/* Offline Notice Banner */}
+        {isOffline && (
+          <View style={styles.offlineBanner}>
+            <View style={styles.offlineIconBox}>
+              <WifiOff size={18} color="#FFB800" />
+            </View>
+            <View style={styles.offlineTextContainer}>
+              <Text style={styles.offlineTitle}>Offline Mode Active</Text>
+              <Text style={styles.offlineSubtitle}>
+                No internet connection. Showing your device's downloaded ({downloadedCount}) and liked songs.
+              </Text>
+            </View>
+            <TouchableOpacity style={styles.offlineRetryBtn} onPress={onRefresh}>
+              <RefreshCw size={13} color={colors.primary} />
+              <Text style={styles.offlineRetryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* SECTION 1: YOUR COLLECTION */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Your Collection</Text>
@@ -157,22 +187,41 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
         </View>
 
         {sortedPlaylists.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <FolderHeart size={36} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>No Playlists Yet</Text>
-            <Text style={styles.emptySubtitle}>
-              Paste any Spotify or YouTube link to import albums, playlists, or songs ad-free into Doga.
-            </Text>
-            <TouchableOpacity
-              style={styles.importCtaButton}
-              onPress={() => setShowImportModal(true)}
-              delayPressIn={0}
-              activeOpacity={0.85}
-            >
-              <Sparkles size={16} color={colors.textDark} />
-              <Text style={styles.importCtaText}>Import Playlist</Text>
-            </TouchableOpacity>
-          </View>
+          isOffline ? (
+            <View style={styles.emptyContainer}>
+              <WifiOff size={36} color={colors.textMuted} />
+              <Text style={styles.emptyTitle}>You're Currently Offline</Text>
+              <Text style={styles.emptySubtitle}>
+                Cloud playlists will sync automatically once an internet connection is restored.
+              </Text>
+              <TouchableOpacity
+                style={styles.importCtaButton}
+                onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
+                delayPressIn={0}
+                activeOpacity={0.85}
+              >
+                <ArrowDownCircle size={16} color={colors.textDark} />
+                <Text style={styles.importCtaText}>Open Downloads ({downloadedCount} songs)</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.emptyContainer}>
+              <FolderHeart size={36} color={colors.textMuted} />
+              <Text style={styles.emptyTitle}>No Playlists Yet</Text>
+              <Text style={styles.emptySubtitle}>
+                Paste any Spotify or YouTube link to import albums, playlists, or songs ad-free into Doga.
+              </Text>
+              <TouchableOpacity
+                style={styles.importCtaButton}
+                onPress={() => setShowImportModal(true)}
+                delayPressIn={0}
+                activeOpacity={0.85}
+              >
+                <Sparkles size={16} color={colors.textDark} />
+                <Text style={styles.importCtaText}>Import Playlist</Text>
+              </TouchableOpacity>
+            </View>
+          )
         ) : (
           sortedPlaylists.map((pl) => {
             const isPinned = DownloadService.isPinned(pl._id);
@@ -392,5 +441,53 @@ const styles = StyleSheet.create({
     color: colors.textDark,
     fontSize: 14,
     fontWeight: '800',
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 184, 0, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 184, 0, 0.25)',
+    borderRadius: radii.md,
+    padding: 12,
+    marginBottom: 16,
+  },
+  offlineIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.sm,
+    backgroundColor: 'rgba(255, 184, 0, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  offlineTextContainer: {
+    flex: 1,
+    marginRight: 8,
+  },
+  offlineTitle: {
+    color: '#FFB800',
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  offlineSubtitle: {
+    color: colors.textSecondary,
+    fontSize: 11.5,
+    lineHeight: 16,
+  },
+  offlineRetryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.full,
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+  },
+  offlineRetryText: {
+    color: colors.primary,
+    fontSize: 11.5,
+    fontWeight: '700',
   },
 });

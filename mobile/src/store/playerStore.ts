@@ -6,6 +6,7 @@ import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
 
 const STORAGE_KEY_LIKED_TRACKS = '@doka_liked_tracks_v2';
+const STORAGE_KEY_LIKED_SORT = '@doka_liked_sort_mode_v1';
 
 interface PlayerState {
   currentTrack: TrackData | null;
@@ -21,11 +22,13 @@ interface PlayerState {
   repeatMode: 'off' | 'all' | 'one';
   likedTrackIds: string[];
   likedTracks: TrackData[];
+  likedSortMode: 'lifo' | 'fifo' | 'custom' | 'title';
 
   // Sleep Timer
   sleepTimerType: 'duration' | 'end_of_song' | null;
   sleepTimerEndsAt: number | null;
   sleepTimerRemainingSeconds: number | null;
+  sleepTimerTotalSeconds: number | null;
 
   // Actions
   playTrack: (track: TrackData, newQueue?: TrackData[]) => Promise<void>;
@@ -38,11 +41,14 @@ interface PlayerState {
   setFullScreen: (open: boolean) => void;
   toggleLike: (trackOrId: TrackData | string) => void;
   setLikedTracks: (tracks: TrackData[]) => void;
+  setLikedSortMode: (mode: 'lifo' | 'fifo' | 'custom' | 'title') => void;
+  getSortedLikedTracks: (overrideMode?: 'lifo' | 'fifo' | 'custom' | 'title') => TrackData[];
   clearLikedTracks: () => void;
   toggleShuffle: () => void;
   shufflePlay: (tracks: TrackData[], startIndex?: number) => Promise<void>;
   toggleRepeat: () => void;
   setSleepTimer: (type: 'duration' | 'end_of_song', minutes?: number) => void;
+  extendSleepTimer: (extraMinutes: number) => void;
   clearSleepTimer: () => void;
   playNext: (track: TrackData) => void;
   addToQueue: (track: TrackData) => void;
@@ -195,9 +201,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     repeatMode: 'off',
     likedTrackIds: [],
     likedTracks: [],
+    likedSortMode: 'lifo',
     sleepTimerType: null,
     sleepTimerEndsAt: null,
     sleepTimerRemainingSeconds: null,
+    sleepTimerTotalSeconds: null,
 
     playTrack: async (track: TrackData, newQueue?: TrackData[]) => {
       const requestId = ++activePlaybackRequestId;
@@ -504,8 +512,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const newIds = tracks
         .map((t) => getTrackIdentifier(t))
         .filter(Boolean);
-      set({ likedTracks: tracks, likedTrackIds: newIds });
+      set({ likedTracks: tracks, likedTrackIds: newIds, likedSortMode: 'custom' });
       AsyncStorage.setItem(STORAGE_KEY_LIKED_TRACKS, JSON.stringify(tracks)).catch(() => {});
+      AsyncStorage.setItem(STORAGE_KEY_LIKED_SORT, 'custom').catch(() => {});
+    },
+
+    setLikedSortMode: (mode: 'lifo' | 'fifo' | 'custom' | 'title') => {
+      set({ likedSortMode: mode });
+      AsyncStorage.setItem(STORAGE_KEY_LIKED_SORT, mode).catch(() => {});
+    },
+
+    getSortedLikedTracks: (overrideMode?: 'lifo' | 'fifo' | 'custom' | 'title') => {
+      const mode = overrideMode || get().likedSortMode;
+      const tracks = [...get().likedTracks];
+      if (mode === 'fifo') {
+        // First In, First Out (Oldest liked first: reverse of the prepended list)
+        return tracks.reverse();
+      }
+      if (mode === 'title') {
+        return tracks.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+      }
+      // 'lifo' (Most recently liked first) or 'custom' (manual drag order)
+      return tracks;
     },
 
     clearLikedTracks: () => {
@@ -597,16 +625,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           sleepTimerType: 'end_of_song',
           sleepTimerEndsAt: null,
           sleepTimerRemainingSeconds: null,
+          sleepTimerTotalSeconds: null,
         });
         return;
       }
 
       const durationMinutes = minutes || 15;
-      const endsAt = Date.now() + durationMinutes * 60 * 1000;
+      const totalSec = Math.round(durationMinutes * 60);
+      const endsAt = Date.now() + totalSec * 1000;
       set({
         sleepTimerType: 'duration',
         sleepTimerEndsAt: endsAt,
-        sleepTimerRemainingSeconds: durationMinutes * 60,
+        sleepTimerRemainingSeconds: totalSec,
+        sleepTimerTotalSeconds: totalSec,
       });
 
       sleepTimerInterval = setInterval(() => {
@@ -622,11 +653,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             sleepTimerType: null,
             sleepTimerEndsAt: null,
             sleepTimerRemainingSeconds: null,
+            sleepTimerTotalSeconds: null,
           });
         } else {
           set({ sleepTimerRemainingSeconds: remaining });
         }
       }, 1000);
+    },
+
+    extendSleepTimer: (extraMinutes: number) => {
+      const state = get();
+      if (state.sleepTimerType !== 'duration' || !state.sleepTimerEndsAt) {
+        get().setSleepTimer('duration', extraMinutes);
+        return;
+      }
+      const extraMs = extraMinutes * 60 * 1000;
+      const newEndsAt = state.sleepTimerEndsAt + extraMs;
+      const newRemaining = Math.max(0, Math.round((newEndsAt - Date.now()) / 1000));
+      const newTotal = (state.sleepTimerTotalSeconds || 0) + extraMinutes * 60;
+      set({
+        sleepTimerEndsAt: newEndsAt,
+        sleepTimerRemainingSeconds: newRemaining,
+        sleepTimerTotalSeconds: newTotal,
+      });
     },
 
     clearSleepTimer: () => {
@@ -638,6 +687,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         sleepTimerType: null,
         sleepTimerEndsAt: null,
         sleepTimerRemainingSeconds: null,
+        sleepTimerTotalSeconds: null,
       });
     },
 
@@ -867,15 +917,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   };
 });
 
-// Asynchronously hydrate persisted liked tracks from local storage
-AsyncStorage.getItem(STORAGE_KEY_LIKED_TRACKS)
-  .then((raw) => {
-    if (raw) {
-      const parsed: TrackData[] = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const ids = parsed.map((t) => t.youtubeId || (t as any).id).filter(Boolean);
-        usePlayerStore.setState({ likedTracks: parsed, likedTrackIds: ids });
-      }
+// Asynchronously hydrate persisted liked tracks and sort mode from local storage
+Promise.all([
+  AsyncStorage.getItem(STORAGE_KEY_LIKED_TRACKS),
+  AsyncStorage.getItem(STORAGE_KEY_LIKED_SORT),
+])
+  .then(([rawTracks, rawSort]) => {
+    if (rawTracks) {
+      try {
+        const parsed: TrackData[] = JSON.parse(rawTracks);
+        if (Array.isArray(parsed)) {
+          const ids = parsed.map((t) => t.youtubeId || (t as any).id || (t as any)._id).filter(Boolean);
+          const sortMode =
+            rawSort && ['lifo', 'fifo', 'custom', 'title'].includes(rawSort)
+              ? (rawSort as any)
+              : 'lifo';
+          usePlayerStore.setState({ likedTracks: parsed, likedTrackIds: ids, likedSortMode: sortMode });
+        }
+      } catch {}
     }
   })
   .catch(() => {});

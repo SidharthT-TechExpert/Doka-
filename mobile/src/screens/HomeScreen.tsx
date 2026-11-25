@@ -19,7 +19,7 @@ import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { DogaLogo } from '../components/DogaLogo';
-import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart, Pin } from 'lucide-react-native';
+import { PlusCircle, Sparkles, Music, Play, Radio, Flame, Heart, Pin, ArrowDownCircle, WifiOff, RefreshCw } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 const FILTER_PILLS = ['All', 'Music', 'Relax', 'Energize', 'Malayalam', 'Workout', 'Party'];
@@ -31,6 +31,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
+  const [isOffline, setIsOffline] = useState(false);
   const [pinnedPlaylistIds, setPinnedPlaylistIds] = useState<string[]>(() => DownloadService.getPinnedPlaylistIds());
 
   // Selective store subscriptions to avoid full re-renders on every progress tick
@@ -38,8 +40,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
   useEffect(() => {
+    setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
+    DownloadService.init().then(() => {
+      setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
+    });
+
     const unsubscribe = DownloadService.subscribe(() => {
       setPinnedPlaylistIds(DownloadService.getPinnedPlaylistIds());
+      setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     });
     return unsubscribe;
   }, []);
@@ -55,6 +63,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   }, [playlists, pinnedPlaylistIds]);
 
   const loadData = useCallback(async (isRefresh = false) => {
+    setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     try {
       const [plist, tracks] = await Promise.all([
         MusicApi.getPlaylists(isRefresh),
@@ -62,10 +71,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       ]);
       setPlaylists(plist);
       setTopTracks(tracks);
+      setIsOffline(false);
     } catch (err) {
       console.warn('Load home error:', err);
+      setIsOffline(true);
     } finally {
       setLoadingInitial(false);
+      setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     }
   }, []);
 
@@ -86,16 +98,20 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return 'Good evening';
   };
 
-  // Filter tracks based on selected pill
+  // Filter tracks based on selected pill, falling back to downloaded offline tracks when offline
   const filteredTracks = useMemo(() => {
-    if (selectedPill === 'All' || selectedPill === 'Music') return topTracks;
+    let sourceTracks = topTracks;
+    if (sourceTracks.length === 0) {
+      sourceTracks = DownloadService.getAllDownloadedTracks();
+    }
+    if (selectedPill === 'All' || selectedPill === 'Music') return sourceTracks;
     const term = selectedPill.toLowerCase();
-    return topTracks.filter((t) => {
+    return sourceTracks.filter((t) => {
       const title = (t.title || '').toLowerCase();
       const artist = (t.artist || '').toLowerCase();
       return title.includes(term) || artist.includes(term);
     });
-  }, [topTracks, selectedPill]);
+  }, [topTracks, selectedPill, downloadedCount]);
 
   const renderTrackItem = useCallback(
     ({ item, index }: { item: TrackData; index: number }) => (
@@ -112,6 +128,22 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const renderHeader = useMemo(() => {
     return (
       <View>
+        {/* Offline Banner when no connection */}
+        {isOffline && (
+          <View style={styles.offlineBanner}>
+            <View style={styles.offlineIconBox}>
+              <WifiOff size={16} color="#FFB800" />
+            </View>
+            <Text style={styles.offlineBannerText}>
+              Offline Mode • Showing {downloadedCount} downloaded songs
+            </Text>
+            <TouchableOpacity style={styles.offlineRetryBtn} onPress={onRefresh}>
+              <RefreshCw size={12} color={colors.primary} />
+              <Text style={styles.offlineRetryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Greeting Top Section */}
         <View style={styles.greetingContainer}>
           <Text style={styles.greeting}>{getGreeting()}</Text>
@@ -158,8 +190,23 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             </Text>
           </TouchableOpacity>
 
+          {/* Downloaded Music Tile (Always accessible on Home) */}
+          <TouchableOpacity
+            style={styles.gridItem}
+            delayPressIn={0}
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'downloaded-tracks' })}
+          >
+            <View style={[styles.gridImage, styles.downloadedSongsBox]}>
+              <ArrowDownCircle size={22} color={colors.primary} strokeWidth={2.4} />
+            </View>
+            <Text style={styles.gridText} numberOfLines={1}>
+              Downloads ({downloadedCount})
+            </Text>
+          </TouchableOpacity>
+
           {/* User & Recent Playlists (Sorted with Pinned Priority) */}
-          {sortedPlaylists.slice(0, 5).map((item) => {
+          {sortedPlaylists.slice(0, 4).map((item) => {
             const isPinned = DownloadService.isPinned(item._id);
             return (
               <TouchableOpacity
@@ -236,7 +283,11 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           <View style={styles.sectionTitleRow}>
             <Sparkles size={18} color={colors.primary} />
             <Text style={styles.sectionTitle}>
-              {selectedPill === 'All' ? 'Discover & Play' : `${selectedPill} Songs`}
+              {isOffline
+                ? 'Offline Music'
+                : selectedPill === 'All'
+                ? 'Discover & Play'
+                : `${selectedPill} Songs`}
             </Text>
           </View>
           <Text style={styles.songCountBadge}>{filteredTracks.length} tracks</Text>
@@ -246,11 +297,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   }, [
     sortedPlaylists,
     likedTrackIds.length,
+    downloadedCount,
+    isOffline,
     selectedPill,
     topTracks,
     filteredTracks.length,
     navigation,
     playTrack,
+    onRefresh,
   ]);
 
   return (
@@ -451,6 +505,55 @@ const styles = StyleSheet.create({
     backgroundColor: colors.likedPurple,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  downloadedSongsBox: {
+    backgroundColor: colors.bgElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRightWidth: 1,
+    borderRightColor: colors.borderSubtle,
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 184, 0, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 184, 0, 0.25)',
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
+    gap: 8,
+  },
+  offlineIconBox: {
+    width: 24,
+    height: 24,
+    borderRadius: radii.xs,
+    backgroundColor: 'rgba(255, 184, 0, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offlineBannerText: {
+    color: '#FFB800',
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1,
+  },
+  offlineRetryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.full,
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+  },
+  offlineRetryText: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '700',
   },
   gridFallback: {
     backgroundColor: colors.bgElevated,

@@ -6,6 +6,9 @@ const DOWNLOAD_DIR = `${FileSystem.documentDirectory}doga_downloads/`;
 const STORAGE_KEY_TRACKS = 'doga_downloaded_tracks_v1';
 const STORAGE_KEY_PINNED = 'doga_pinned_playlists_v1';
 const STORAGE_KEY_DOWNLOAD_ORDER = 'doga_download_order_v1';
+const STORAGE_KEY_DOWNLOAD_SORT = 'doga_download_sort_mode_v1';
+
+export type TrackSortMode = 'lifo' | 'fifo' | 'custom' | 'title';
 
 export interface DownloadedTrack extends TrackData {
   localAudioUri: string;
@@ -17,6 +20,7 @@ class OfflineDownloadEngine {
   private downloadedMap: Map<string, DownloadedTrack> = new Map();
   private pinnedPlaylistIds: Set<string> = new Set();
   private downloadOrder: string[] = [];
+  private sortMode: TrackSortMode = 'lifo';
   private isInitialized: boolean = false;
   private listeners: Set<() => void> = new Set();
 
@@ -25,21 +29,20 @@ class OfflineDownloadEngine {
 
     try {
       // Ensure download directory exists
-      const dirInfo = await FileSystem.getInfoAsync(DOWNLOAD_DIR);
-      if (!dirInfo.exists) {
-        await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true });
+      if (FileSystem.documentDirectory) {
+        const dirInfo = await FileSystem.getInfoAsync(DOWNLOAD_DIR);
+        if (!dirInfo.exists) {
+          await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true });
+        }
       }
 
       // Load downloaded tracks metadata from AsyncStorage
       const rawTracks = await AsyncStorage.getItem(STORAGE_KEY_TRACKS);
       if (rawTracks) {
         const parsed: Record<string, DownloadedTrack> = JSON.parse(rawTracks);
-        // Verify files actually exist on disk
+        // Pre-populate map immediately so offline UI is instant
         for (const [id, track] of Object.entries(parsed)) {
-          const fileInfo = await FileSystem.getInfoAsync(track.localAudioUri);
-          if (fileInfo.exists) {
-            this.downloadedMap.set(id, track);
-          }
+          this.downloadedMap.set(id, track);
         }
       }
 
@@ -54,6 +57,12 @@ class OfflineDownloadEngine {
         } catch {}
       }
 
+      // Load sort mode preference
+      const rawSort = await AsyncStorage.getItem(STORAGE_KEY_DOWNLOAD_SORT);
+      if (rawSort && ['lifo', 'fifo', 'custom', 'title'].includes(rawSort)) {
+        this.sortMode = rawSort as TrackSortMode;
+      }
+
       // Load pinned playlist IDs
       const rawPinned = await AsyncStorage.getItem(STORAGE_KEY_PINNED);
       if (rawPinned) {
@@ -62,8 +71,11 @@ class OfflineDownloadEngine {
       }
 
       this.isInitialized = true;
+      this.notify();
     } catch (err) {
       console.warn('[DownloadService] Init error:', err);
+      this.isInitialized = true;
+      this.notify();
     }
   }
 
@@ -101,9 +113,32 @@ class OfflineDownloadEngine {
     return item?.localArtworkUri || null;
   }
 
-  getAllDownloadedTracks(): DownloadedTrack[] {
+  getSortMode(): TrackSortMode {
+    return this.sortMode;
+  }
+
+  async setSortMode(mode: TrackSortMode): Promise<void> {
+    this.sortMode = mode;
+    await AsyncStorage.setItem(STORAGE_KEY_DOWNLOAD_SORT, mode);
+    this.notify();
+  }
+
+  getAllDownloadedTracks(overrideSortMode?: TrackSortMode): DownloadedTrack[] {
+    const mode = overrideSortMode || this.sortMode;
     const all = Array.from(this.downloadedMap.values());
-    if (this.downloadOrder && this.downloadOrder.length > 0) {
+
+    if (mode === 'fifo') {
+      // First In, First Out (Oldest downloaded first)
+      return all.sort((a, b) => a.downloadedAt - b.downloadedAt);
+    }
+
+    if (mode === 'title') {
+      // Alphabetical A-Z
+      return all.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    }
+
+    if (mode === 'custom' && this.downloadOrder && this.downloadOrder.length > 0) {
+      // Custom drag-and-drop manual reorder
       const orderMap = new Map<string, number>();
       this.downloadOrder.forEach((id, idx) => orderMap.set(id, idx));
       return all.sort((a, b) => {
@@ -115,12 +150,16 @@ class OfflineDownloadEngine {
         return b.downloadedAt - a.downloadedAt;
       });
     }
+
+    // Default 'lifo' (Last In, First Out: Most recently downloaded first)
     return all.sort((a, b) => b.downloadedAt - a.downloadedAt);
   }
 
   async reorderDownloadedTracks(trackIds: string[]): Promise<void> {
     this.downloadOrder = trackIds;
+    this.sortMode = 'custom';
     await AsyncStorage.setItem(STORAGE_KEY_DOWNLOAD_ORDER, JSON.stringify(trackIds));
+    await AsyncStorage.setItem(STORAGE_KEY_DOWNLOAD_SORT, 'custom');
     this.notify();
   }
 

@@ -32,8 +32,18 @@ import {
   Pin,
   ArrowDownToLine,
   CheckCircle2,
+  ArrowUpDown,
+  Check,
 } from 'lucide-react-native';
+import { Modal } from 'react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
+
+const SORT_OPTIONS = [
+  { id: 'lifo', label: 'Recently Added (LIFO)', description: 'Most recently added tracks appear first' },
+  { id: 'fifo', label: 'First Added (FIFO)', description: 'Earliest added tracks appear first' },
+  { id: 'custom', label: 'Custom Order', description: 'Manual drag-and-drop order' },
+  { id: 'title', label: 'Title (A to Z)', description: 'Alphabetical order by track name' },
+];
 
 export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = ({
   route,
@@ -48,6 +58,12 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [scrollEnabled, setScrollEnabled] = useState(true);
+  const [sortMode, setSortMode] = useState<'lifo' | 'fifo' | 'custom' | 'title'>(() => {
+    if (playlistId === 'downloaded-tracks') return DownloadService.getSortMode();
+    if (playlistId === 'liked-songs') return usePlayerStore.getState().likedSortMode;
+    return 'custom';
+  });
+  const [sortModalVisible, setSortModalVisible] = useState(false);
 
   // Dark Theme Action Modal & Confirmation State
   const [actionModalVisible, setActionModalVisible] = useState(false);
@@ -282,6 +298,51 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     return responder;
   }, [playlistId, dragTranslateY, stopAutoScroll, updateHoverWithDelta, checkAutoScroll, showToast]);
 
+  const getSortLabel = (mode: string) => {
+    switch (mode) {
+      case 'lifo':
+        return 'Recently Added (LIFO)';
+      case 'fifo':
+        return 'First Added (FIFO)';
+      case 'title':
+        return 'Title (A-Z)';
+      case 'custom':
+      default:
+        return 'Custom Order';
+    }
+  };
+
+  const handleSelectSortMode = async (mode: 'lifo' | 'fifo' | 'custom' | 'title') => {
+    setSortMode(mode);
+    setSortModalVisible(false);
+    try {
+      Vibration.vibrate(20);
+    } catch {}
+
+    if (playlistId === 'downloaded-tracks') {
+      await DownloadService.setSortMode(mode);
+      const offlineTracks = DownloadService.getAllDownloadedTracks();
+      setPlaylist((prev) => (prev ? { ...prev, tracks: offlineTracks, trackCount: offlineTracks.length } : null));
+      showToast(`Sorted by ${getSortLabel(mode)}`);
+    } else if (playlistId === 'liked-songs') {
+      usePlayerStore.getState().setLikedSortMode(mode);
+      const sorted = usePlayerStore.getState().getSortedLikedTracks(mode);
+      setPlaylist((prev) => (prev ? { ...prev, tracks: sorted, trackCount: sorted.length } : null));
+      showToast(`Sorted by ${getSortLabel(mode)}`);
+    } else {
+      if (playlist && playlist.tracks) {
+        let sorted = [...playlist.tracks];
+        if (mode === 'title') {
+          sorted.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+        } else if (mode === 'fifo') {
+          sorted.reverse();
+        }
+        setPlaylist({ ...playlist, tracks: sorted });
+        showToast(`Sorted by ${getSortLabel(mode)}`);
+      }
+    }
+  };
+
   const loadPlaylist = useCallback(async () => {
     try {
       setLoading(true);
@@ -289,6 +350,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
       // Handle offline downloaded special playlist
       if (playlistId === 'downloaded-tracks') {
         const offlineTracks = DownloadService.getAllDownloadedTracks();
+        setSortMode(DownloadService.getSortMode());
         setPlaylist({
           _id: 'downloaded-tracks',
           title: 'Downloaded Music',
@@ -305,7 +367,8 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
       // Handle virtual Liked Songs playlist
       if (playlistId === 'liked-songs') {
-        const likedTracks = usePlayerStore.getState().likedTracks || [];
+        const likedTracks = usePlayerStore.getState().getSortedLikedTracks();
+        setSortMode(usePlayerStore.getState().likedSortMode);
         setPlaylist({
           _id: 'liked-songs',
           title: 'Liked Songs',
@@ -337,20 +400,26 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
       setIsPinned(DownloadService.isPinned(playlistId));
       if (playlistId === 'downloaded-tracks') {
         const offlineTracks = DownloadService.getAllDownloadedTracks();
+        setSortMode(DownloadService.getSortMode());
         setPlaylist((prev) => (prev ? { ...prev, tracks: offlineTracks, trackCount: offlineTracks.length } : null));
       }
     });
 
     const unsubscribePlayer = usePlayerStore.subscribe((state, prevState) => {
-      if (playlistId === 'liked-songs' && state.likedTracks !== prevState.likedTracks) {
+      if (
+        playlistId === 'liked-songs' &&
+        (state.likedTracks !== prevState.likedTracks || state.likedSortMode !== prevState.likedSortMode)
+      ) {
+        const sorted = state.getSortedLikedTracks();
+        setSortMode(state.likedSortMode);
         setPlaylist((prev) =>
           prev
             ? {
                 ...prev,
-                tracks: state.likedTracks,
-                trackCount: state.likedTracks.length,
-                coverUrl: state.likedTracks[0]?.thumbnailUrl || '',
-                description: `${state.likedTracks.length} favorite tracks • 100% Offline Ready`,
+                tracks: sorted,
+                trackCount: sorted.length,
+                coverUrl: sorted[0]?.thumbnailUrl || '',
+                description: `${sorted.length} favorite tracks • 100% Offline Ready`,
               }
             : null,
         );
@@ -711,6 +780,21 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Sleek Sort Bar (Pill & Drag Order Hint) */}
+      <View style={styles.sortBar}>
+        <TouchableOpacity
+          style={styles.sortPill}
+          onPress={() => setSortModalVisible(true)}
+          activeOpacity={0.8}
+        >
+          <ArrowUpDown size={13} color={colors.primary} />
+          <Text style={styles.sortPillText}>{getSortLabel(sortMode)}</Text>
+        </TouchableOpacity>
+        <Text style={styles.sortSubText}>
+          {sortMode === 'custom' ? 'Drag = to reorder' : 'Tap to change order'}
+        </Text>
+      </View>
     </>
   );
 
@@ -785,6 +869,59 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         onConfirm={confirmModalConfig.onConfirm}
         onCancel={() => setConfirmModalVisible(false)}
       />
+
+      {/* AMOLED Dark Theme Sort Selection Modal */}
+      <Modal
+        visible={sortModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSortModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.sortModalOverlay}
+          activeOpacity={1}
+          onPress={() => setSortModalVisible(false)}
+        >
+          <View style={styles.sortModalSheet} onStartShouldSetResponder={() => true}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sortModalHeader}>
+              <View style={styles.sortHeaderIconBox}>
+                <ArrowUpDown size={18} color={colors.primary} />
+              </View>
+              <View style={{ marginLeft: 10 }}>
+                <Text style={styles.sortModalTitle}>Sort Tracks</Text>
+                <Text style={styles.sortModalSubtitle}>
+                  {playlistId === 'downloaded-tracks'
+                    ? 'Downloaded Music'
+                    : playlistId === 'liked-songs'
+                    ? 'Liked Songs'
+                    : playlist?.title || 'Playlist'}
+                </Text>
+              </View>
+            </View>
+
+            {SORT_OPTIONS.map((opt) => {
+              const isSelected = sortMode === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  style={[styles.sortOptionRow, isSelected && styles.sortOptionRowSelected]}
+                  onPress={() => handleSelectSortMode(opt.id as any)}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.sortOptionTextCol}>
+                    <Text style={[styles.sortOptionLabel, isSelected && styles.sortOptionLabelSelected]}>
+                      {opt.label}
+                    </Text>
+                    <Text style={styles.sortOptionDesc}>{opt.description}</Text>
+                  </View>
+                  {isSelected && <Check size={18} color={colors.primary} strokeWidth={2.8} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       {/* Sleek Floating AMOLED Dark Toast Notification */}
       {toastMessage ? (
@@ -960,5 +1097,110 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 13.5,
     fontWeight: '700',
+  },
+  sortBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.3)',
+    borderRadius: radii.full,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  sortPillText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  sortSubText: {
+    color: colors.textMuted,
+    fontSize: 11.5,
+    fontWeight: '500',
+  },
+  sortModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    justifyContent: 'flex-end',
+  },
+  sortModalSheet: {
+    backgroundColor: '#121614',
+    borderTopLeftRadius: radii.xl,
+    borderTopRightRadius: radii.xl,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors.borderSubtle,
+    paddingHorizontal: 20,
+    paddingBottom: Platform.OS === 'ios' ? 40 : 24,
+    paddingTop: 12,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    alignSelf: 'center',
+    marginBottom: 16,
+  },
+  sortModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  sortHeaderIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.sm,
+    backgroundColor: 'rgba(25, 198, 106, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sortModalTitle: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  sortModalSubtitle: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 1,
+  },
+  sortOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: radii.md,
+    marginTop: 6,
+  },
+  sortOptionRowSelected: {
+    backgroundColor: 'rgba(25, 198, 106, 0.08)',
+  },
+  sortOptionTextCol: {
+    flex: 1,
+  },
+  sortOptionLabel: {
+    color: colors.textPrimary,
+    fontSize: 14.5,
+    fontWeight: '600',
+  },
+  sortOptionLabelSelected: {
+    color: colors.primary,
+    fontWeight: '800',
+  },
+  sortOptionDesc: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: 2,
   },
 });

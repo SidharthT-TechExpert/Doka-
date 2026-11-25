@@ -30,6 +30,9 @@ import {
   Music2,
   X,
   Check,
+  Timer,
+  Clock,
+  Minus,
 } from 'lucide-react-native';
 import { TrackData, MusicApi, PlaylistData } from '../api/client';
 import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
@@ -63,12 +66,15 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
     likedTrackIds,
     sleepTimerType,
     sleepTimerRemainingSeconds,
+    sleepTimerTotalSeconds,
     setSleepTimer,
+    extendSleepTimer,
     clearSleepTimer,
     setFullScreen,
   } = usePlayerStore();
 
   const [currentView, setCurrentView] = useState<ModalView>('main');
+  const [customMinutes, setCustomMinutes] = useState(45);
   const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState('');
@@ -197,7 +203,31 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
     }
   };
 
-  // 6. Sleep Timer Selection
+  // 6. Sleep Timer Selection & Live Countdown Clock
+  const formatCountdown = (totalSec: number | null) => {
+    if (totalSec === null || totalSec <= 0) return '00:00';
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (hrs > 0) {
+      return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
+
+  const handleAdjustCustom = (delta: number) => {
+    setCustomMinutes((prev) => Math.min(240, Math.max(1, prev + delta)));
+  };
+
+  const handleStartCustomTimer = () => {
+    handleSelectSleepTimer('duration', customMinutes);
+  };
+
+  const handleExtendTimer = (extra: number) => {
+    extendSleepTimer(extra);
+    showFeedback(`Added ${extra} minutes to sleep timer`);
+  };
+
   const handleSelectSleepTimer = (type: 'duration' | 'end_of_song', minutes?: number) => {
     setSleepTimer(type, minutes);
     const label = type === 'end_of_song' ? 'at end of song' : `in ${minutes} minutes`;
@@ -520,7 +550,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                 </ScrollView>
               )}
 
-              {/* VIEW 2: SLEEP TIMER (Matching YouTube Music Screenshot) */}
+              {/* VIEW 2: SLEEP TIMER (COUNT CLOCK SYSTEM & CUSTOM TIMER) */}
               {currentView === 'sleep' && (
                 <View style={styles.subViewContainer}>
                   {/* Sub Header */}
@@ -541,47 +571,133 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                   </View>
 
                   <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sleepOptionsScroll}>
-                    {/* Active Timer Indicator */}
-                    {getSleepTimerLabel() && (
-                      <View style={styles.activeTimerBanner}>
-                        <Moon size={16} color={colors.primary} />
-                        <Text style={styles.activeTimerBannerText}>
-                          Currently set: {getSleepTimerLabel()}
-                        </Text>
+                    {/* 1. LIVE COUNT CLOCK SYSTEM (When timer is running) */}
+                    {sleepTimerType === 'duration' && sleepTimerRemainingSeconds !== null && (
+                      <View style={styles.clockCard}>
+                        <View style={styles.clockPulseRow}>
+                          <View style={styles.clockPulseDot} />
+                          <Text style={styles.clockLiveStatus}>LIVE SLEEP TIMER</Text>
+                          <Text style={styles.clockTargetTime}>Auto-pauses</Text>
+                        </View>
+                        <Text style={styles.clockDigits}>{formatCountdown(sleepTimerRemainingSeconds)}</Text>
+
+                        {/* Progress Bar */}
+                        <View style={styles.clockProgressTrack}>
+                          <View
+                            style={[
+                              styles.clockProgressBar,
+                              {
+                                width: `${Math.min(
+                                  100,
+                                  Math.max(
+                                    0,
+                                    (1 - sleepTimerRemainingSeconds / (sleepTimerTotalSeconds || Math.max(sleepTimerRemainingSeconds, 1))) * 100
+                                  )
+                                )}%`,
+                              },
+                            ]}
+                          />
+                        </View>
+
+                        {/* Quick Extensions */}
+                        <View style={styles.clockActionRow}>
+                          <TouchableOpacity style={styles.clockQuickBtn} onPress={() => handleExtendTimer(5)}>
+                            <Text style={styles.clockQuickText}>+5m</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.clockQuickBtn} onPress={() => handleExtendTimer(15)}>
+                            <Text style={styles.clockQuickText}>+15m</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.clockQuickBtn} onPress={() => handleExtendTimer(30)}>
+                            <Text style={styles.clockQuickText}>+30m</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={[styles.clockQuickBtn, styles.clockCancelBtn]} onPress={handleTurnOffSleepTimer}>
+                            <Text style={styles.clockCancelText}>Cancel</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
                     )}
 
-                    <TouchableOpacity
-                      style={styles.sleepOptionRow}
-                      activeOpacity={0.7}
-                      onPress={() => handleSelectSleepTimer('duration', 5)}
-                    >
-                      <Text style={styles.sleepOptionText}>5 minutes</Text>
-                    </TouchableOpacity>
+                    {sleepTimerType === 'end_of_song' && (
+                      <View style={styles.activeTimerBanner}>
+                        <Moon size={16} color={colors.primary} />
+                        <Text style={[styles.activeTimerBannerText, { flex: 1 }]}>
+                          Playing until end of current track
+                        </Text>
+                        <TouchableOpacity style={styles.clockCancelBtn} onPress={handleTurnOffSleepTimer}>
+                          <Text style={styles.clockCancelText}>Turn off</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
 
-                    <TouchableOpacity
-                      style={styles.sleepOptionRow}
-                      activeOpacity={0.7}
-                      onPress={() => handleSelectSleepTimer('duration', 15)}
-                    >
-                      <Text style={styles.sleepOptionText}>15 minutes</Text>
-                    </TouchableOpacity>
+                    {/* 2. CUSTOM SLEEP TIMER (Interactive Stepper) */}
+                    <View style={styles.customTimerCard}>
+                      <View style={styles.customCardHeader}>
+                        <Clock size={16} color={colors.primary} />
+                        <Text style={styles.customCardTitle}>Custom Sleep Timer</Text>
+                      </View>
 
-                    <TouchableOpacity
-                      style={styles.sleepOptionRow}
-                      activeOpacity={0.7}
-                      onPress={() => handleSelectSleepTimer('duration', 30)}
-                    >
-                      <Text style={styles.sleepOptionText}>30 minutes</Text>
-                    </TouchableOpacity>
+                      <View style={styles.customDisplayBox}>
+                        <Text style={styles.customMinutesNum}>{customMinutes}</Text>
+                        <Text style={styles.customMinutesUnit}>minutes</Text>
+                      </View>
 
-                    <TouchableOpacity
-                      style={styles.sleepOptionRow}
-                      activeOpacity={0.7}
-                      onPress={() => handleSelectSleepTimer('duration', 60)}
-                    >
-                      <Text style={styles.sleepOptionText}>1 hour</Text>
-                    </TouchableOpacity>
+                      {/* Stepper Buttons */}
+                      <View style={styles.stepperRow}>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleAdjustCustom(-10)}>
+                          <Text style={styles.stepperBtnText}>-10m</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleAdjustCustom(-5)}>
+                          <Text style={styles.stepperBtnText}>-5m</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleAdjustCustom(-1)}>
+                          <Text style={styles.stepperBtnText}>-1m</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleAdjustCustom(1)}>
+                          <Text style={styles.stepperBtnText}>+1m</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleAdjustCustom(5)}>
+                          <Text style={styles.stepperBtnText}>+5m</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleAdjustCustom(10)}>
+                          <Text style={styles.stepperBtnText}>+10m</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <TouchableOpacity
+                        style={styles.startCustomBtn}
+                        onPress={handleStartCustomTimer}
+                        activeOpacity={0.85}
+                      >
+                        <Timer size={16} color={colors.textDark} />
+                        <Text style={styles.startCustomBtnText}>Set Timer for {customMinutes} min</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* 3. PRESET SLEEP OPTIONS */}
+                    <Text style={styles.presetSectionHeader}>Quick Presets</Text>
+
+                    {[
+                      { label: '5 minutes', value: 5 },
+                      { label: '15 minutes', value: 15 },
+                      { label: '30 minutes', value: 30 },
+                      { label: '45 minutes', value: 45 },
+                      { label: '1 hour', value: 60 },
+                      { label: '2 hours', value: 120 },
+                    ].map((preset) => (
+                      <TouchableOpacity
+                        key={preset.value}
+                        style={styles.sleepOptionRow}
+                        activeOpacity={0.7}
+                        onPress={() => handleSelectSleepTimer('duration', preset.value)}
+                      >
+                        <Text style={styles.sleepOptionText}>{preset.label}</Text>
+                        {sleepTimerType === 'duration' &&
+                          sleepTimerRemainingSeconds !== null &&
+                          Math.abs(Math.round(sleepTimerRemainingSeconds / 60) - preset.value) <= 1 && (
+                            <Check size={16} color={colors.primary} />
+                          )}
+                      </TouchableOpacity>
+                    ))}
 
                     <TouchableOpacity
                       style={styles.sleepOptionRow}
@@ -589,6 +705,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                       onPress={() => handleSelectSleepTimer('end_of_song')}
                     >
                       <Text style={styles.sleepOptionText}>End of song</Text>
+                      {sleepTimerType === 'end_of_song' && <Check size={16} color={colors.primary} />}
                     </TouchableOpacity>
 
                     {sleepTimerType && (
@@ -928,6 +1045,177 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 13,
     fontWeight: '700',
+  },
+  // Count Clock System
+  clockCard: {
+    backgroundColor: '#121814',
+    borderWidth: 1.5,
+    borderColor: 'rgba(25, 198, 106, 0.45)',
+    borderRadius: radii.lg,
+    padding: 16,
+    marginBottom: 16,
+    alignItems: 'center',
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  clockPulseRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  clockPulseDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.primary,
+  },
+  clockLiveStatus: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  clockTargetTime: {
+    color: colors.textMuted,
+    fontSize: 11,
+    marginLeft: 4,
+  },
+  clockDigits: {
+    color: colors.textPrimary,
+    fontSize: 44,
+    fontWeight: '900',
+    letterSpacing: 2,
+    fontVariant: ['tabular-nums'],
+    marginVertical: 4,
+  },
+  clockProgressTrack: {
+    width: '100%',
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    overflow: 'hidden',
+    marginTop: 6,
+    marginBottom: 14,
+  },
+  clockProgressBar: {
+    height: '100%',
+    backgroundColor: colors.primary,
+    borderRadius: 3,
+  },
+  clockActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+  },
+  clockQuickBtn: {
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(25, 198, 106, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.3)',
+    borderRadius: radii.full,
+  },
+  clockQuickText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  clockCancelBtn: {
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+  },
+  clockCancelText: {
+    color: '#EF4444',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  // Custom Timer Picker Card
+  customTimerCard: {
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.lg,
+    padding: 16,
+    marginBottom: 16,
+    alignItems: 'center',
+  },
+  customCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10,
+    alignSelf: 'flex-start',
+  },
+  customCardTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  customDisplayBox: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    marginVertical: 6,
+  },
+  customMinutesNum: {
+    color: colors.primary,
+    fontSize: 38,
+    fontWeight: '900',
+  },
+  customMinutesUnit: {
+    color: colors.textSecondary,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginVertical: 10,
+  },
+  stepperBtn: {
+    paddingVertical: 7,
+    paddingHorizontal: 9,
+    backgroundColor: colors.bgElevated,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  stepperBtnText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  startCustomBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.primary,
+    width: '100%',
+    paddingVertical: 11,
+    borderRadius: radii.full,
+    marginTop: 6,
+  },
+  startCustomBtnText: {
+    color: colors.textDark,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  presetSectionHeader: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginTop: 4,
+    marginBottom: 6,
   },
   sleepOptionRow: {
     paddingVertical: 15,
