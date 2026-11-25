@@ -18,6 +18,7 @@ async function bootstrap() {
     helmet({
       contentSecurityPolicy: false, // Allows cross-origin media streaming & YouTube iframes
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' }, // Allows authorized frontend origins to load audio stream tags while CORS gates API access
     }),
   );
 
