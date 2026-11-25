@@ -22,7 +22,7 @@ import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
 import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { DogaLogo } from '../components/DogaLogo';
-import { getTrackArtworkCandidates, upscaleArtworkUrl } from '../utils/artwork';
+import { getTrackArtworkCandidates, needsLetterboxCrop, upscaleArtworkUrl } from '../utils/artwork';
 import {
   PlusCircle,
   Sparkles,
@@ -98,7 +98,7 @@ const formatPlaybackClock = (ms: number): string => {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 };
 
-// High-Resolution Artwork Image with automatic fallback cascade
+// High-Resolution Artwork Image with automatic fallback cascade and 0ms web compatibility
 const UpscaledTrackImage: React.FC<{ track: TrackData; targetSize?: number; style: any }> = React.memo(
   ({ track, targetSize = 544, style }) => {
     const [errLevel, setErrLevel] = useState(0);
@@ -122,10 +122,14 @@ const UpscaledTrackImage: React.FC<{ track: TrackData; targetSize?: number; styl
       );
     }
 
+    const cropBars = needsLetterboxCrop(uri);
+    const source = Platform.OS === 'web' ? { uri } : { uri, cache: 'force-cache' as const };
+
     return (
       <Image
-        source={{ uri, cache: 'force-cache' as const }}
-        style={style}
+        key={uri}
+        source={source}
+        style={[style, cropBars && { transform: [{ scale: 1.34 }] }]}
         resizeMode="cover"
         onError={() => setErrLevel((prev) => prev + 1)}
       />
@@ -239,14 +243,25 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const isDesktop = Platform.OS === 'web' && width >= 768;
   const isWideDesktop = Platform.OS === 'web' && width >= 1024;
 
-  const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
-  const [topTracks, setTopTracks] = useState<TrackData[]>([]);
-  const [recentHistory, setRecentHistory] = useState<TrackData[]>([]);
-  const [categoryTracksMap, setCategoryTracksMap] = useState<Record<string, TrackData[]>>({});
+  const initialPlaylists = MusicApi.getCachedPlaylistsSync();
+  const initialTopTracks = MusicApi.getCachedTopTracksSync();
+  const initialHistory = MusicApi.getCachedRecentHistorySync();
+
+  const [playlists, setPlaylists] = useState<PlaylistData[]>(initialPlaylists);
+  const [topTracks, setTopTracks] = useState<TrackData[]>(initialTopTracks);
+  const [recentHistory, setRecentHistory] = useState<TrackData[]>(initialHistory);
+  const [categoryTracksMap, setCategoryTracksMap] = useState<Record<string, TrackData[]>>(() => {
+    const initialMap: Record<string, TrackData[]> = {};
+    for (const [pill, query] of Object.entries(CATEGORY_QUERIES)) {
+      const cached = MusicApi.getCachedSearchSync(query);
+      if (cached && cached.length > 0) initialMap[pill] = cached;
+    }
+    return initialMap;
+  });
   const [loadingCategory, setLoadingCategory] = useState(false);
   const [selectedPill, setSelectedPill] = useState('All');
   const [refreshing, setRefreshing] = useState(false);
-  const [loadingInitial, setLoadingInitial] = useState(true);
+  const [loadingInitial, setLoadingInitial] = useState(initialTopTracks.length === 0);
   const [showImportModal, setShowImportModal] = useState(false);
   const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
   const [isOffline, setIsOffline] = useState(false);

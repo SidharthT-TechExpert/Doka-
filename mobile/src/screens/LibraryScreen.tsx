@@ -24,7 +24,7 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
 
-  const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
+  const [playlists, setPlaylists] = useState<PlaylistData[]>(() => MusicApi.getCachedPlaylistsSync());
   const [refreshing, setRefreshing] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);

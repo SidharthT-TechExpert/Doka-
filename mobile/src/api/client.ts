@@ -8,10 +8,54 @@ const LOCAL_DEV_URL = Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http
 // Configurable via EXPO_PUBLIC_API_URL or defaults to production API
 export const BASE_URL = process.env.EXPO_PUBLIC_API_URL || PROD_API_URL || LOCAL_DEV_URL;
 
+// Inject DNS + TLS preconnect hints on Web so first API & artwork requests start faster
+if (Platform.OS === 'web' && typeof document !== 'undefined') {
+  try {
+    const origins = [
+      BASE_URL,
+      'https://i.ytimg.com',
+      'https://lh3.googleusercontent.com',
+    ];
+    for (const origin of origins) {
+      if (origin && !document.querySelector(`link[rel="preconnect"][href="${origin}"]`)) {
+        const link = document.createElement('link');
+        link.rel = 'preconnect';
+        link.href = origin;
+        link.crossOrigin = 'anonymous';
+        document.head.appendChild(link);
+      }
+    }
+  } catch {}
+}
+
 const api = axios.create({
   baseURL: `${BASE_URL}/api`,
   timeout: 15000,
 });
+
+// Fast synchronous browser storage helpers (Web Stale-While-Revalidate instant startup)
+const CACHE_KEY_PLAYLISTS = 'doka_swr_playlists_v1';
+const CACHE_KEY_TOP_TRACKS = 'doka_swr_top_tracks_v1';
+const CACHE_KEY_RECENT_HISTORY = 'doka_swr_history_v1';
+const CACHE_KEY_SEARCH_PREFIX = 'doka_swr_search_v1_';
+
+function readWebCache<T>(key: string): { data: T; timestamp: number } | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.data) return parsed;
+  } catch {}
+  return null;
+}
+
+function writeWebCache<T>(key: string, data: T): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ data, timestamp: Date.now() }));
+  } catch {}
+}
 
 export interface TrackData {
   _id?: string;
@@ -42,24 +86,72 @@ const directAudioCache = new Map<string, { url: string; expiresAt: number }>();
 // In-memory stream URL cache for instant playback on slow networks
 const streamUrlCache = new Map<string, { data: { url: string; bitrate: number; duration: number }; timestamp: number }>();
 
-// High-speed response caching for instantaneous navigation (0ms UI transitions)
+// High-speed response caching + request deduplication for instantaneous navigation
 const searchCache = new Map<string, { data: TrackData[]; timestamp: number }>();
-let playlistsCache: { data: PlaylistData[]; timestamp: number } | null = null;
-let topTracksCache: { data: TrackData[]; timestamp: number } | null = null;
+const playlistDetailCache = new Map<string, { data: PlaylistData; timestamp: number }>();
+const relatedTracksCache = new Map<string, { data: TrackData[]; timestamp: number }>();
+
+let playlistsCache: { data: PlaylistData[]; timestamp: number } | null = readWebCache<PlaylistData[]>(CACHE_KEY_PLAYLISTS);
+let topTracksCache: { data: TrackData[]; timestamp: number } | null = readWebCache<TrackData[]>(CACHE_KEY_TOP_TRACKS);
+let recentHistoryCache: { data: TrackData[]; timestamp: number } | null = readWebCache<TrackData[]>(CACHE_KEY_RECENT_HISTORY);
+
+let playlistsInFlight: Promise<PlaylistData[]> | null = null;
+let topTracksInFlight: Promise<TrackData[]> | null = null;
+let historyInFlight: Promise<TrackData[]> | null = null;
+const searchInFlight = new Map<string, Promise<TrackData[]>>();
+
+const clearPlaylistsCacheAll = () => {
+  playlistsCache = null;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(CACHE_KEY_PLAYLISTS);
+    } catch {}
+  }
+};
 
 export const MusicApi = {
-  // Search YouTube Music with in-memory caching
+  // Instant synchronous cache readers for 0ms initial UI render
+  getCachedPlaylistsSync: (): PlaylistData[] => playlistsCache?.data || [],
+  getCachedTopTracksSync: (): TrackData[] => topTracksCache?.data || [],
+  getCachedRecentHistorySync: (): TrackData[] => recentHistoryCache?.data || [],
+  getCachedSearchSync: (query: string): TrackData[] | null => {
+    const key = query.trim().toLowerCase();
+    const mem = searchCache.get(key);
+    if (mem?.data) return mem.data;
+    const disk = readWebCache<TrackData[]>(`${CACHE_KEY_SEARCH_PREFIX}${key}`);
+    if (disk?.data) {
+      searchCache.set(key, disk);
+      return disk.data;
+    }
+    return null;
+  },
+
+  // Search YouTube Music with persistent SWR cache & in-flight deduplication
   search: async (query: string): Promise<TrackData[]> => {
     const key = query.trim().toLowerCase();
-    const cached = searchCache.get(key);
-    if (cached && Date.now() - cached.timestamp < 180000) {
+    const cached = searchCache.get(key) || readWebCache<TrackData[]>(`${CACHE_KEY_SEARCH_PREFIX}${key}`);
+    if (cached && Date.now() - cached.timestamp < 300000) {
+      searchCache.set(key, cached);
       return cached.data;
     }
-    const res = await api.get('/youtube/search', { params: { q: query } });
-    if (res.data && Array.isArray(res.data)) {
-      searchCache.set(key, { data: res.data, timestamp: Date.now() });
-    }
-    return res.data;
+    const existing = searchInFlight.get(key);
+    if (existing) return existing;
+
+    const req = api
+      .get('/youtube/search', { params: { q: query } })
+      .then((res) => {
+        if (res.data && Array.isArray(res.data)) {
+          searchCache.set(key, { data: res.data, timestamp: Date.now() });
+          writeWebCache(`${CACHE_KEY_SEARCH_PREFIX}${key}`, res.data);
+        }
+        return res.data;
+      })
+      .finally(() => {
+        searchInFlight.delete(key);
+      });
+
+    searchInFlight.set(key, req);
+    return req;
   },
 
   // Get direct stream URL from backend (with in-memory cache for 0ms transitions on low internet)
@@ -155,32 +247,54 @@ export const MusicApi = {
     return res.data;
   },
 
-  // Fetch all saved playlists (cached for 60s for 0ms tab switching)
+  // Fetch all saved playlists (SWR cache + in-flight deduplication so Sidebar & Home share 1 call)
   getPlaylists: async (forceFresh = false): Promise<PlaylistData[]> => {
     if (!forceFresh && playlistsCache && Date.now() - playlistsCache.timestamp < 60000) {
       return playlistsCache.data;
     }
-    const res = await api.get('/playlists');
-    if (res.data && Array.isArray(res.data)) {
-      playlistsCache = { data: res.data, timestamp: Date.now() };
+    if (!forceFresh && playlistsInFlight) {
+      return playlistsInFlight;
     }
-    return res.data;
+
+    const req = api
+      .get('/playlists')
+      .then((res) => {
+        if (res.data && Array.isArray(res.data)) {
+          playlistsCache = { data: res.data, timestamp: Date.now() };
+          writeWebCache(CACHE_KEY_PLAYLISTS, res.data);
+        }
+        return res.data;
+      })
+      .finally(() => {
+        playlistsInFlight = null;
+      });
+
+    playlistsInFlight = req;
+    return req;
   },
 
   // Invalidate playlists cache when mutations occur
   invalidatePlaylistsCache: () => {
-    playlistsCache = null;
+    clearPlaylistsCacheAll();
+    playlistDetailCache.clear();
   },
 
-  // Fetch single playlist with tracks
-  getPlaylistById: async (id: string): Promise<PlaylistData> => {
+  // Fetch single playlist with tracks (short cache for instant repeat opens)
+  getPlaylistById: async (id: string, forceFresh = false): Promise<PlaylistData> => {
+    const cached = playlistDetailCache.get(id);
+    if (!forceFresh && cached && Date.now() - cached.timestamp < 45000) {
+      return cached.data;
+    }
     const res = await api.get(`/playlists/${id}`);
+    if (res.data?._id) {
+      playlistDetailCache.set(id, { data: res.data, timestamp: Date.now() });
+    }
     return res.data;
   },
 
   // Create custom playlist
   createPlaylist: async (title: string, description?: string, coverUrl?: string): Promise<PlaylistData> => {
-    playlistsCache = null;
+    clearPlaylistsCacheAll();
     const res = await api.post('/playlists', { title, description, coverUrl });
     return res.data;
   },
@@ -191,49 +305,66 @@ export const MusicApi = {
     youtubeId: string,
     details?: { title?: string; artist?: string; duration?: number; thumbnailUrl?: string },
   ): Promise<PlaylistData> => {
-    playlistsCache = null;
+    clearPlaylistsCacheAll();
+    playlistDetailCache.delete(playlistId);
     const res = await api.post(`/playlists/${playlistId}/tracks`, { youtubeId, ...details });
     return res.data;
   },
 
   // Remove track from playlist
   removeTrackFromPlaylist: async (playlistId: string, trackIdOrYtId: string): Promise<PlaylistData> => {
-    playlistsCache = null;
+    clearPlaylistsCacheAll();
+    playlistDetailCache.delete(playlistId);
     const res = await api.delete(`/playlists/${playlistId}/tracks/${trackIdOrYtId}`);
     return res.data;
   },
 
   // Reorder tracks in a playlist
   reorderPlaylistTracks: async (playlistId: string, trackIds: string[]): Promise<PlaylistData> => {
-    playlistsCache = null;
+    clearPlaylistsCacheAll();
+    playlistDetailCache.delete(playlistId);
     const res = await api.put(`/playlists/${playlistId}/reorder`, { trackIds });
     return res.data;
   },
 
   // Delete playlist
   deletePlaylist: async (playlistId: string): Promise<any> => {
-    playlistsCache = null;
+    clearPlaylistsCacheAll();
+    playlistDetailCache.delete(playlistId);
     const res = await api.delete(`/playlists/${playlistId}`);
     return res.data;
   },
 
   // Toggle playlist favorite
   togglePlaylistFavorite: async (playlistId: string): Promise<PlaylistData> => {
-    playlistsCache = null;
+    clearPlaylistsCacheAll();
+    playlistDetailCache.delete(playlistId);
     const res = await api.patch(`/playlists/${playlistId}/favorite`);
     return res.data;
   },
 
-  // Get popular / top tracks from MongoDB (cached for 60s)
+  // Get popular / top tracks from MongoDB (SWR cache + deduplication)
   getTopTracks: async (forceFresh = false): Promise<TrackData[]> => {
     if (!forceFresh && topTracksCache && Date.now() - topTracksCache.timestamp < 60000) {
       return topTracksCache.data;
     }
-    const res = await api.get('/tracks/top');
-    if (res.data && Array.isArray(res.data)) {
-      topTracksCache = { data: res.data, timestamp: Date.now() };
+    if (!forceFresh && topTracksInFlight) {
+      return topTracksInFlight;
     }
-    return res.data;
+    const req = api
+      .get('/tracks/top')
+      .then((res) => {
+        if (res.data && Array.isArray(res.data)) {
+          topTracksCache = { data: res.data, timestamp: Date.now() };
+          writeWebCache(CACHE_KEY_TOP_TRACKS, res.data);
+        }
+        return res.data;
+      })
+      .finally(() => {
+        topTracksInFlight = null;
+      });
+    topTracksInFlight = req;
+    return req;
   },
 
   // Log track play session
@@ -241,25 +372,38 @@ export const MusicApi = {
     return api.post('/history', { youtubeId, duration, completed });
   },
 
-  // Get recently played tracks from backend history
+  // Get recently played tracks from backend history (SWR cache + deduplication)
   getRecentHistory: async (limit: number = 20): Promise<TrackData[]> => {
-    try {
-      const res = await api.get('/history', { params: { limit } });
-      if (!Array.isArray(res.data)) return [];
-      const seen = new Set<string>();
-      const tracks: TrackData[] = [];
-      for (const entry of res.data) {
-        const t = entry?.track || entry;
-        const ytId = t?.youtubeId || t?.id;
-        if (t && ytId && !seen.has(ytId)) {
-          seen.add(ytId);
-          tracks.push(t);
-        }
-      }
-      return tracks;
-    } catch {
-      return [];
+    if (recentHistoryCache && Date.now() - recentHistoryCache.timestamp < 45000) {
+      return recentHistoryCache.data;
     }
+    if (historyInFlight) return historyInFlight;
+
+    const req = api
+      .get('/history', { params: { limit } })
+      .then((res) => {
+        if (!Array.isArray(res.data)) return [];
+        const seen = new Set<string>();
+        const tracks: TrackData[] = [];
+        for (const entry of res.data) {
+          const t = entry?.track || entry;
+          const ytId = t?.youtubeId || t?.id;
+          if (t && ytId && !seen.has(ytId)) {
+            seen.add(ytId);
+            tracks.push(t);
+          }
+        }
+        recentHistoryCache = { data: tracks, timestamp: Date.now() };
+        writeWebCache(CACHE_KEY_RECENT_HISTORY, tracks);
+        return tracks;
+      })
+      .catch(() => recentHistoryCache?.data || [])
+      .finally(() => {
+        historyInFlight = null;
+      });
+
+    historyInFlight = req;
+    return req;
   },
 
   // Get lyrics
@@ -274,11 +418,19 @@ export const MusicApi = {
     return res.data;
   },
 
-  // Get related / auto-mix tracks like YouTube Music
+  // Get related / auto-mix tracks like YouTube Music (cached per track ID)
   getRelatedTracks: async (videoId: string): Promise<TrackData[]> => {
+    const cached = relatedTracksCache.get(videoId);
+    if (cached && Date.now() - cached.timestamp < 300000) {
+      return cached.data;
+    }
     try {
       const res = await api.get(`/youtube/playlist/${videoId}`);
-      return res.data?.tracks || [];
+      const tracks = res.data?.tracks || [];
+      if (tracks.length > 0) {
+        relatedTracksCache.set(videoId, { data: tracks, timestamp: Date.now() });
+      }
+      return tracks;
     } catch {
       return [];
     }

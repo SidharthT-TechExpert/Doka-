@@ -13,12 +13,20 @@ export function extractYoutubeId(track?: Partial<TrackData> | null): string {
 }
 
 /**
- * Upgrade Googleusercontent / ggpht / YouTube image URLs to high-resolution versions.
+ * Returns true when a URL is a 4:3 YouTube hqdefault thumbnail (480x360 with top/bottom letterbox bars)
+ * so square UI containers can slightly zoom-crop the bars out cleanly with zero extra HTTP 404s.
  */
-export function upscaleArtworkUrl(url?: string | null, targetSize: number = 800): string | undefined {
+export function needsLetterboxCrop(uri?: string | null): boolean {
+  return !!uri && (uri.includes('/hqdefault.jpg') || uri.includes('/0.jpg'));
+}
+
+/**
+ * Upgrade Googleusercontent / ggpht URLs to high-resolution square art (always 200 OK),
+ * and keep ytimg URLs on reliable resolution tiers to avoid HTTP 404 stalls across grids/lists.
+ */
+export function upscaleArtworkUrl(url?: string | null, targetSize: number = 544): string | undefined {
   if (!url) return undefined;
 
-  // Upgrade YouTube Music square artwork URLs (=w60-h60, =w120-h120, =s120, etc.)
   if (url.includes('googleusercontent.com') || url.includes('ggpht.com')) {
     if (/=(w\d+-h\d+|s\d+)/.test(url)) {
       return url.replace(/=(w\d+-h\d+|s\d+)[^?#]*/, `=w${targetSize}-h${targetSize}-l90-rj`);
@@ -26,11 +34,11 @@ export function upscaleArtworkUrl(url?: string | null, targetSize: number = 800)
     return url;
   }
 
-  // Upgrade YouTube video thumbnails
   if (url.includes('ytimg.com') || url.includes('img.youtube.com')) {
     const ytMatch = url.match(/\/vi\/([a-zA-Z0-9_-]{11})\//);
     if (ytMatch?.[1]) {
-      const quality = targetSize >= 480 ? 'maxresdefault' : 'sddefault';
+      // Only request maxresdefault for large hero displays (>=900px); use guaranteed hqdefault for lists/cards
+      const quality = targetSize >= 900 ? 'maxresdefault' : 'hqdefault';
       return `https://i.ytimg.com/vi/${ytMatch[1]}/${quality}.jpg`;
     }
   }
@@ -39,12 +47,12 @@ export function upscaleArtworkUrl(url?: string | null, targetSize: number = 800)
 }
 
 /**
- * Build an ordered, deduplicated list of artwork candidate URLs from highest to lowest resolution,
- * allowing `<Image onError>` to cascade cleanly without losing artwork.
+ * Build an ordered, deduplicated list of artwork candidate URLs.
+ * Lists & cards (<900px) use fast, reliable URLs first to eliminate 404 stalls & blank thumbnails.
  */
 export function getTrackArtworkCandidates(
   track?: Partial<TrackData> | null,
-  targetSize: number = 800,
+  targetSize: number = 544,
   localArtworkUri?: string | null,
 ): string[] {
   if (!track) return [];
@@ -64,13 +72,12 @@ export function getTrackArtworkCandidates(
   const isYtImg = !!rawUrl && (rawUrl.includes('ytimg.com') || rawUrl.includes('img.youtube.com'));
 
   if (rawUrl && !isYtImg) {
-    // Non-ytimg (e.g., YTMusic square art on googleusercontent): upscale first, then raw URL
     add(upscaleArtworkUrl(rawUrl, targetSize));
     add(rawUrl);
   }
 
   if (ytId) {
-    if (targetSize >= 320) {
+    if (targetSize >= 900) {
       add(`https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`);
       add(`https://i.ytimg.com/vi/${ytId}/sddefault.jpg`);
     }

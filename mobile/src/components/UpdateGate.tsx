@@ -20,7 +20,7 @@ interface UpdateGateProps {
 }
 
 export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
-  const [isReady, setIsReady] = useState(false);
+  const [isReady, setIsReady] = useState(Platform.OS === 'web');
   const [statusMessage, setStatusMessage] = useState('Starting Doga Pure Music...');
   const [subMessage, setSubMessage] = useState('Connecting to high-speed stream engine');
 
@@ -31,6 +31,12 @@ export const UpdateGate: React.FC<UpdateGateProps> = ({ children }) => {
   const fadeOutAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
+    // Web receives live Vercel static builds directly; skip native OTA gate splash completely
+    if (Platform.OS === 'web') {
+      setIsReady(true);
+      return;
+    }
+
     // 1. Continuous breathing / pulsating animation for the brand logo
     Animated.loop(
       Animated.sequence([

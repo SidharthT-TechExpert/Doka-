@@ -4,7 +4,7 @@ import { TrackData, MusicApi } from '../api/client';
 import { usePlayerStore } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
-import { getTrackArtworkCandidates } from '../utils/artwork';
+import { getTrackArtworkCandidates, needsLetterboxCrop } from '../utils/artwork';
 import { MoreVertical, Heart, Volume2, ArrowDownToLine, CheckCircle2, Music } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
@@ -127,7 +127,7 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
           track.title = data.title;
           if (data.artist) track.artist = data.artist;
         }
-      }).catch(() => {});
+      }).catch(() => { });
     } else {
       setCleanTitle(track.title);
     }
@@ -142,6 +142,7 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
     ? artworkCandidates[Math.min(imageErrorLevel, artworkCandidates.length - 1)]
     : null;
   const imageSource = currentUri ? { uri: currentUri } : null;
+  const cropLetterbox = needsLetterboxCrop(currentUri);
 
   useEffect(() => {
     setIsDownloaded(DownloadService.isDownloaded(trackId));
@@ -213,8 +214,9 @@ const TrackItemComponent: React.FC<TrackItemProps> = ({
         <View style={styles.artworkWrapper}>
           {imageSource ? (
             <Image
+              key={currentUri}
               source={imageSource}
-              style={styles.thumbnail}
+              style={[styles.thumbnail, cropLetterbox && { transform: [{ scale: 1.34 }] }]}
               resizeMode="cover"
               onError={() => setImageErrorLevel((prev: number) => prev + 1)}
             />

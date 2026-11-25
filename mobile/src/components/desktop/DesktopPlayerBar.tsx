@@ -11,7 +11,7 @@ import {
 import { usePlayerStore, getTrackIdentifier } from '../../store/playerStore';
 import { useModalStore } from '../../store/modalStore';
 import { DownloadService } from '../../services/downloadService';
-import { getTrackArtworkCandidates } from '../../utils/artwork';
+import { getTrackArtworkCandidates, needsLetterboxCrop } from '../../utils/artwork';
 import {
   Play,
   Pause,
@@ -93,6 +93,7 @@ export const DesktopPlayerBar: React.FC = () => {
   const artworkUri = artworkCandidates.length > 0
     ? artworkCandidates[Math.min(imgErrorLevel, artworkCandidates.length - 1)]
     : null;
+  const cropLetterbox = needsLetterboxCrop(artworkUri);
 
   // Progress calculations
   const safePos = seekPreviewPos !== null ? seekPreviewPos : Math.max(0, positionMs || 0);
@@ -137,13 +138,14 @@ export const DesktopPlayerBar: React.FC = () => {
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setFullScreen(true)}
-              style={styles.artworkContainer}
+              style={[styles.artworkContainer, { overflow: 'hidden', borderRadius: 8 }]}
             >
               {artworkUri ? (
                 <Image
-                  key={`${trackId}-${imgErrorLevel}`}
+                  key={`${trackId}-${artworkUri}`}
                   source={{ uri: artworkUri }}
-                  style={styles.artwork}
+                  style={[styles.artwork, cropLetterbox && { transform: [{ scale: 1.34 }] }]}
+                  resizeMode="cover"
                   onError={() => setImgErrorLevel((p) => p + 1)}
                 />
               ) : (

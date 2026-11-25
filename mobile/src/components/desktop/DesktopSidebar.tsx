@@ -43,7 +43,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   onImportPress,
 }) => {
   const navigation = useNavigation<any>();
-  const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
+  const [playlists, setPlaylists] = useState<PlaylistData[]>(() => MusicApi.getCachedPlaylistsSync());
   const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 

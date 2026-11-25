@@ -16,6 +16,7 @@ import { FullScreenPlayer } from '../components/FullScreenPlayer';
 import { DesktopShell } from '../components/desktop/DesktopShell';
 import { TrackActionModal } from '../components/TrackActionModal';
 import { useModalStore } from '../store/modalStore';
+import { usePlayerStore } from '../store/playerStore';
 import { Home, Search, Library } from 'lucide-react-native';
 import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
@@ -163,6 +164,21 @@ function TabNavigator() {
   );
 }
 
+// Only mount FullScreenPlayer once user actually opens it (keeps startup fast & avoids hidden background work)
+const FullScreenPlayerHost: React.FC = () => {
+  const isFullScreen = usePlayerStore((s) => s.isFullScreen);
+  const [hasMountedOnce, setHasMountedOnce] = useState(false);
+
+  useEffect(() => {
+    if (isFullScreen && !hasMountedOnce) {
+      setHasMountedOnce(true);
+    }
+  }, [isFullScreen, hasMountedOnce]);
+
+  if (!hasMountedOnce && !isFullScreen) return null;
+  return <FullScreenPlayer />;
+};
+
 export const AppNavigator: React.FC = () => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
@@ -211,8 +227,8 @@ export const AppNavigator: React.FC = () => {
         ) : (
           <TabNavigator />
         )}
-        {/* Full-Screen Modal Player */}
-        <FullScreenPlayer />
+        {/* Lazy-mounted Full-Screen Modal Player */}
+        <FullScreenPlayerHost />
         {/* Shared Global Track Action & Sleep Timer Modal */}
         <TrackActionModal
           visible={isTrackModalVisible}

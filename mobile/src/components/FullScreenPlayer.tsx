@@ -52,7 +52,7 @@ import { colors, radii, spacing, typography } from '../theme/theme';
 import { useModalStore } from '../store/modalStore';
 import { TrackActionModal } from './TrackActionModal';
 import { useOrientation } from '../services/orientationService';
-import { getTrackArtworkCandidates } from '../utils/artwork';
+import { getTrackArtworkCandidates, needsLetterboxCrop } from '../utils/artwork';
 
 type PlayerTab = 'song' | 'queue' | 'similar' | 'lyrics';
 
@@ -152,10 +152,11 @@ const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
     }).start();
   }, [draggingQueueIdx, dragTargetIdx, itemIndex, isDragging, shiftAnim]);
 
-  // Use locally cached artwork for offline support, falling back cleanly through upscaled HD URLs
+  // Use locally cached artwork for offline support, falling back cleanly through reliable URLs
   const localArtwork = DownloadService.getLocalArtworkUri(tId);
   const thumbCandidates = getTrackArtworkCandidates(track, 320, localArtwork);
   const uri = thumbCandidates.length > 0 ? thumbCandidates[Math.min(imgErrLevel, thumbCandidates.length - 1)] : null;
+  const cropLetterbox = needsLetterboxCrop(uri);
 
   return (
     <Animated.View
@@ -188,8 +189,9 @@ const QueueTrackRowComponent: React.FC<QueueTrackRowProps> = ({
         <View style={styles.queueThumbWrapper}>
           {uri ? (
             <Image
+              key={uri}
               source={{ uri }}
-              style={styles.queueThumb}
+              style={[styles.queueThumb, cropLetterbox && { transform: [{ scale: 1.34 }] }]}
               resizeMode="cover"
               onError={() => setImgErrLevel((l) => l + 1)}
             />
@@ -348,9 +350,9 @@ export const FullScreenPlayer: React.FC = () => {
     ? artworkCandidates[Math.min(artworkErrorLevel, artworkCandidates.length - 1)]
     : null;
 
-  // Fetch lyrics when lyrics tab is selected (or on desktop web when side panel shows lyrics)
+  // Fetch lyrics only when player is open AND lyrics tab is selected
   useEffect(() => {
-    const needsLyrics = activeTab === 'lyrics' || (isDesktopWeb && desktopRightTab === 'lyrics');
+    const needsLyrics = isFullScreen && (activeTab === 'lyrics' || (isDesktopWeb && desktopRightTab === 'lyrics'));
     if (trackId && needsLyrics) {
       setLoadingLyrics(true);
       MusicApi.getLyrics(trackId)
@@ -362,11 +364,11 @@ export const FullScreenPlayer: React.FC = () => {
         })
         .finally(() => setLoadingLyrics(false));
     }
-  }, [trackId, activeTab, isDesktopWeb, desktopRightTab]);
+  }, [trackId, isFullScreen, activeTab, isDesktopWeb, desktopRightTab]);
 
-  // Fetch related / recommended tracks like YouTube Music auto-mix
+  // Fetch related / recommended tracks only when full-screen player is actually opened
   useEffect(() => {
-    if (trackId) {
+    if (isFullScreen && trackId) {
       setLoadingRelated(true);
       MusicApi.getRelatedTracks(trackId)
         .then((tracks) => {
@@ -379,7 +381,7 @@ export const FullScreenPlayer: React.FC = () => {
         .catch(() => setRelatedTracks([]))
         .finally(() => setLoadingRelated(false));
     }
-  }, [trackId]);
+  }, [isFullScreen, trackId]);
 
   // Calculate upcoming playlist queue items
   const curIdx = currentIndex >= 0 ? currentIndex : queue.findIndex((t) => {
