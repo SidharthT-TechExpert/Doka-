@@ -33,10 +33,12 @@ import {
   Timer,
   Clock,
   Minus,
+  Smartphone,
 } from 'lucide-react-native';
 import { TrackData, MusicApi, PlaylistData } from '../api/client';
 import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
+import { useOrientation } from '../services/orientationService';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 interface TrackActionModalProps {
@@ -47,7 +49,7 @@ interface TrackActionModalProps {
   onTrackRemovedFromPlaylist?: (trackId: string) => void;
 }
 
-type ModalView = 'main' | 'sleep' | 'playlist' | 'create_playlist';
+type ModalView = 'main' | 'sleep' | 'playlist' | 'create_playlist' | 'orientation';
 
 export const TrackActionModal: React.FC<TrackActionModalProps> = ({
   visible,
@@ -73,6 +75,7 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
     setFullScreen,
   } = usePlayerStore();
 
+  const { orientationMode, setOrientation } = useOrientation();
   const [currentView, setCurrentView] = useState<ModalView>('main');
   const [customMinutes, setCustomMinutes] = useState(45);
   const [playlists, setPlaylists] = useState<PlaylistData[]>([]);
@@ -500,6 +503,28 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                     <ChevronRight size={18} color={colors.textMuted} />
                   </TouchableOpacity>
 
+                  {/* Screen Rotation / Auto-Rotate Setting */}
+                  <TouchableOpacity
+                    style={styles.menuRow}
+                    activeOpacity={0.7}
+                    onPress={() => setCurrentView('orientation')}
+                  >
+                    <View style={styles.menuIconBox}>
+                      <Smartphone size={22} color={colors.primary} />
+                    </View>
+                    <View style={styles.menuTitleContainer}>
+                      <Text style={styles.menuTitle}>Screen rotation</Text>
+                      <Text style={styles.menuBadgeText}>
+                        {orientationMode === 'auto'
+                          ? 'Auto-Rotate (Follows Device)'
+                          : orientationMode === 'landscape'
+                          ? 'Locked Landscape'
+                          : 'Locked Portrait'}
+                      </Text>
+                    </View>
+                    <ChevronRight size={18} color={colors.textMuted} />
+                  </TouchableOpacity>
+
                   {/* Queue Contextual Actions: Move to Top & Remove from Queue */}
                   {playlistId === 'queue' && (
                     <>
@@ -717,6 +742,79 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                         <Text style={styles.turnOffTimerText}>Turn off timer</Text>
                       </TouchableOpacity>
                     )}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* VIEW: SCREEN ROTATION OPTIONS */}
+              {currentView === 'orientation' && (
+                <View style={styles.subViewContainer}>
+                  {/* Sub Header */}
+                  <View style={styles.subHeader}>
+                    <TouchableOpacity
+                      style={styles.backButton}
+                      onPress={() => setCurrentView('main')}
+                    >
+                      <ChevronLeft size={24} color={colors.textPrimary} />
+                    </TouchableOpacity>
+                    <View style={styles.subHeaderInfo}>
+                      <Text style={styles.subHeaderSongTitle} numberOfLines={1}>
+                        Application Settings
+                      </Text>
+                      <Text style={styles.subHeaderHeading}>Screen rotation</Text>
+                    </View>
+                    <View style={{ width: 24 }} />
+                  </View>
+
+                  <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sleepOptionsScroll}>
+                    <View style={styles.orientationCard}>
+                      <View style={styles.orientationCardHeader}>
+                        <Smartphone size={16} color={colors.primary} />
+                        <Text style={styles.orientationCardTitle}>Device Auto-Rotate Sync</Text>
+                      </View>
+                      <Text style={styles.orientationCardDesc}>
+                        When set to Auto-Rotate, Doga synchronizes with your device's notification toggle and smoothly adapts the music player between portrait and wide landscape.
+                      </Text>
+                    </View>
+
+                    {[
+                      {
+                        id: 'auto',
+                        title: 'Auto-Rotate (Follow Device)',
+                        desc: 'Rotates automatically when device is rotated (matches Android Auto-Rotate setting)',
+                      },
+                      {
+                        id: 'portrait',
+                        title: 'Lock Portrait',
+                        desc: 'Keeps player locked in standard vertical mode',
+                      },
+                      {
+                        id: 'landscape',
+                        title: 'Lock Landscape',
+                        desc: 'Expands player into dedicated two-column landscape view',
+                      },
+                    ].map((opt) => {
+                      const isSelected = orientationMode === opt.id;
+                      return (
+                        <TouchableOpacity
+                          key={opt.id}
+                          style={[styles.orientationOptionRow, isSelected && styles.orientationOptionRowSelected]}
+                          onPress={async () => {
+                            await setOrientation(opt.id as any);
+                            showFeedback(`Screen set to ${opt.title}`);
+                          }}
+                          activeOpacity={0.7}
+                        >
+                          <View style={{ flex: 1, marginRight: 10 }}>
+                            <Text style={[styles.orientationOptionLabel, isSelected && styles.orientationOptionLabelSelected]}>
+                              {opt.title}
+                            </Text>
+                            <Text style={styles.orientationOptionDesc}>{opt.desc}</Text>
+                          </View>
+                          {isSelected && <Check size={18} color={colors.primary} strokeWidth={2.8} />}
+                        </TouchableOpacity>
+                      );
+                    })}
                   </ScrollView>
                 </View>
               )}
@@ -1382,5 +1480,61 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 14.5,
     fontWeight: '600',
+  },
+  // Orientation Options Styles
+  orientationCard: {
+    backgroundColor: 'rgba(25, 198, 106, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(25, 198, 106, 0.2)',
+    borderRadius: radii.md,
+    padding: 14,
+    marginBottom: 16,
+  },
+  orientationCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  orientationCardTitle: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  orientationCardDesc: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  orientationOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: radii.md,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  orientationOptionRowSelected: {
+    backgroundColor: 'rgba(25, 198, 106, 0.1)',
+    borderColor: 'rgba(25, 198, 106, 0.35)',
+  },
+  orientationOptionLabel: {
+    color: colors.textPrimary,
+    fontSize: 14.5,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  orientationOptionLabelSelected: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  orientationOptionDesc: {
+    color: colors.textMuted,
+    fontSize: 11.5,
+    lineHeight: 16,
   },
 });

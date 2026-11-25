@@ -6,9 +6,13 @@ import * as Notifications from 'expo-notifications';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { UpdateGate } from './src/components/UpdateGate';
 import { usePlayerStore } from './src/store/playerStore';
+import { OrientationService } from './src/services/orientationService';
 
 export default function App() {
   useEffect(() => {
+    // Initialize orientation to follow device auto-rotate setting
+    OrientationService.init().catch(() => {});
+
     if (Platform.OS === 'web') return;
 
     // Listen for notification action button clicks and notification body taps

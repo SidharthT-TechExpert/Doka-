@@ -46,13 +46,12 @@ import {
   Moon,
   Plus,
   Trash2,
+  Smartphone,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 import { useModalStore } from '../store/modalStore';
 import { TrackActionModal } from './TrackActionModal';
-
-const { width, height } = Dimensions.get('window');
-const ARTWORK_SIZE = Math.min(width - 64, height < 750 ? 270 : 320);
+import { useOrientation } from '../services/orientationService';
 
 type PlayerTab = 'song' | 'queue' | 'similar' | 'lyrics';
 
@@ -285,6 +284,18 @@ export const FullScreenPlayer: React.FC = () => {
   } = usePlayerStore();
 
   const {
+    width: windowWidth,
+    height: windowHeight,
+    isLandscape,
+    orientationMode,
+    toggleOrientation,
+  } = useOrientation();
+
+  const artworkSize = isLandscape
+    ? Math.min(Math.max(windowHeight - 120, 180), Math.floor(windowWidth * 0.38))
+    : Math.min(windowWidth - 64, windowHeight < 750 ? 270 : 320);
+
+  const {
     isTrackModalVisible,
     selectedTrack,
     playlistId: modalPlaylistId,
@@ -451,7 +462,7 @@ export const FullScreenPlayer: React.FC = () => {
 
   const checkQueueAutoScroll = useCallback((moveY: number) => {
     const TOP_ZONE = 180;
-    const BOTTOM_ZONE = height - 120;
+    const BOTTOM_ZONE = windowHeight - 120;
 
     let speed = 0;
     if (moveY < TOP_ZONE) {
@@ -476,7 +487,7 @@ export const FullScreenPlayer: React.FC = () => {
         updateQueueHoverWithDelta(contentDelta);
       }, 20);
     }
-  }, [height, stopQueueAutoScroll, updateQueueHoverWithDelta, dragTranslateY]);
+  }, [windowHeight, stopQueueAutoScroll, updateQueueHoverWithDelta, dragTranslateY]);
 
   // Header PanResponder for smooth drag-down-to-dismiss gesture
   const headerDismissPanResponder = useMemo(() => {
@@ -696,6 +707,24 @@ export const FullScreenPlayer: React.FC = () => {
                 </TouchableOpacity>
               )}
 
+              {/* Screen Orientation Quick Toggle */}
+              <TouchableOpacity
+                style={styles.headerButton}
+                onPress={async () => {
+                  try {
+                    Vibration.vibrate(20);
+                  } catch {}
+                  await toggleOrientation();
+                }}
+                hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+              >
+                <Smartphone
+                  size={20}
+                  color={isLandscape ? colors.primary : colors.textPrimary}
+                  style={isLandscape ? { transform: [{ rotate: '90deg' }] } : undefined}
+                />
+              </TouchableOpacity>
+
               <TouchableOpacity
                 style={styles.headerButton}
                 onPress={() => handleOpenTrackModal(currentTrack)}
@@ -708,13 +737,162 @@ export const FullScreenPlayer: React.FC = () => {
 
           {/* TAB 1: MAIN SONG PLAYER VIEW */}
           {activeTab === 'song' ? (
-            <ScrollView
-              scrollEnabled={scrollEnabled}
-              contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
-            >
-              {/* Main Album Artwork */}
-              <View style={styles.artworkContainer}>
+            isLandscape ? (
+              <View style={styles.landscapeSongContainer}>
+                {/* Left Column: Artwork + Song Metadata + Like */}
+                <View style={styles.landscapeLeftCol}>
+                  <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize, marginTop: 0 }]}>
+                    {artworkUri ? (
+                      <Image
+                        key={`main-ls-${trackId}-${artworkErrorLevel}`}
+                        source={{ uri: artworkUri }}
+                        style={styles.artwork}
+                        resizeMode="cover"
+                        onError={() => {
+                          setArtworkErrorLevel((prev: number) => Math.min(prev + 1, 4));
+                        }}
+                      />
+                    ) : (
+                      <LinearGradient
+                        colors={['#1E2C22', '#111713', '#080A09']}
+                        style={[styles.artwork, styles.artworkFallback]}
+                      >
+                        <Music2 size={48} color={colors.primary} />
+                        <Text style={styles.artworkFallbackTitle} numberOfLines={1}>
+                          {currentTrack.title}
+                        </Text>
+                        <Text style={styles.artworkFallbackArtist} numberOfLines={1}>
+                          {currentTrack.artist || 'Doga Music'}
+                        </Text>
+                      </LinearGradient>
+                    )}
+                  </View>
+
+                  <View style={styles.landscapeMetaBox}>
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={styles.title} numberOfLines={1}>
+                        {currentTrack.title}
+                      </Text>
+                      <View style={styles.artistRow}>
+                        <Text style={styles.artist} numberOfLines={1}>
+                          {currentTrack.artist || 'Doga Pure Audio'}
+                        </Text>
+                        <View style={styles.qualityBadge}>
+                          <Text style={styles.qualityText}>320K HQ</Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    <TouchableOpacity
+                      onPress={() => toggleLike(trackId)}
+                      style={styles.heartButton}
+                      hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                    >
+                      <Heart
+                        size={24}
+                        color={isLiked ? colors.primary : colors.textSecondary}
+                        fill={isLiked ? colors.primary : 'transparent'}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* Right Column: Scrubber + Controls + Extra Actions */}
+                <View style={styles.landscapeRightCol}>
+                  {/* Scrubber / Slider */}
+                  <View style={[styles.sliderContainer, { width: '100%', marginTop: 0 }]}>
+                    <Slider
+                      style={styles.slider}
+                      value={displayPosition}
+                      minimumValue={0}
+                      maximumValue={durationMs > 0 && !isNaN(durationMs) && isFinite(durationMs) ? durationMs : 1}
+                      minimumTrackTintColor={colors.primary}
+                      maximumTrackTintColor="rgba(255, 255, 255, 0.16)"
+                      thumbTintColor={colors.textPrimary}
+                      onSlidingStart={() => setIsDragging(true)}
+                      onValueChange={(val) => {
+                        setIsDragging(true);
+                        setDragValue(val);
+                      }}
+                      onSlidingComplete={async (val) => {
+                        if (isDragging) {
+                          setIsDragging(false);
+                          await seekTo(val);
+                        }
+                      }}
+                    />
+                    <View style={styles.timeRow}>
+                      <Text style={styles.timeText}>{formatTime(displayPosition)}</Text>
+                      <Text style={styles.timeText}>{formatTime(durationMs)}</Text>
+                    </View>
+                  </View>
+
+                  {/* Main Playback Controls */}
+                  <View style={[styles.controlsContainer, { marginTop: 12 }]}>
+                    <TouchableOpacity onPress={previousTrack} style={styles.secondaryControl} delayPressIn={0}>
+                      <SkipBack size={26} color={colors.textPrimary} />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={() => seekBackward(10)} style={styles.secondaryControl} delayPressIn={0}>
+                      <RotateCcw size={22} color={colors.textSecondary} />
+                      <Text style={styles.seekSecondsText}>10</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={togglePlayPause} style={styles.playButton} delayPressIn={0} activeOpacity={0.85}>
+                      {isLoading ? (
+                        <ActivityIndicator size="small" color={colors.textDark} />
+                      ) : isPlaying ? (
+                        <Pause size={32} color={colors.textDark} fill={colors.textDark} />
+                      ) : (
+                        <Play size={32} color={colors.textDark} fill={colors.textDark} style={{ marginLeft: 3 }} />
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={() => seekForward(10)} style={styles.secondaryControl} delayPressIn={0}>
+                      <RotateCw size={22} color={colors.textSecondary} />
+                      <Text style={styles.seekSecondsText}>10</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={nextTrack} style={styles.secondaryControl} delayPressIn={0}>
+                      <SkipForward size={26} color={colors.textPrimary} />
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Secondary Controls: Shuffle, Repeat, Up Next Pill */}
+                  <View style={styles.landscapeExtraRow}>
+                    <TouchableOpacity onPress={toggleShuffle} style={styles.extraControlBtn} delayPressIn={0}>
+                      <Shuffle size={20} color={isShuffled ? colors.primary : colors.textMuted} />
+                      {isShuffled && <View style={styles.activeDot} />}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={toggleRepeat} style={styles.extraControlBtn} delayPressIn={0}>
+                      {repeatMode === 'one' ? (
+                        <Repeat1 size={20} color={colors.primary} />
+                      ) : (
+                        <Repeat size={20} color={repeatMode === 'all' ? colors.primary : colors.textMuted} />
+                      )}
+                      {repeatMode !== 'off' && <View style={styles.activeDot} />}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.landscapeQueuePill}
+                      onPress={() => setActiveTab('queue')}
+                      activeOpacity={0.8}
+                    >
+                      <ListMusic size={16} color={colors.textDark} />
+                      <Text style={styles.landscapeQueuePillText}>Up Next ({upcomingQueueTracks.length})</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            ) : (
+              <ScrollView
+                scrollEnabled={scrollEnabled}
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+              >
+                {/* Main Album Artwork */}
+                <View style={[styles.artworkContainer, { width: artworkSize, height: artworkSize }]}>
                 {artworkUri ? (
                   <Image
                     key={`main-${trackId}-${artworkErrorLevel}`}
@@ -914,6 +1092,7 @@ export const FullScreenPlayer: React.FC = () => {
                 </View>
               </TouchableOpacity>
             </ScrollView>
+            )
           ) : activeTab === 'queue' ? (
             /* TAB 2: FULL SCREEN UP NEXT QUEUE (YouTube Music Layout) */
             <ScrollView
@@ -1201,8 +1380,6 @@ const styles = StyleSheet.create({
   },
   artworkContainer: {
     marginTop: 14,
-    width: ARTWORK_SIZE,
-    height: ARTWORK_SIZE,
     borderRadius: radii.xl,
     overflow: 'hidden',
     backgroundColor: colors.bgElevated,
@@ -1780,5 +1957,54 @@ const styles = StyleSheet.create({
     lineHeight: 34,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  // Landscape Mode 2-Column Responsive Layout
+  landscapeSongContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 28,
+    paddingBottom: 16,
+    paddingTop: 6,
+  },
+  landscapeLeftCol: {
+    width: '45%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  landscapeMetaBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    marginTop: 8,
+    paddingHorizontal: 4,
+  },
+  landscapeRightCol: {
+    width: '52%',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  landscapeExtraRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingHorizontal: 8,
+  },
+  landscapeQueuePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radii.full,
+  },
+  landscapeQueuePillText: {
+    color: colors.textDark,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });
