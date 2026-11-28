@@ -187,7 +187,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
       <ScrollView
         style={styles.playlistScroll}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={Platform.OS === 'web'}
         contentContainerStyle={styles.playlistScrollContent}
       >
         {playlists.map((pl) => {
@@ -245,6 +245,7 @@ const styles = StyleSheet.create({
   sidebar: {
     width: 256,
     height: '100%',
+    minHeight: 0,
     backgroundColor: '#050807',
     borderRightWidth: 1,
     borderRightColor: '#141D17',
@@ -402,6 +403,7 @@ const styles = StyleSheet.create({
   },
   playlistScroll: {
     flex: 1,
+    minHeight: 0,
   },
   playlistScrollContent: {
     paddingBottom: 24,

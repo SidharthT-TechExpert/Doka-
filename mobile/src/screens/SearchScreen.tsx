@@ -177,6 +177,7 @@ export const SearchScreen: React.FC = () => {
 
       {/* High performance virtualized list with instant item layout */}
         <FlatList
+        style={styles.list}
         data={query.length > 0 ? results : []}
         keyExtractor={(item, index) => item.youtubeId || (item as any).id || String(index)}
         renderItem={({ item, index }) => (
@@ -189,7 +190,7 @@ export const SearchScreen: React.FC = () => {
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={Platform.OS === 'web'}
         keyboardShouldPersistTaps="handled"
       />
     </SafeAreaView>
@@ -199,7 +200,12 @@ export const SearchScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: colors.bgPrimary,
+  },
+  list: {
+    flex: 1,
+    minHeight: 0,
   },
   header: {
     paddingHorizontal: 16,

@@ -111,15 +111,18 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
       )}
 
       <ScrollView
+        style={styles.list}
         contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={Platform.OS === 'web'}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.primary}
-            colors={[colors.primary]}
-          />
+          Platform.OS === 'web' ? undefined : (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          )
         }
       >
         {/* Offline Notice Banner */}
@@ -396,7 +399,12 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: colors.bgPrimary,
+  },
+  list: {
+    flex: 1,
+    minHeight: 0,
   },
   header: {
     flexDirection: 'row',

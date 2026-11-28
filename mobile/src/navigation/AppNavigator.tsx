@@ -201,6 +201,39 @@ export const AppNavigator: React.FC = () => {
     NotificationService.dismiss().catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const styleId = 'doka-web-scrollbars';
+    if (document.getElementById(styleId)) return;
+    const styleEl = document.createElement('style');
+    styleEl.id = styleId;
+    styleEl.textContent = `
+      html, body, #root {
+        height: 100%;
+        overflow: hidden;
+      }
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+      }
+      *::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      *::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      *::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.22);
+        border-radius: 999px;
+      }
+      *::-webkit-scrollbar-thumb:hover {
+        background: rgba(25, 198, 106, 0.55);
+      }
+    `;
+    document.head.appendChild(styleEl);
+  }, []);
+
   const handleStateChange = () => {
     if (navigationRef.current) {
       const route = navigationRef.current.getCurrentRoute();
@@ -249,7 +282,9 @@ export const AppNavigator: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: colors.bgPrimary,
+    ...(Platform.OS === 'web' ? ({ height: '100%', overflow: 'hidden' } as any) : null),
   },
   staticBottomDock: {
     backgroundColor: '#0C100E',

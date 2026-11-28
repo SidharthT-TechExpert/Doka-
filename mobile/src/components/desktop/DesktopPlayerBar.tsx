@@ -4,6 +4,7 @@ import {
   Text,
   Image,
   TouchableOpacity,
+  Pressable,
   StyleSheet,
   ActivityIndicator,
   Platform,
@@ -130,14 +131,20 @@ export const DesktopPlayerBar: React.FC = () => {
   };
 
   return (
-    <View style={styles.playerBar}>
+    <Pressable
+      style={[
+        styles.playerBar,
+        Platform.OS === 'web' && currentTrack ? ({ cursor: 'pointer' } as any) : null,
+      ]}
+      onPress={() => {
+        if (currentTrack) setFullScreen(true);
+      }}
+    >
       {/* 1. LEFT SECTION: Track Info & Artwork */}
       <View style={styles.leftSection}>
         {currentTrack ? (
           <>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => setFullScreen(true)}
+            <View
               style={[styles.artworkContainer, { overflow: 'hidden', borderRadius: 8 }]}
             >
               {artworkUri ? (
@@ -153,7 +160,7 @@ export const DesktopPlayerBar: React.FC = () => {
                   <Music size={22} color={colors.textSecondary} />
                 </View>
               )}
-            </TouchableOpacity>
+            </View>
 
             <View style={styles.trackDetails}>
               <Text style={styles.trackTitle} numberOfLines={1}>
@@ -230,8 +237,10 @@ export const DesktopPlayerBar: React.FC = () => {
           {/* Play / Pause Circular Button */}
           <TouchableOpacity
             style={[styles.playBtn, (!currentTrack || isLoading) && styles.playBtnDisabled]}
-            onPress={togglePlayPause}
-            disabled={!currentTrack || isLoading}
+            onPress={() => {
+              if (currentTrack && !isLoading) togglePlayPause();
+            }}
+            disabled={!currentTrack}
             activeOpacity={0.88}
           >
             {isLoading ? (
@@ -363,7 +372,7 @@ export const DesktopPlayerBar: React.FC = () => {
           <Maximize2 size={17} color={currentTrack ? colors.textSecondary : colors.textMuted} />
         </TouchableOpacity>
       </View>
-    </View>
+    </Pressable>
   );
 };
 

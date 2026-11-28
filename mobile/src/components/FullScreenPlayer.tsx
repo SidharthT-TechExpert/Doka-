@@ -609,13 +609,14 @@ export const FullScreenPlayer: React.FC = () => {
   const renderQueuePanel = () => (
     <ScrollView
       ref={queueScrollViewRef}
+      style={styles.panelScroll}
       scrollEnabled={scrollEnabled}
       onScroll={(e) => {
         queueScrollOffsetRef.current = e.nativeEvent.contentOffset.y;
       }}
       scrollEventThrottle={16}
       contentContainerStyle={[styles.fullQueueScrollContent, !isDesktopWeb && styles.centeredWebContainer]}
-      showsVerticalScrollIndicator={false}
+      showsVerticalScrollIndicator={Platform.OS === 'web'}
     >
       {/* Queue Header with Clear Queue */}
       <View style={styles.queueTopHeader}>
@@ -736,8 +737,9 @@ export const FullScreenPlayer: React.FC = () => {
 
   const renderSimilarPanel = () => (
     <ScrollView
+      style={styles.panelScroll}
       contentContainerStyle={[styles.fullQueueScrollContent, !isDesktopWeb && styles.centeredWebContainer]}
-      showsVerticalScrollIndicator={false}
+      showsVerticalScrollIndicator={Platform.OS === 'web'}
     >
       {/* Similar Radio Header Banner */}
       <View style={styles.similarBannerCard}>
@@ -801,8 +803,9 @@ export const FullScreenPlayer: React.FC = () => {
 
   const renderLyricsPanel = () => (
     <ScrollView
+      style={styles.panelScroll}
       contentContainerStyle={[styles.lyricsScrollContent, !isDesktopWeb && styles.centeredWebContainer]}
-      showsVerticalScrollIndicator={false}
+      showsVerticalScrollIndicator={Platform.OS === 'web'}
     >
       <Text style={styles.lyricsTrackTitle}>{currentTrack.title}</Text>
       <Text style={styles.lyricsTrackArtist}>{currentTrack.artist}</Text>
@@ -1504,6 +1507,11 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+    minHeight: 0,
+  },
+  panelScroll: {
+    flex: 1,
+    minHeight: 0,
   },
   header: {
     flexDirection: 'row',
@@ -2197,6 +2205,7 @@ const styles = StyleSheet.create({
   // Desktop Split Theater Styles
   desktopTheaterContainer: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
     maxWidth: 1320,
     width: '100%',
@@ -2223,6 +2232,7 @@ const styles = StyleSheet.create({
   },
   desktopRightPane: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderRadius: 20,
     borderWidth: 1,

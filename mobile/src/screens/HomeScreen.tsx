@@ -336,6 +336,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const carouselRef = useRef<ScrollView>(null);
   const carouselScrollX = useRef(0);
+  const pillsRef = useRef<ScrollView>(null);
+  const pillsScrollX = useRef(0);
 
   // Selective store subscriptions to avoid full re-renders on every progress tick
   const playTrack = usePlayerStore((s) => s.playTrack);
@@ -573,6 +575,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     carouselRef.current?.scrollTo({ x: nextX, animated: true });
   };
 
+  const scrollPills = (direction: 'left' | 'right') => {
+    const delta = direction === 'right' ? 280 : -280;
+    const nextX = Math.max(0, pillsScrollX.current + delta);
+    pillsScrollX.current = nextX;
+    pillsRef.current?.scrollTo({ x: nextX, animated: true });
+  };
+
   const renderTrackItem = useCallback(
     ({ item, index }: { item: TrackData; index: number }) => (
       <View style={isWideDesktop ? styles.desktopTrackColItem : undefined}>
@@ -635,46 +644,73 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </View>
 
         {/* Filter Pills (Ordered: All -> Pinned -> Custom -> Built-in) + Manage/Pin trigger */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.pillsContainer, isDesktop && { paddingHorizontal: 24 }]}
-        >
-          {orderedCategories.map((pill) => {
-            const isSelected = selectedPill === pill;
-            const isPinnedCat = pill !== 'All' && pinnedCategories.includes(pill);
-            return (
-              <TouchableOpacity
-                key={pill}
-                style={[styles.pill, isSelected && styles.pillActive, isPinnedCat && !isSelected && styles.pillPinned]}
-                onPress={() => handleSelectPill(pill)}
-                onLongPress={() => togglePinCategory(pill)}
-                delayPressIn={0}
-                activeOpacity={0.8}
-              >
-                {isPinnedCat && (
-                  <Pin
-                    size={11}
-                    color={isSelected ? colors.textDark : colors.primary}
-                    fill={isSelected ? colors.textDark : colors.primary}
-                  />
-                )}
-                <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
-                  {pill}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-
-          <TouchableOpacity
-            style={styles.manageCategoriesPill}
-            onPress={() => setCategoryModalVisible(true)}
-            activeOpacity={0.8}
+        <View style={isDesktop ? styles.desktopPillsBar : undefined}>
+          <ScrollView
+            ref={pillsRef}
+            horizontal
+            style={isDesktop ? { flex: 1, minWidth: 0 } : undefined}
+            showsHorizontalScrollIndicator={false}
+            onScroll={(e) => {
+              pillsScrollX.current = e.nativeEvent.contentOffset.x;
+            }}
+            scrollEventThrottle={32}
+            contentContainerStyle={[styles.pillsContainer, isDesktop && { paddingHorizontal: 0, paddingBottom: 0 }]}
           >
-            <Plus size={14} color={colors.primary} />
-            <Text style={styles.manageCategoriesPillText}>Add / Pin</Text>
-          </TouchableOpacity>
-        </ScrollView>
+            {orderedCategories.map((pill) => {
+              const isSelected = selectedPill === pill;
+              const isPinnedCat = pill !== 'All' && pinnedCategories.includes(pill);
+              return (
+                <TouchableOpacity
+                  key={pill}
+                  style={[styles.pill, isSelected && styles.pillActive, isPinnedCat && !isSelected && styles.pillPinned]}
+                  onPress={() => handleSelectPill(pill)}
+                  onLongPress={() => togglePinCategory(pill)}
+                  delayPressIn={0}
+                  activeOpacity={0.8}
+                >
+                  {isPinnedCat && (
+                    <Pin
+                      size={11}
+                      color={isSelected ? colors.textDark : colors.primary}
+                      fill={isSelected ? colors.textDark : colors.primary}
+                    />
+                  )}
+                  <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
+                    {pill}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            <TouchableOpacity
+              style={styles.manageCategoriesPill}
+              onPress={() => setCategoryModalVisible(true)}
+              activeOpacity={0.8}
+            >
+              <Plus size={14} color={colors.primary} />
+              <Text style={styles.manageCategoriesPillText}>Add / Pin</Text>
+            </TouchableOpacity>
+          </ScrollView>
+
+          {isDesktop && (
+            <View style={styles.carouselArrowGroup}>
+              <TouchableOpacity
+                style={styles.carouselArrowBtn}
+                onPress={() => scrollPills('left')}
+                activeOpacity={0.75}
+              >
+                <ChevronLeft size={16} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.carouselArrowBtn}
+                onPress={() => scrollPills('right')}
+                activeOpacity={0.75}
+              >
+                <ChevronRight size={16} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
 
         {/* Continue Listening / Last Played Song with Time */}
         <View style={isDesktop ? styles.desktopResumeWrapper : styles.mobileResumeWrapper}>
@@ -907,11 +943,16 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       )}
 
       {loadingInitial && topTracks.length === 0 ? (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}>
+        <ScrollView
+          style={styles.list}
+          showsVerticalScrollIndicator={Platform.OS === 'web'}
+          contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}
+        >
           <HomeSkeleton />
         </ScrollView>
       ) : (
         <FlatList
+          style={styles.list}
           key={isWideDesktop ? 'home-2col' : 'home-1col'}
           numColumns={isWideDesktop ? 2 : 1}
           columnWrapperStyle={isWideDesktop ? styles.desktopTrackColumnWrapper : undefined}
@@ -924,14 +965,16 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopScrollContent]}
-          showsVerticalScrollIndicator={false}
+          showsVerticalScrollIndicator={Platform.OS === 'web'}
           refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={colors.primary}
-              colors={[colors.primary]}
-            />
+            Platform.OS === 'web' ? undefined : (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.primary}
+                colors={[colors.primary]}
+              />
+            )
           }
         />
       )}
@@ -1064,7 +1107,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: colors.bgPrimary,
+  },
+  list: {
+    flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
     paddingBottom: spacing.bottomInset,
@@ -1285,6 +1333,13 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '700',
+  },
+  desktopPillsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 24,
+    paddingBottom: 16,
   },
   pillsContainer: {
     paddingHorizontal: 20,

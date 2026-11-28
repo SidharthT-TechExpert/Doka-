@@ -47,6 +47,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
 const styles = StyleSheet.create({
   shell: {
     flex: 1,
+    minHeight: 0,
     height: '100%',
     width: '100%',
     backgroundColor: colors.bgPrimary,
@@ -55,11 +56,13 @@ const styles = StyleSheet.create({
   },
   mainRow: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
     overflow: 'hidden',
   },
   contentContainer: {
     flex: 1,
+    minHeight: 0,
     height: '100%',
     backgroundColor: colors.bgPrimary,
     overflow: 'hidden',

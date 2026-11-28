@@ -929,6 +929,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 
       <FlatList
         ref={flatListRef}
+        style={styles.list}
         scrollEnabled={scrollEnabled}
         data={tracks}
         keyExtractor={(track, idx) => track.youtubeId || (track as any).id || String(idx)}
@@ -970,7 +971,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android' && draggingIndex === null}
         contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopListContent]}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={Platform.OS === 'web'}
       />
 
       {/* AMOLED Dark Theme Header Options Modal */}
@@ -1062,7 +1063,12 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: colors.bgPrimary,
+  },
+  list: {
+    flex: 1,
+    minHeight: 0,
   },
   center: {
     alignItems: 'center',
