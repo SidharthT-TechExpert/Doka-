@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
+import Slider from '@react-native-community/slider';
 import { usePlayerStore, getTrackIdentifier } from '../../store/playerStore';
 import { useModalStore } from '../../store/modalStore';
 import { DownloadService } from '../../services/downloadService';
@@ -75,8 +76,6 @@ export const DesktopPlayerBar: React.FC = () => {
   const [imgErrorLevel, setImgErrorLevel] = useState(0);
   const [isSeeking, setIsSeeking] = useState(false);
   const [seekPreviewPos, setSeekPreviewPos] = useState<number | null>(null);
-  const [scrubberWidth, setScrubberWidth] = useState(400);
-  const [volumeBarWidth, setVolumeBarWidth] = useState(88);
 
   const trackId = currentTrack ? getTrackIdentifier(currentTrack) : '';
   const isLiked = trackId ? likedTrackIds.includes(trackId) : false;
@@ -97,25 +96,17 @@ export const DesktopPlayerBar: React.FC = () => {
   const cropLetterbox = needsLetterboxCrop(artworkUri);
 
   // Progress calculations
-  const safePos = seekPreviewPos !== null ? seekPreviewPos : Math.max(0, positionMs || 0);
-  const safeDur = Math.max(0, durationMs || 0);
-  const progressPercent = safeDur > 0 ? Math.min(100, Math.max(0, (safePos / safeDur) * 100)) : 0;
-
-  // Handle Scrubber Click / Drag
-  const handleScrubberPress = (event: any) => {
-    if (safeDur <= 0) return;
-    const clickX = event.nativeEvent.locationX;
-    const ratio = Math.max(0, Math.min(1, clickX / scrubberWidth));
-    const targetMs = Math.round(ratio * safeDur);
-    seekTo(targetMs);
-  };
-
-  // Handle Volume Click / Drag
-  const handleVolumePress = (event: any) => {
-    const clickX = event.nativeEvent.locationX;
-    const ratio = Math.max(0, Math.min(1, clickX / volumeBarWidth));
-    setVolume(ratio);
-  };
+  const safeDur = Math.max(
+    0,
+    durationMs && !isNaN(durationMs) && isFinite(durationMs)
+      ? durationMs
+      : currentTrack?.duration
+      ? currentTrack.duration * 1000
+      : 0,
+  );
+  const safePos = isSeeking && seekPreviewPos !== null
+    ? seekPreviewPos
+    : Math.max(0, positionMs && !isNaN(positionMs) && isFinite(positionMs) ? positionMs : 0);
 
   const handleOpenSleepTimer = () => {
     if (currentTrack) {
@@ -292,17 +283,34 @@ export const DesktopPlayerBar: React.FC = () => {
         <View style={styles.scrubberRow}>
           <Text style={styles.timeLabel}>{formatTime(safePos)}</Text>
 
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.scrubberTrackContainer}
-            onPress={handleScrubberPress}
-            onLayout={(e) => setScrubberWidth(e.nativeEvent.layout.width)}
-          >
-            <View style={styles.scrubberBackground}>
-              <View style={[styles.scrubberFill, { width: `${progressPercent}%` }]} />
-              <View style={[styles.scrubberThumb, { left: `${progressPercent}%` }]} />
-            </View>
-          </TouchableOpacity>
+          <View style={styles.scrubberTrackContainer}>
+            <Slider
+              style={[
+                styles.scrubberSlider,
+                Platform.OS === 'web' && currentTrack && safeDur > 0
+                  ? ({ cursor: 'pointer' } as any)
+                  : null,
+              ]}
+              value={Math.min(safePos, safeDur > 0 ? safeDur : 1)}
+              minimumValue={0}
+              maximumValue={safeDur > 0 ? safeDur : 1}
+              minimumTrackTintColor={colors.primary}
+              maximumTrackTintColor="#1E2821"
+              thumbTintColor="#FFFFFF"
+              tapToSeek={true}
+              disabled={!currentTrack || safeDur <= 0}
+              onSlidingStart={() => setIsSeeking(true)}
+              onValueChange={(val) => {
+                setIsSeeking(true);
+                setSeekPreviewPos(val);
+              }}
+              onSlidingComplete={async (val) => {
+                setIsSeeking(false);
+                setSeekPreviewPos(null);
+                await seekTo(val);
+              }}
+            />
+          </View>
 
           <Text style={styles.timeLabel}>{formatTime(safeDur)}</Text>
         </View>
@@ -345,21 +353,24 @@ export const DesktopPlayerBar: React.FC = () => {
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.volumeTrackContainer}
-            onPress={handleVolumePress}
-            onLayout={(e) => setVolumeBarWidth(e.nativeEvent.layout.width)}
-          >
-            <View style={styles.volumeBackground}>
-              <View
-                style={[
-                  styles.volumeFill,
-                  { width: `${isMuted ? 0 : Math.round(volume * 100)}%` },
-                ]}
-              />
-            </View>
-          </TouchableOpacity>
+          <View style={styles.volumeTrackContainer}>
+            <Slider
+              style={[
+                styles.volumeSlider,
+                Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
+              ]}
+              value={isMuted ? 0 : volume}
+              minimumValue={0}
+              maximumValue={1}
+              step={0.01}
+              minimumTrackTintColor="#FFFFFF"
+              maximumTrackTintColor="#1E2821"
+              thumbTintColor="#FFFFFF"
+              tapToSeek={true}
+              onValueChange={(val) => setVolume(val)}
+              onSlidingComplete={(val) => setVolume(val)}
+            />
+          </View>
         </View>
 
         {/* Fullscreen Expand */}
@@ -501,32 +512,12 @@ const styles = StyleSheet.create({
   },
   scrubberTrackContainer: {
     flex: 1,
-    height: 20,
+    height: 24,
     justifyContent: 'center',
   },
-  scrubberBackground: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#1E2821',
-    position: 'relative',
-  },
-  scrubberFill: {
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: colors.primary,
-  },
-  scrubberThumb: {
-    position: 'absolute',
-    top: -4,
-    marginLeft: -6,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.4,
-    shadowRadius: 2,
+  scrubberSlider: {
+    width: '100%',
+    height: 24,
   },
   rightSection: {
     flexDirection: 'row',
@@ -561,19 +552,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   volumeTrackContainer: {
-    width: 80,
-    height: 20,
+    width: 96,
+    height: 24,
     justifyContent: 'center',
   },
-  volumeBackground: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#1E2821',
-    position: 'relative',
-  },
-  volumeFill: {
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: '#FFFFFF',
+  volumeSlider: {
+    width: '100%',
+    height: 24,
   },
 });

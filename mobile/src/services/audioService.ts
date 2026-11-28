@@ -293,9 +293,11 @@ class AudioEngine {
       this.sound = sound;
       this.hasLoadedAudio = true;
       this.isPlaying = true;
-      try {
-        await sound.setPositionAsync(resumePos);
-      } catch {}
+      if (resumePos > 0) {
+        try {
+          await sound.setPositionAsync(resumePos);
+        } catch {}
+      }
       if (repeatMode === 'one') {
         await sound.setIsLoopingAsync(true);
       }
@@ -304,9 +306,10 @@ class AudioEngine {
     } catch (primaryErr) {
       if (headers) {
         try {
+          const resumePos = startPositionMs > 0 ? startPositionMs : 0;
           const { sound } = await Audio.Sound.createAsync(
             { uri: audioUrl },
-            { shouldPlay: true, progressUpdateIntervalMillis: 500, positionMillis: 0 },
+            { shouldPlay: true, progressUpdateIntervalMillis: 500, positionMillis: resumePos },
             safeStatusUpdate,
           );
           if (operationId !== this.currentOperationId) {
@@ -317,10 +320,13 @@ class AudioEngine {
             return;
           }
           this.sound = sound;
+          this.hasLoadedAudio = true;
           this.isPlaying = true;
-          try {
-            await sound.setPositionAsync(0);
-          } catch {}
+          if (resumePos > 0) {
+            try {
+              await sound.setPositionAsync(resumePos);
+            } catch {}
+          }
           if (repeatMode === 'one') {
             await sound.setIsLoopingAsync(true);
           }
@@ -352,7 +358,7 @@ class AudioEngine {
     if (isGoogleVideo) {
       // Direct GoogleVideo links require strict iOS User-Agent headers which ExoPlayer/RNTP strips on Android.
       // Playing with expo-av natively passes the User-Agent headers, preventing 403 Forbidden!
-      return this.playWithExpoAv(audioUrl, track, nextTrack, repeatMode);
+      return this.playWithExpoAv(audioUrl, track, nextTrack, repeatMode, startPositionMs);
     }
 
     if (this.useNativeTrackPlayer) {
