@@ -122,20 +122,25 @@ export const DesktopPlayerBar: React.FC = () => {
   };
 
   return (
-    <Pressable
-      style={[
-        styles.playerBar,
-        Platform.OS === 'web' && currentTrack ? ({ cursor: 'pointer' } as any) : null,
-      ]}
-      onPress={() => {
-        if (currentTrack) setFullScreen(true);
-      }}
-    >
+    <View style={styles.playerBar}>
+      {/* Background hit target: clicking any non-control area in footer opens FullScreenPlayer */}
+      <Pressable
+        style={[
+          StyleSheet.absoluteFill,
+          { zIndex: 0 },
+          Platform.OS === 'web' && currentTrack ? ({ cursor: 'pointer' } as any) : null,
+        ]}
+        onPress={() => {
+          if (currentTrack) setFullScreen(true);
+        }}
+      />
+
       {/* 1. LEFT SECTION: Track Info & Artwork */}
-      <View style={styles.leftSection}>
+      <View style={styles.leftSection} pointerEvents="box-none">
         {currentTrack ? (
           <>
             <View
+              pointerEvents="none"
               style={[styles.artworkContainer, { overflow: 'hidden', borderRadius: 8 }]}
             >
               {artworkUri ? (
@@ -153,7 +158,7 @@ export const DesktopPlayerBar: React.FC = () => {
               )}
             </View>
 
-            <View style={styles.trackDetails}>
+            <View style={styles.trackDetails} pointerEvents="none">
               <Text style={styles.trackTitle} numberOfLines={1}>
                 {currentTrack.title}
               </Text>
@@ -177,13 +182,13 @@ export const DesktopPlayerBar: React.FC = () => {
 
             {/* Downloaded Check Badge */}
             {isDownloaded && (
-              <View style={styles.downloadBadge}>
+              <View style={styles.downloadBadge} pointerEvents="none">
                 <CheckCircle2 size={15} color={colors.primary} />
               </View>
             )}
           </>
         ) : (
-          <View style={styles.idleLeft}>
+          <View style={styles.idleLeft} pointerEvents="none">
             <Music size={20} color={colors.textMuted} />
             <Text style={styles.idleText}>Select a track to start listening</Text>
           </View>
@@ -191,7 +196,7 @@ export const DesktopPlayerBar: React.FC = () => {
       </View>
 
       {/* 2. CENTER SECTION: Playback Controls & Scrubber */}
-      <View style={styles.centerSection}>
+      <View style={styles.centerSection} pointerEvents="box-none">
         {/* Buttons Row */}
         <View style={styles.controlsRow}>
           {/* Shuffle */}
@@ -280,8 +285,8 @@ export const DesktopPlayerBar: React.FC = () => {
         </View>
 
         {/* Scrubber Slider Row */}
-        <View style={styles.scrubberRow}>
-          <Text style={styles.timeLabel}>{formatTime(safePos)}</Text>
+        <View style={styles.scrubberRow} pointerEvents="box-none">
+          <Text style={styles.timeLabel} pointerEvents="none">{formatTime(safePos)}</Text>
 
           <View style={styles.scrubberTrackContainer}>
             <Slider
@@ -312,12 +317,12 @@ export const DesktopPlayerBar: React.FC = () => {
             />
           </View>
 
-          <Text style={styles.timeLabel}>{formatTime(safeDur)}</Text>
+          <Text style={styles.timeLabel} pointerEvents="none">{formatTime(safeDur)}</Text>
         </View>
       </View>
 
       {/* 3. RIGHT SECTION: Sleep Timer, Volume, Fullscreen */}
-      <View style={styles.rightSection}>
+      <View style={styles.rightSection} pointerEvents="box-none">
         {/* Sleep Timer Indicator / Stepper trigger */}
         <TouchableOpacity
           style={[styles.timerBtn, Boolean(sleepTimerType) && styles.timerBtnActive]}
@@ -383,7 +388,7 @@ export const DesktopPlayerBar: React.FC = () => {
           <Maximize2 size={17} color={currentTrack ? colors.textSecondary : colors.textMuted} />
         </TouchableOpacity>
       </View>
-    </Pressable>
+    </View>
   );
 };
 
@@ -404,6 +409,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: 300,
     maxWidth: 340,
+    zIndex: 1,
   },
   artworkContainer: {
     marginRight: 14,
@@ -459,6 +465,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
+    zIndex: 1,
   },
   controlsRow: {
     flexDirection: 'row',
@@ -525,6 +532,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     width: 300,
     gap: 12,
+    zIndex: 1,
   },
   timerBtn: {
     flexDirection: 'row',
