@@ -28,7 +28,7 @@ export class Track {
   @Prop({ default: '0:00' })
   durationFormatted: string;
 
-  @Prop({ required: true })
+  @Prop({ default: '' })
   thumbnailUrl: string;
 
   @Prop()
@@ -36,6 +36,18 @@ export class Track {
 
   @Prop()
   audioUrlExpiresAt?: Date;
+
+  @Prop({ default: 'youtube', index: true })
+  sourceType?: 'youtube' | 'upload';
+
+  @Prop()
+  mimeType?: string;
+
+  @Prop()
+  gridFsFileId?: string;
+
+  @Prop()
+  fileSize?: number;
 
   @Prop({ default: 0 })
   playCount: number;

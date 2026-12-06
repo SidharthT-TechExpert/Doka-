@@ -49,8 +49,23 @@ export const SearchScreen: React.FC = () => {
 
     setLoading(true);
     try {
-      const data = await MusicApi.search(trimmed);
-      setResults(data);
+      const lower = trimmed.toLowerCase();
+      const [ytResults, uploadedTracks] = await Promise.all([
+        MusicApi.search(trimmed).catch(() => [] as TrackData[]),
+        MusicApi.getUploadedTracks().catch(() => [] as TrackData[]),
+      ]);
+      const matchedUploads = uploadedTracks.filter(
+        (u) =>
+          (u.title || '').toLowerCase().includes(lower) ||
+          (u.artist || '').toLowerCase().includes(lower) ||
+          (u.album || '').toLowerCase().includes(lower),
+      );
+      const seen = new Set(matchedUploads.map((t) => t.youtubeId));
+      const merged = [
+        ...matchedUploads,
+        ...ytResults.filter((t) => !seen.has(t.youtubeId || (t as any).id)),
+      ];
+      setResults(merged);
     } catch (err) {
       console.warn('Search error:', err);
     } finally {

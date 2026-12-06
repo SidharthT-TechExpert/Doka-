@@ -36,7 +36,7 @@ import {
   Minus,
   Smartphone,
 } from 'lucide-react-native';
-import { TrackData, MusicApi, PlaylistData } from '../api/client';
+import { TrackData, MusicApi, PlaylistData, isUploadedTrack } from '../api/client';
 import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { useModalStore } from '../store/modalStore';
 import { DownloadService } from '../services/downloadService';
@@ -155,7 +155,10 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
 
   if (!track) return null;
 
-  const fallbackThumb = trackId ? `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg` : null;
+  const fallbackThumb =
+    trackId && /^[a-zA-Z0-9_-]{11}$/.test(trackId)
+      ? `https://i.ytimg.com/vi/${trackId}/hqdefault.jpg`
+      : null;
   const thumbUri = imgErr && fallbackThumb ? fallbackThumb : (track.thumbnailUrl || fallbackThumb);
 
   // 1. Play Next Action
@@ -317,6 +320,22 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
         onTrackRemovedFromPlaylist(trackId);
       }
       showFeedback('Deleted offline song');
+      return;
+    }
+
+    if (playlistId === 'uploaded-tracks' || (!playlistId && isUploadedTrack(track))) {
+      try {
+        await MusicApi.deleteUploadedTrack(trackId);
+        if (usePlayerStore.getState().likedTrackIds.includes(trackId)) {
+          usePlayerStore.getState().toggleLike(track);
+        }
+        if (onTrackRemovedFromPlaylist) {
+          onTrackRemovedFromPlaylist(trackId);
+        }
+        showFeedback('Deleted uploaded song from DB');
+      } catch {
+        showFeedback('Failed to delete uploaded song');
+      }
       return;
     }
 
@@ -547,8 +566,8 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                     </>
                   )}
 
-                  {/* Contextual Action for Current Page (Liked Songs / Downloaded / Custom Playlist) */}
-                  {playlistId && playlistId !== 'queue' && (
+                  {/* Contextual Action for Current Page (Liked Songs / Downloaded / Custom Playlist / Uploaded Song) */}
+                  {((playlistId && playlistId !== 'queue') || (!playlistId && isUploadedTrack(track))) && (
                     <TouchableOpacity
                       style={styles.menuRow}
                       activeOpacity={0.7}
@@ -562,6 +581,8 @@ export const TrackActionModal: React.FC<TrackActionModalProps> = ({
                           ? 'Remove from Liked Songs'
                           : playlistId === 'downloaded-tracks'
                           ? 'Delete offline download'
+                          : playlistId === 'uploaded-tracks' || (!playlistId && isUploadedTrack(track))
+                          ? 'Delete uploaded song'
                           : 'Remove from playlist'}
                       </Text>
                     </TouchableOpacity>

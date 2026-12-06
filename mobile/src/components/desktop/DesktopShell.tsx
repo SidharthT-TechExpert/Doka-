@@ -3,6 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { DesktopSidebar } from './DesktopSidebar';
 import { DesktopPlayerBar } from './DesktopPlayerBar';
 import { ImportPlaylistModal } from '../ImportPlaylistModal';
+import { UploadTrackModal } from '../UploadTrackModal';
 import { MusicApi, PlaylistData } from '../../api/client';
 import { colors } from '../../theme/theme';
 
@@ -20,6 +21,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
   onImportSuccess,
 }) => {
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
   return (
@@ -30,6 +32,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
           activePlaylistId={activePlaylistId}
           refreshKey={sidebarRefreshKey}
           onImportPress={() => setShowImportModal(true)}
+          onUploadPress={() => setShowUploadModal(true)}
         />
         <View style={styles.contentContainer}>
           {children}
@@ -48,6 +51,18 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
           MusicApi.invalidatePlaylistsCache();
           setSidebarRefreshKey((k) => k + 1);
           onImportSuccess?.(newPlaylist);
+        }}
+      />
+
+      {/* Shared Global Upload Song / Video Modal */}
+      <UploadTrackModal
+        visible={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        defaultPlaylistId={activePlaylistId}
+        onSuccess={() => {
+          setShowUploadModal(false);
+          MusicApi.invalidatePlaylistsCache();
+          setSidebarRefreshKey((k) => k + 1);
         }}
       />
     </View>

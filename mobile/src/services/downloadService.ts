@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { TrackData, PlaylistData, MusicApi } from '../api/client';
+import { TrackData, PlaylistData, MusicApi, isUploadedTrack, getUploadedTrackMediaUrl } from '../api/client';
 
 const DOWNLOAD_DIR = `${FileSystem.documentDirectory}doga_downloads/`;
 const STORAGE_KEY_TRACKS = 'doga_downloaded_tracks_v1';
@@ -203,9 +203,16 @@ class OfflineDownloadEngine {
       // Tier 1: High-Speed 320kbps CDN Stream (0ms latency, Saavn Akamai CDN, zero 403 blocks)
       // Tier 2: Dedicated Server Audio Stream Proxy (handles redirects and residential routing)
       // Tier 3: Client Direct Audio Stream (YouTube player fallback)
-      const candidateResolvers: Array<{ name: string; resolve: () => Promise<string | null> }> = [
-        {
-          name: 'Tier 1 CDN Stream (160kbps optimized)',
+      const candidateResolvers: Array<{ name: string; resolve: () => Promise<string | null> }> = isUploadedTrack(track)
+        ? [
+            {
+              name: 'Uploaded Database Media Stream',
+              resolve: async () => getUploadedTrackMediaUrl(track),
+            },
+          ]
+        : [
+            {
+              name: 'Tier 1 CDN Stream (160kbps optimized)',
           resolve: async () => {
             try {
               const info = await MusicApi.getStreamUrl(trackId, track.duration);
@@ -291,7 +298,9 @@ class OfflineDownloadEngine {
         const artworkTargetUri = `${DOWNLOAD_DIR}${sanitizedId}.jpg`;
         const artworkUrls = [
           track.thumbnailUrl,
-          `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`,
+          !isUploadedTrack(track) && /^[a-zA-Z0-9_-]{11}$/.test(trackId)
+            ? `https://i.ytimg.com/vi/${trackId}/mqdefault.jpg`
+            : undefined,
         ].filter(Boolean);
 
         for (const artUrl of artworkUrls) {

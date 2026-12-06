@@ -22,6 +22,7 @@ import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
 import { PlaylistActionModal, PlaylistActionOption } from '../components/PlaylistActionModal';
 import { DarkConfirmModal } from '../components/DarkConfirmModal';
+import { UploadTrackModal } from '../components/UploadTrackModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { upscaleArtworkUrl } from '../utils/artwork';
@@ -36,6 +37,7 @@ import {
   CheckCircle2,
   ArrowUpDown,
   Check,
+  UploadCloud,
 } from 'lucide-react-native';
 import { Modal } from 'react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
@@ -69,6 +71,7 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
     return 'custom';
   });
   const [sortModalVisible, setSortModalVisible] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
 
   // Dark Theme Action Modal & Confirmation State
   const [actionModalVisible, setActionModalVisible] = useState(false);
@@ -388,6 +391,23 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         return;
       }
 
+      // Handle virtual Uploaded Songs playlist (stored in MongoDB GridFS)
+      if (playlistId === 'uploaded-tracks') {
+        const uploadedTracks = await MusicApi.getUploadedTracks();
+        setPlaylist({
+          _id: 'uploaded-tracks',
+          title: 'My Uploads',
+          description: `${uploadedTracks.length} uploaded audio & video songs stored in database`,
+          coverUrl: '',
+          isFavorite: false,
+          trackCount: uploadedTracks.length,
+          tracks: uploadedTracks,
+        });
+        setIsPinned(DownloadService.isPinned('uploaded-tracks'));
+        setLoading(false);
+        return;
+      }
+
       const data = await MusicApi.getPlaylistById(playlistId);
       setPlaylist(data);
       setIsPinned(DownloadService.isPinned(playlistId));
@@ -431,9 +451,16 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
       }
     });
 
+    const unsubscribeUploads = MusicApi.subscribeUploadedTracksChanged(() => {
+      if (playlistId === 'uploaded-tracks') {
+        loadPlaylist();
+      }
+    });
+
     return () => {
       unsubscribeDownload();
       unsubscribePlayer();
+      unsubscribeUploads();
     };
   }, [loadPlaylist, playlistId]);
 
@@ -589,6 +616,50 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         title: 'Liked Songs',
         subtitle: `${trackCount} favorite tracks • Auto-Playlist`,
         iconType: 'liked',
+        options,
+      });
+      setActionModalVisible(true);
+      return;
+    }
+
+    // 2b. Uploaded Songs Page Header 3-Dots Logic
+    if (playlistId === 'uploaded-tracks') {
+      const trackCount = playlist.tracks?.length || 0;
+      const options: PlaylistActionOption[] = [
+        {
+          id: 'upload-new',
+          label: 'Upload New Song / Video',
+          icon: 'queue',
+          onPress: () => setShowUploadModal(true),
+        },
+        {
+          id: 'queue-all',
+          label: 'Add All to Queue',
+          icon: 'queue',
+          onPress: () => {
+            if (playlist.tracks && playlist.tracks.length > 0) {
+              playlist.tracks.forEach((t) => usePlayerStore.getState().addToQueue(t));
+              showToast(`Added ${playlist.tracks.length} uploaded songs to queue`);
+            }
+          },
+        },
+      ];
+
+      if (!allDownloaded && trackCount > 0) {
+        options.push({
+          id: 'download-all',
+          label: 'Download All Offline',
+          icon: 'download',
+          onPress: () => {
+            handleDownloadPlaylist();
+          },
+        });
+      }
+
+      setActionModalConfig({
+        title: 'My Uploads',
+        subtitle: `${trackCount} uploaded songs stored in database`,
+        iconType: 'playlist',
         options,
       });
       setActionModalVisible(true);
@@ -768,6 +839,17 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
                   </TouchableOpacity>
                 )}
 
+                {/* Upload Button when inside My Uploads */}
+                {playlistId === 'uploaded-tracks' && (
+                  <TouchableOpacity
+                    style={styles.desktopSortPill}
+                    onPress={() => setShowUploadModal(true)}
+                  >
+                    <UploadCloud size={15} color="#38BDF8" />
+                    <Text style={[styles.desktopSortPillText, { color: '#38BDF8' }]}>Upload Song</Text>
+                  </TouchableOpacity>
+                )}
+
                 {/* 3-dots More Options */}
                 <TouchableOpacity
                   style={styles.desktopRoundBtn}
@@ -880,6 +962,18 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
                 <Shuffle size={20} color={isShuffled ? colors.primary : colors.textSecondary} />
                 {isShuffled && <View style={styles.activeDot} />}
               </TouchableOpacity>
+
+              {/* Quick Upload Button inside My Uploads */}
+              {playlistId === 'uploaded-tracks' && (
+                <TouchableOpacity
+                  style={styles.actionIcon}
+                  onPress={() => setShowUploadModal(true)}
+                  delayPressIn={0}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                >
+                  <UploadCloud size={21} color="#38BDF8" />
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 style={styles.actionIcon}
@@ -996,6 +1090,16 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
         onCancel={() => setConfirmModalVisible(false)}
       />
 
+      <UploadTrackModal
+        visible={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        defaultPlaylistId={playlistId}
+        onSuccess={() => {
+          loadPlaylist();
+          showToast('Song uploaded and saved to DB!');
+        }}
+      />
+
       {/* AMOLED Dark Theme Sort Selection Modal */}
       <Modal
         visible={sortModalVisible}
@@ -1021,6 +1125,8 @@ export const PlaylistDetailScreen: React.FC<{ route: any; navigation: any }> = (
                     ? 'Downloaded Music'
                     : playlistId === 'liked-songs'
                     ? 'Liked Songs'
+                    : playlistId === 'uploaded-tracks'
+                    ? 'My Uploads'
                     : playlist?.title || 'Playlist'}
                 </Text>
               </View>

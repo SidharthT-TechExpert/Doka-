@@ -68,7 +68,40 @@ export interface TrackData {
   durationFormatted: string;
   thumbnailUrl: string;
   cachedAudioUrl?: string;
+  sourceType?: 'youtube' | 'upload';
+  mimeType?: string;
+  fileSize?: number;
 }
+
+export const isUploadedTrack = (track?: Partial<TrackData> | null): boolean =>
+  !!track &&
+  (track.sourceType === 'upload' ||
+    Boolean(track.youtubeId?.startsWith('upload_')) ||
+    Boolean(track.cachedAudioUrl?.includes('/api/tracks/media/')));
+
+export const getUploadedTrackMediaUrl = (track: Partial<TrackData> | string): string => {
+  if (typeof track === 'string') {
+    return `${BASE_URL}/api/tracks/media/${track}`;
+  }
+  const cached = track.cachedAudioUrl || '';
+  if (cached.startsWith('http://') || cached.startsWith('https://')) {
+    return cached;
+  }
+  if (cached.startsWith('/')) {
+    return `${BASE_URL}${cached}`;
+  }
+  const id = track.youtubeId || track.id || track._id || '';
+  return `${BASE_URL}/api/tracks/media/${id}`;
+};
+
+const uploadedTracksChangedListeners = new Set<() => void>();
+const notifyUploadedTracksChanged = () => {
+  uploadedTracksChangedListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {}
+  });
+};
 
 export interface PlaylistData {
   _id: string;
@@ -468,6 +501,9 @@ export const MusicApi = {
 
   // Get lyrics
   getLyrics: async (videoId: string): Promise<{ plainLyrics: string | null }> => {
+    if (!videoId || videoId.startsWith('upload_')) {
+      return { plainLyrics: null };
+    }
     const res = await api.get(`/youtube/lyrics/${videoId}`);
     return res.data;
   },
@@ -478,8 +514,86 @@ export const MusicApi = {
     return res.data;
   },
 
+  // List user-uploaded tracks stored in MongoDB
+  getUploadedTracks: async (): Promise<TrackData[]> => {
+    const res = await api.get('/tracks/uploaded');
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
+  // Subscribe to uploaded tracks changes
+  subscribeUploadedTracksChanged: (listener: () => void): (() => void) => {
+    uploadedTracksChangedListeners.add(listener);
+    return () => {
+      uploadedTracksChangedListeners.delete(listener);
+    };
+  },
+
+  // Upload an audio or video file with custom title into MongoDB
+  uploadTrack: async (params: {
+    file: any;
+    fileName?: string;
+    mimeType?: string;
+    title: string;
+    artist?: string;
+    duration?: number;
+    playlistId?: string;
+    onProgress?: (percent: number) => void;
+  }): Promise<TrackData> => {
+    const formData = new FormData();
+    if (Platform.OS === 'web') {
+      formData.append('file', params.file);
+    } else {
+      formData.append('file', {
+        uri: params.file?.uri || params.file,
+        name: params.fileName || params.file?.name || 'upload.mp3',
+        type: params.mimeType || params.file?.mimeType || params.file?.type || 'audio/mpeg',
+      } as any);
+    }
+
+    formData.append('title', params.title.trim());
+    if (params.artist?.trim()) {
+      formData.append('artist', params.artist.trim());
+    }
+    if (params.duration && params.duration > 0) {
+      formData.append('duration', String(Math.round(params.duration)));
+    }
+    if (params.playlistId?.trim()) {
+      formData.append('playlistId', params.playlistId.trim());
+    }
+
+    const res = await api.post('/tracks/upload', formData, {
+      timeout: 180000,
+      ...(Platform.OS !== 'web' ? { transformRequest: (data) => data } : {}),
+      onUploadProgress: (progressEvent) => {
+        if (params.onProgress && progressEvent.total) {
+          const pct = Math.min(100, Math.round((progressEvent.loaded * 100) / progressEvent.total));
+          params.onProgress(pct);
+        }
+      },
+    });
+
+    clearPlaylistsCacheAll();
+    playlistDetailCache.clear();
+    notifyPlaylistsChanged();
+    notifyUploadedTracksChanged();
+    return res.data;
+  },
+
+  // Delete an uploaded track from MongoDB
+  deleteUploadedTrack: async (youtubeId: string): Promise<{ deleted: boolean; youtubeId: string }> => {
+    const res = await api.delete(`/tracks/uploaded/${encodeURIComponent(youtubeId)}`);
+    clearPlaylistsCacheAll();
+    playlistDetailCache.clear();
+    notifyPlaylistsChanged();
+    notifyUploadedTracksChanged();
+    return res.data;
+  },
+
   // Get related / auto-mix tracks like YouTube Music (cached per track ID)
   getRelatedTracks: async (videoId: string): Promise<TrackData[]> => {
+    if (!videoId || videoId.startsWith('upload_')) {
+      return [];
+    }
     const cached = relatedTracksCache.get(videoId);
     if (cached && Date.now() - cached.timestamp < 300000) {
       return cached.data;

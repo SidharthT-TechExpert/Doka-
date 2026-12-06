@@ -14,10 +14,11 @@ import {
 } from 'react-native';
 import { MusicApi, PlaylistData } from '../api/client';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
+import { UploadTrackModal } from '../components/UploadTrackModal';
 import { usePlayerStore } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { upscaleArtworkUrl } from '../utils/artwork';
-import { Plus, Heart, Music, ArrowDownCircle, Pin, FolderHeart, Sparkles, WifiOff, RefreshCw } from 'lucide-react-native';
+import { Plus, Heart, Music, ArrowDownCircle, Pin, FolderHeart, Sparkles, WifiOff, RefreshCw, UploadCloud } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 
 export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
@@ -27,6 +28,8 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
   const [playlists, setPlaylists] = useState<PlaylistData[]>(() => MusicApi.getCachedPlaylistsSync());
   const [refreshing, setRefreshing] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadedCount, setUploadedCount] = useState(0);
   const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
   const [isOffline, setIsOffline] = useState(false);
   const [, setPinRevision] = useState(0);
@@ -37,8 +40,12 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
     // Keep local offline count accurate before and after network calls
     setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     try {
-      const data = await MusicApi.getPlaylists(isRefresh);
+      const [data, uploaded] = await Promise.all([
+        MusicApi.getPlaylists(isRefresh),
+        MusicApi.getUploadedTracks().catch(() => []),
+      ]);
       setPlaylists(data);
+      if (Array.isArray(uploaded)) setUploadedCount(uploaded.length);
       setIsOffline(false);
     } catch (err) {
       console.warn('Library load error:', err);
@@ -63,10 +70,16 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
     const unsubPlaylists = MusicApi.subscribePlaylistsChanged(() => {
       loadPlaylists(true);
     });
+    const unsubUploads = MusicApi.subscribeUploadedTracksChanged(() => {
+      MusicApi.getUploadedTracks()
+        .then((list) => setUploadedCount(list.length))
+        .catch(() => {});
+    });
 
     return () => {
       unsubscribe();
       unsubPlaylists();
+      unsubUploads();
     };
   }, [loadPlaylists]);
 
@@ -106,13 +119,22 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
             <Text style={styles.title}>Your Library</Text>
           </View>
 
-          <TouchableOpacity
-            style={styles.addButton}
-            onPress={() => setShowImportModal(true)}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Plus size={22} color={colors.textPrimary} />
-          </TouchableOpacity>
+          <View style={styles.mobileHeaderActions}>
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={() => setShowUploadModal(true)}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <UploadCloud size={20} color="#38BDF8" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={() => setShowImportModal(true)}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Plus size={22} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
@@ -155,14 +177,24 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
             {/* Desktop Page Title */}
             <View style={styles.desktopTopRow}>
               <Text style={styles.desktopPageTitle}>Your Library</Text>
-              <TouchableOpacity
-                style={styles.desktopImportCta}
-                onPress={() => setShowImportModal(true)}
-                activeOpacity={0.8}
-              >
-                <Plus size={16} color="#000000" />
-                <Text style={styles.desktopImportCtaText}>Import Playlist</Text>
-              </TouchableOpacity>
+              <View style={styles.desktopCtaRow}>
+                <TouchableOpacity
+                  style={styles.desktopUploadCta}
+                  onPress={() => setShowUploadModal(true)}
+                  activeOpacity={0.8}
+                >
+                  <UploadCloud size={16} color="#38BDF8" />
+                  <Text style={styles.desktopUploadCtaText}>Upload Song</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.desktopImportCta}
+                  onPress={() => setShowImportModal(true)}
+                  activeOpacity={0.8}
+                >
+                  <Plus size={16} color="#000000" />
+                  <Text style={styles.desktopImportCtaText}>Import Playlist</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Desktop Collection Cards */}
@@ -197,6 +229,23 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
                   <View>
                     <Text style={styles.desktopCollectionTitle}>Downloaded Music</Text>
                     <Text style={styles.desktopCollectionSub}>{downloadedCount} songs offline</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+
+              {/* My Uploads Card */}
+              <TouchableOpacity
+                style={[styles.desktopCollectionCard, styles.desktopUploadCard]}
+                activeOpacity={0.85}
+                onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'uploaded-tracks' })}
+              >
+                <View style={styles.desktopCollectionCardContent}>
+                  <View style={styles.desktopUploadIcon}>
+                    <UploadCloud size={26} color="#38BDF8" strokeWidth={2.2} />
+                  </View>
+                  <View>
+                    <Text style={styles.desktopCollectionTitle}>My Uploads</Text>
+                    <Text style={styles.desktopCollectionSub}>{uploadedCount} tracks stored in DB</Text>
                   </View>
                 </View>
               </TouchableOpacity>
@@ -306,6 +355,24 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
               </View>
             </TouchableOpacity>
 
+            {/* Uploaded Songs Special Row */}
+            <TouchableOpacity
+              style={styles.playlistRow}
+              activeOpacity={0.78}
+              delayPressIn={0}
+              onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'uploaded-tracks' })}
+            >
+              <View style={styles.uploadedIconBox}>
+                <UploadCloud size={22} color="#38BDF8" strokeWidth={2.2} />
+              </View>
+              <View style={styles.playlistInfo}>
+                <Text style={styles.playlistTitle}>My Uploads</Text>
+                <Text style={styles.playlistMeta}>
+                  Database Storage • {uploadedCount} uploaded songs
+                </Text>
+              </View>
+            </TouchableOpacity>
+
             {/* SECTION 2: YOUR PLAYLISTS */}
             <View style={[styles.sectionHeader, { marginTop: 20 }]}>
               <Text style={styles.sectionTitle}>Your Playlists</Text>
@@ -398,6 +465,15 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
           navigation.navigate('PlaylistDetail', { playlistId: newPlaylist._id });
         }}
       />
+
+      <UploadTrackModal
+        visible={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        onSuccess={(_, targetPlaylistId) => {
+          loadPlaylists(true);
+          navigation.navigate('PlaylistDetail', { playlistId: targetPlaylistId || 'uploaded-tracks' });
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -478,6 +554,32 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.5,
   },
+  desktopCtaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  mobileHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  desktopUploadCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#0F222D',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+  },
+  desktopUploadCtaText: {
+    color: '#38BDF8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   desktopImportCta: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -512,6 +614,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(29, 185, 84, 0.25)',
   },
+  desktopUploadCard: {
+    backgroundColor: '#0E2433',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.28)',
+  },
   desktopCollectionCardContent: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -530,6 +637,14 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 6,
     backgroundColor: 'rgba(29, 185, 84, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopUploadIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 6,
+    backgroundColor: 'rgba(56, 189, 248, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -646,6 +761,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.likedPurple,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  uploadedIconBox: {
+    width: 54,
+    height: 54,
+    borderRadius: radii.sm + 2,
+    backgroundColor: '#0E2433',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
   },
   playlistImage: {
     width: 54,

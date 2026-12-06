@@ -26,6 +26,7 @@ import {
   Smartphone,
   Download,
   ChevronRight,
+  UploadCloud,
 } from 'lucide-react-native';
 import { colors, radii, typography } from '../../theme/theme';
 import { APK_DOWNLOAD_URL } from '../../constants/appConfig';
@@ -35,6 +36,7 @@ interface DesktopSidebarProps {
   activePlaylistId?: string;
   refreshKey?: number;
   onImportPress: () => void;
+  onUploadPress?: () => void;
 }
 
 export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
@@ -42,16 +44,22 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   activePlaylistId,
   refreshKey = 0,
   onImportPress,
+  onUploadPress,
 }) => {
   const navigation = useNavigation<any>();
   const [playlists, setPlaylists] = useState<PlaylistData[]>(() => MusicApi.getCachedPlaylistsSync());
   const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
+  const [uploadedCount, setUploadedCount] = useState(0);
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
   const loadPlaylists = useCallback(async (forceFresh = false) => {
     try {
-      const data = await MusicApi.getPlaylists(forceFresh);
+      const [data, uploaded] = await Promise.all([
+        MusicApi.getPlaylists(forceFresh),
+        MusicApi.getUploadedTracks().catch(() => []),
+      ]);
       setPlaylists(data);
+      if (Array.isArray(uploaded)) setUploadedCount(uploaded.length);
     } catch {}
   }, []);
 
@@ -63,9 +71,15 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
     const unsubPlaylists = MusicApi.subscribePlaylistsChanged(() => {
       loadPlaylists(true);
     });
+    const unsubUploads = MusicApi.subscribeUploadedTracksChanged(() => {
+      MusicApi.getUploadedTracks()
+        .then((list) => setUploadedCount(list.length))
+        .catch(() => {});
+    });
     return () => {
       unsubDownloads();
       unsubPlaylists();
+      unsubUploads();
     };
   }, [loadPlaylists, refreshKey]);
 
@@ -86,6 +100,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   const isLibraryActive = activeRoute === 'Your Library' && !activePlaylistId;
   const isLikedActive = activePlaylistId === 'liked-songs';
   const isDownloadsActive = activePlaylistId === 'downloaded-tracks';
+  const isUploadsActive = activePlaylistId === 'uploaded-tracks';
 
   return (
     <View style={styles.sidebar}>
@@ -142,15 +157,28 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* Quick Action: Import Playlist */}
-      <TouchableOpacity
-        style={styles.importBtn}
-        onPress={onImportPress}
-        activeOpacity={0.8}
-      >
-        <PlusCircle size={18} color="#000000" />
-        <Text style={styles.importBtnText}>Import Playlist</Text>
-      </TouchableOpacity>
+      {/* Quick Actions: Import Playlist & Upload Song */}
+      <View style={styles.quickActionRow}>
+        <TouchableOpacity
+          style={styles.importBtn}
+          onPress={onImportPress}
+          activeOpacity={0.8}
+        >
+          <PlusCircle size={16} color="#000000" />
+          <Text style={styles.importBtnText}>Import</Text>
+        </TouchableOpacity>
+
+        {onUploadPress && (
+          <TouchableOpacity
+            style={styles.uploadBtn}
+            onPress={onUploadPress}
+            activeOpacity={0.8}
+          >
+            <UploadCloud size={16} color={colors.primary} />
+            <Text style={styles.uploadBtnText}>Upload</Text>
+          </TouchableOpacity>
+        )}
+      </View>
 
       {/* Special Collection Shortcuts */}
       <View style={styles.collectionSection}>
@@ -181,6 +209,21 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <View style={styles.collectionTextCol}>
             <Text style={[styles.collectionTitle, isDownloadsActive && styles.textActive]}>Downloaded Music</Text>
             <Text style={styles.collectionSub}>{downloadedCount} songs offline</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* My Uploads */}
+        <TouchableOpacity
+          style={[styles.collectionItem, isUploadsActive && styles.collectionItemActive]}
+          onPress={() => navTo('Home', 'PlaylistDetail', { playlistId: 'uploaded-tracks' })}
+          activeOpacity={0.75}
+        >
+          <View style={styles.uploadIconBox}>
+            <UploadCloud size={17} color="#38BDF8" strokeWidth={2.2} />
+          </View>
+          <View style={styles.collectionTextCol}>
+            <Text style={[styles.collectionTitle, isUploadsActive && styles.textActive]}>My Uploads</Text>
+            <Text style={styles.collectionSub}>{uploadedCount} tracks in DB</Text>
           </View>
         </TouchableOpacity>
       </View>
@@ -318,15 +361,20 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
   },
+  quickActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 18,
+  },
   importBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: colors.primary,
     paddingVertical: 9,
     borderRadius: radii.full,
-    marginBottom: 18,
     shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
@@ -334,7 +382,24 @@ const styles = StyleSheet.create({
   },
   importBtnText: {
     color: '#000000',
-    fontSize: 13,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  uploadBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#121C16',
+    paddingVertical: 9,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    borderColor: 'rgba(29, 185, 84, 0.35)',
+  },
+  uploadBtnText: {
+    color: colors.primary,
+    fontSize: 12,
     fontWeight: '700',
   },
   collectionSection: {
@@ -369,6 +434,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(29, 185, 84, 0.25)',
+  },
+  uploadIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 6,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.28)',
   },
   collectionTextCol: {
     flex: 1,

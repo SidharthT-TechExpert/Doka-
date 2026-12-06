@@ -22,6 +22,7 @@ import { MusicApi, PlaylistData, TrackData } from '../api/client';
 import { TrackItem } from '../components/TrackItem';
 import { HomeSkeleton } from '../components/HomeSkeleton';
 import { ImportPlaylistModal } from '../components/ImportPlaylistModal';
+import { UploadTrackModal } from '../components/UploadTrackModal';
 import { usePlayerStore, getTrackIdentifier } from '../store/playerStore';
 import { DownloadService } from '../services/downloadService';
 import { DogaLogo } from '../components/DogaLogo';
@@ -46,6 +47,7 @@ import {
   Pin,
   Trash2,
   X,
+  UploadCloud,
 } from 'lucide-react-native';
 import { colors, radii, spacing, typography } from '../theme/theme';
 import { APK_DOWNLOAD_URL } from '../constants/appConfig';
@@ -330,6 +332,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(initialTopTracks.length === 0);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadedCount, setUploadedCount] = useState(0);
   const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
   const [isOffline, setIsOffline] = useState(false);
   const [pinnedPlaylistIds, setPinnedPlaylistIds] = useState<string[]>(() => DownloadService.getPinnedPlaylistIds());
@@ -433,7 +437,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       })
       .catch(() => {});
 
-    await Promise.all([topPromise, playlistsPromise, historyPromise]);
+    const uploadsPromise = MusicApi.getUploadedTracks()
+      .then((uploaded) => {
+        if (Array.isArray(uploaded)) setUploadedCount(uploaded.length);
+      })
+      .catch(() => {});
+
+    await Promise.all([topPromise, playlistsPromise, historyPromise, uploadsPromise]);
   }, []);
 
   useEffect(() => {
@@ -445,7 +455,17 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         })
         .catch(() => {});
     });
-    return unsubPlaylists;
+    const unsubUploads = MusicApi.subscribeUploadedTracksChanged(() => {
+      MusicApi.getUploadedTracks()
+        .then((uploaded) => {
+          if (Array.isArray(uploaded)) setUploadedCount(uploaded.length);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      unsubPlaylists();
+      unsubUploads();
+    };
   }, [loadData]);
 
   const onRefresh = useCallback(async () => {
@@ -765,6 +785,27 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             </Text>
           </TouchableOpacity>
 
+          {/* My Uploads Tile */}
+          {uploadedCount > 0 && (
+            <TouchableOpacity
+              style={[
+                styles.gridItem,
+                isDesktop && styles.desktopGridItem,
+                isWideDesktop && styles.wideDesktopGridItem,
+              ]}
+              delayPressIn={0}
+              activeOpacity={0.8}
+              onPress={() => navigation.navigate('PlaylistDetail', { playlistId: 'uploaded-tracks' })}
+            >
+              <View style={[styles.gridImage, styles.uploadedSongsBox]}>
+                <UploadCloud size={22} color="#38BDF8" strokeWidth={2.2} />
+              </View>
+              <Text style={styles.gridText} numberOfLines={1}>
+                My Uploads ({uploadedCount})
+              </Text>
+            </TouchableOpacity>
+          )}
+
           {/* User & Recent Playlists */}
           {sortedPlaylists.slice(0, isWideDesktop ? 6 : isDesktop ? 4 : 4).map((item) => {
             const isPinned = DownloadService.isPinned(item._id);
@@ -938,15 +979,27 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             </View>
           </View>
 
-          <TouchableOpacity
-            style={styles.importButton}
-            onPress={() => setShowImportModal(true)}
-            delayPressIn={0}
-            activeOpacity={0.8}
-          >
-            <PlusCircle size={18} color={colors.primary} />
-            <Text style={styles.importButtonText}>Import</Text>
-          </TouchableOpacity>
+          <View style={styles.headerActionsRow}>
+            <TouchableOpacity
+              style={styles.importButton}
+              onPress={() => setShowUploadModal(true)}
+              delayPressIn={0}
+              activeOpacity={0.8}
+            >
+              <UploadCloud size={17} color="#38BDF8" />
+              <Text style={styles.importButtonText}>Upload</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.importButton}
+              onPress={() => setShowImportModal(true)}
+              delayPressIn={0}
+              activeOpacity={0.8}
+            >
+              <PlusCircle size={17} color={colors.primary} />
+              <Text style={styles.importButtonText}>Import</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
@@ -994,6 +1047,16 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         onSuccess={(newPlaylist) => {
           loadData();
           navigation.navigate('PlaylistDetail', { playlistId: newPlaylist._id });
+        }}
+      />
+
+      {/* Upload Song / Video Modal */}
+      <UploadTrackModal
+        visible={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        onSuccess={(_, targetPlaylistId) => {
+          loadData(true);
+          navigation.navigate('PlaylistDetail', { playlistId: targetPlaylistId || 'uploaded-tracks' });
         }}
       />
 
@@ -1329,13 +1392,18 @@ const styles = StyleSheet.create({
   importButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: colors.bgElevated,
     paddingVertical: 7,
-    paddingHorizontal: 13,
+    paddingHorizontal: 11,
     borderRadius: radii.full,
     borderWidth: 1,
     borderColor: colors.borderLight,
+  },
+  headerActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   importButtonText: {
     color: colors.textPrimary,
@@ -1449,6 +1517,13 @@ const styles = StyleSheet.create({
   },
   downloadedSongsBox: {
     backgroundColor: colors.bgElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRightWidth: 1,
+    borderRightColor: colors.borderSubtle,
+  },
+  uploadedSongsBox: {
+    backgroundColor: '#0E1F2A',
     alignItems: 'center',
     justifyContent: 'center',
     borderRightWidth: 1,

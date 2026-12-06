@@ -1,9 +1,47 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import { InjectModel, InjectConnection } from '@nestjs/mongoose';
+import { Connection, Model, Types } from 'mongoose';
+import { GridFSBucket, ObjectId } from 'mongodb';
+import { createReadStream, promises as fsPromises } from 'fs';
+import { extname, join } from 'path';
+import { randomBytes } from 'crypto';
+import { Readable } from 'stream';
+import { execFile as execFileCb } from 'child_process';
+import { promisify } from 'util';
+import { tmpdir } from 'os';
+import type { Response } from 'express';
 import { Track, TrackDocument } from './schemas/track.schema';
+import { Playlist, PlaylistDocument } from '../playlists/schemas/playlist.schema';
 import { YoutubeService } from '../youtube/youtube.service';
 import { RedisService } from '../redis/redis.service';
+
+const execFile = promisify(execFileCb);
+
+const ALLOWED_MEDIA_MIME_BY_EXT: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.mpeg': 'audio/mpeg',
+  '.mpga': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.wav': 'audio/wav',
+  '.wave': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/opus',
+  '.flac': 'audio/flac',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+};
 
 @Injectable()
 export class TracksService {
@@ -11,9 +49,109 @@ export class TracksService {
 
   constructor(
     @InjectModel(Track.name) private trackModel: Model<TrackDocument>,
+    @InjectModel(Playlist.name) private playlistModel: Model<PlaylistDocument>,
+    @InjectConnection() private readonly connection: Connection,
     private readonly youtubeService: YoutubeService,
     private readonly redis: RedisService,
   ) {}
+
+  private getUploadBucket(): GridFSBucket {
+    const db = this.connection.db;
+    if (!db) {
+      throw new InternalServerErrorException('Database connection is not ready');
+    }
+    return new GridFSBucket(db, { bucketName: 'uploaded_media' });
+  }
+
+  private formatDuration(seconds: number): string {
+    const safe = Math.max(0, Math.round(seconds || 0));
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    if (hrs > 0) {
+      return `${hrs}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  }
+
+  private resolveSafeMediaMimeType(originalname: string, mimetype?: string): string {
+    const ext = extname(originalname || '').toLowerCase();
+    const mime = (mimetype || '').toLowerCase().split(';')[0].trim();
+
+    if (ext && ALLOWED_MEDIA_MIME_BY_EXT[ext]) {
+      return ALLOWED_MEDIA_MIME_BY_EXT[ext];
+    }
+    if (
+      (mime.startsWith('audio/') ||
+        mime === 'video/mp4' ||
+        mime === 'video/webm' ||
+        mime === 'video/quicktime' ||
+        mime === 'video/x-matroska' ||
+        mime === 'video/x-msvideo') &&
+      !mime.includes('svg') &&
+      !mime.includes('html')
+    ) {
+      return mime;
+    }
+
+    throw new BadRequestException(
+      'Unsupported file format. Please upload an audio or video file (MP3, M4A, MP4, WAV, AAC, OGG, FLAC, WebM, MOV, MKV, AVI).',
+    );
+  }
+
+  private async probeDurationSeconds(filePath: string): Promise<number> {
+    try {
+      const { stdout } = await execFile(
+        'ffprobe',
+        [
+          '-v',
+          'error',
+          '-show_entries',
+          'format=duration',
+          '-of',
+          'default=noprint_wrappers=1:nokey=1',
+          filePath,
+        ],
+        { timeout: 10000 },
+      );
+      const parsed = Number.parseFloat((stdout || '').trim());
+      return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private async prepareMediaForUpload(
+    sourcePath: string,
+    mimeType: string,
+  ): Promise<{ uploadPath: string; finalMimeType: string; finalSize?: number; tempOutPath?: string }> {
+    if (!mimeType.startsWith('video/')) {
+      return { uploadPath: sourcePath, finalMimeType: mimeType };
+    }
+
+    const tempOutPath = join(tmpdir(), `doga_audio_${Date.now()}_${randomBytes(6).toString('hex')}.m4a`);
+    try {
+      await execFile(
+        'ffmpeg',
+        ['-y', '-i', sourcePath, '-vn', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tempOutPath],
+        { timeout: 60000 },
+      );
+      const stat = await fsPromises.stat(tempOutPath);
+      if (stat.size > 1024) {
+        return {
+          uploadPath: tempOutPath,
+          finalMimeType: 'audio/mp4',
+          finalSize: stat.size,
+          tempOutPath,
+        };
+      }
+    } catch (err: any) {
+      this.logger.warn(`Video-to-audio extraction skipped (${err?.message || 'ffmpeg unavailable'}), storing original file`);
+    }
+
+    await fsPromises.unlink(tempOutPath).catch(() => {});
+    return { uploadPath: sourcePath, finalMimeType: mimeType };
+  }
 
   /**
    * Fetch official track title, artist, and cover art using YouTube's oEmbed endpoint.
@@ -53,6 +191,9 @@ export class TracksService {
   ): Promise<TrackDocument> {
     let track = await this.trackModel.findOne({ youtubeId }).exec();
     if (track) {
+      if (track.sourceType === 'upload' || youtubeId.startsWith('upload_')) {
+        return track;
+      }
       const isPlaceholder = !track.title || track.title.startsWith('Track ') || track.artist === 'Various Artists';
       if (isPlaceholder) {
         if (details?.title && !details.title.startsWith('Track ')) {
@@ -72,6 +213,10 @@ export class TracksService {
         }
       }
       return track;
+    }
+
+    if (youtubeId.startsWith('upload_')) {
+      throw new NotFoundException('Uploaded track not found');
     }
 
     // New track: resolve real title and artist
@@ -167,7 +312,7 @@ export class TracksService {
     if (uniqueIds.length === 0) return;
 
     await this.trackModel.updateMany(
-      { youtubeId: { $in: uniqueIds } },
+      { youtubeId: { $in: uniqueIds }, sourceType: { $ne: 'upload' } },
       { $unset: { cachedAudioUrl: '', audioUrlExpiresAt: '' } },
     ).exec();
 
@@ -203,6 +348,9 @@ export class TracksService {
 
     // Auto-heal any legacy tracks with placeholder names immediately so user never sees Track <id>
     for (const t of tracks) {
+      if (t.sourceType === 'upload' || t.youtubeId?.startsWith('upload_')) {
+        continue;
+      }
       if (t.youtubeId && (!t.title || t.title.startsWith('Track ') || t.artist === 'Various Artists')) {
         try {
           const meta = await this.fetchRealMetadata(t.youtubeId);
@@ -220,5 +368,304 @@ export class TracksService {
     }
 
     return tracks;
+  }
+
+  /**
+   * Store an uploaded audio/video file inside MongoDB GridFS and create a Track record.
+   */
+  async uploadTrack(
+    file: {
+      path?: string;
+      buffer?: Buffer;
+      originalname: string;
+      mimetype?: string;
+      size: number;
+    },
+    input: {
+      title: string;
+      artist?: string;
+      album?: string;
+      duration?: number;
+      thumbnailUrl?: string;
+      playlistId?: string;
+    },
+  ): Promise<TrackDocument> {
+    if (!file || (!file.path && !file.buffer)) {
+      throw new BadRequestException('Audio or video file is required');
+    }
+
+    const title = (input.title || '').trim().slice(0, 150);
+    if (!title) {
+      if (file.path) await fsPromises.unlink(file.path).catch(() => {});
+      throw new BadRequestException('Song title is required');
+    }
+
+    let mimeType: string;
+    try {
+      mimeType = this.resolveSafeMediaMimeType(file.originalname, file.mimetype);
+    } catch (err) {
+      if (file.path) await fsPromises.unlink(file.path).catch(() => {});
+      throw err;
+    }
+
+    const artist = (input.artist || '').trim().slice(0, 100) || 'Uploaded by You';
+    const album = (input.album || '').trim().slice(0, 120) || 'My Uploads';
+    let duration = Math.max(0, Math.round(Number(input.duration) || 0));
+    const youtubeId = `upload_${randomBytes(8).toString('hex')}`;
+    const bucket = this.getUploadBucket();
+
+    let tempOutPath: string | undefined;
+    let uploadPath = file.path;
+    let finalMimeType = mimeType;
+    let finalSize = file.size || 0;
+    let gridFsFileId: string;
+
+    try {
+      if (file.path) {
+        if (duration <= 0) {
+          duration = await this.probeDurationSeconds(file.path);
+        }
+        const prepared = await this.prepareMediaForUpload(file.path, mimeType);
+        uploadPath = prepared.uploadPath;
+        finalMimeType = prepared.finalMimeType;
+        if (prepared.finalSize) finalSize = prepared.finalSize;
+        tempOutPath = prepared.tempOutPath;
+      }
+
+      const storedFilename =
+        finalMimeType === 'audio/mp4' && mimeType.startsWith('video/')
+          ? `${(file.originalname || youtubeId).replace(/\.[^/.]+$/, '')}.m4a`
+          : file.originalname || youtubeId;
+
+      const uploadStream = bucket.openUploadStream(storedFilename, {
+        contentType: finalMimeType,
+        metadata: {
+          youtubeId,
+          title,
+          artist,
+          originalMimeType: mimeType,
+        },
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        uploadStream.once('finish', () => resolve());
+        uploadStream.once('error', (err) => reject(err));
+
+        const readStream = uploadPath
+          ? createReadStream(uploadPath)
+          : Readable.from(file.buffer as Buffer);
+        readStream.once('error', (err) => reject(err));
+        readStream.pipe(uploadStream);
+      });
+
+      gridFsFileId = uploadStream.id.toString();
+    } finally {
+      if (file.path) {
+        await fsPromises.unlink(file.path).catch(() => {});
+      }
+      if (tempOutPath) {
+        await fsPromises.unlink(tempOutPath).catch(() => {});
+      }
+    }
+
+    try {
+      const track = await this.trackModel.create({
+        youtubeId,
+        title,
+        artist,
+        album,
+        duration,
+        durationFormatted: this.formatDuration(duration),
+        thumbnailUrl: (input.thumbnailUrl || '').trim(),
+        cachedAudioUrl: `/api/tracks/media/${youtubeId}`,
+        sourceType: 'upload',
+        mimeType: finalMimeType,
+        gridFsFileId,
+        fileSize: finalSize,
+      });
+
+      const targetPlaylistId = (input.playlistId || '').trim();
+      if (targetPlaylistId && targetPlaylistId !== 'uploaded-tracks') {
+        let playlist: PlaylistDocument | null = null;
+        if (Types.ObjectId.isValid(targetPlaylistId)) {
+          playlist = await this.playlistModel.findById(targetPlaylistId).exec();
+        }
+        if (!playlist) {
+          playlist = await this.playlistModel.findOne({ youtubePlaylistId: targetPlaylistId }).exec();
+        }
+        if (playlist) {
+          await this.playlistModel.updateOne(
+            { _id: playlist._id },
+            { $addToSet: { tracks: track._id } },
+          );
+          const refreshed = await this.playlistModel.findById(playlist._id).exec();
+          if (refreshed) {
+            refreshed.trackCount = refreshed.tracks.length;
+            await refreshed.save();
+          }
+          await this.redis.del('playlists:all');
+        }
+      }
+
+      return track;
+    } catch (err) {
+      await bucket.delete(new ObjectId(gridFsFileId)).catch(() => {});
+      throw err;
+    }
+  }
+
+  /**
+   * List all uploaded songs stored in MongoDB, newest first.
+   */
+  async getUploadedTracks(): Promise<TrackDocument[]> {
+    return this.trackModel
+      .find({ sourceType: 'upload' })
+      .sort({ createdAt: -1 })
+      .exec();
+  }
+
+  /**
+   * Stream uploaded audio/video directly from MongoDB GridFS with HTTP 206 byte-range seeking support.
+   */
+  async streamUploadedMedia(
+    trackId: string,
+    rangeHeader: string | undefined,
+    res: Response,
+    isHead: boolean = false,
+  ): Promise<void> {
+    const query: any = Types.ObjectId.isValid(trackId)
+      ? { $or: [{ youtubeId: trackId }, { _id: new Types.ObjectId(trackId) }], sourceType: 'upload' }
+      : { youtubeId: trackId, sourceType: 'upload' };
+
+    const track = await this.trackModel.findOne(query).exec();
+    if (!track || !track.gridFsFileId) {
+      throw new NotFoundException('Uploaded track media not found');
+    }
+
+    const bucket = this.getUploadBucket();
+    const fileObjectId = new ObjectId(track.gridFsFileId);
+    const files = await bucket.find({ _id: fileObjectId }).limit(1).toArray();
+    if (!files || files.length === 0) {
+      throw new NotFoundException('Uploaded media file missing from database');
+    }
+
+    const totalLength = files[0].length;
+    const contentType = track.mimeType || (files[0] as any).contentType || 'audio/mpeg';
+    const commonHeaders: Record<string, string> = {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': 'inline',
+    };
+
+    if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {
+      const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
+      const rawStart = match?.[1];
+      const rawEnd = match?.[2];
+
+      let start: number;
+      let end: number;
+
+      if (!rawStart && rawEnd) {
+        const suffixLen = Number(rawEnd);
+        start = Math.max(0, totalLength - suffixLen);
+        end = totalLength - 1;
+      } else {
+        start = rawStart ? Number(rawStart) : 0;
+        end = rawEnd ? Math.min(Number(rawEnd), totalLength - 1) : totalLength - 1;
+      }
+
+      if (
+        Number.isNaN(start) ||
+        Number.isNaN(end) ||
+        start < 0 ||
+        start >= totalLength ||
+        start > end
+      ) {
+        res.status(416).set('Content-Range', `bytes */${totalLength}`).end();
+        return;
+      }
+
+      const chunkSize = end - start + 1;
+      res.status(206).set({
+        ...commonHeaders,
+        'Content-Range': `bytes ${start}-${end}/${totalLength}`,
+        'Content-Length': String(chunkSize),
+      });
+
+      if (isHead) {
+        res.end();
+        return;
+      }
+
+      // GridFSBucket end offset is exclusive, whereas HTTP Content-Range end is inclusive
+      const downloadStream = bucket.openDownloadStream(fileObjectId, { start, end: end + 1 });
+      res.once('close', () => downloadStream.destroy());
+      downloadStream.once('error', (err) => {
+        this.logger.error(`GridFS range stream error for ${track.youtubeId}: ${err.message}`);
+        if (!res.headersSent) res.status(500).end();
+        else res.end();
+      });
+      downloadStream.pipe(res);
+      return;
+    }
+
+    res.status(200).set({
+      ...commonHeaders,
+      'Content-Length': String(totalLength),
+    });
+
+    if (isHead) {
+      res.end();
+      return;
+    }
+
+    const downloadStream = bucket.openDownloadStream(fileObjectId);
+    res.once('close', () => downloadStream.destroy());
+    downloadStream.once('error', (err) => {
+      this.logger.error(`GridFS stream error for ${track.youtubeId}: ${err.message}`);
+      if (!res.headersSent) res.status(500).end();
+      else res.end();
+    });
+    downloadStream.pipe(res);
+  }
+
+  /**
+   * Delete an uploaded track from MongoDB (Track + GridFS media + playlist references).
+   */
+  async deleteUploadedTrack(youtubeId: string): Promise<{ deleted: true; youtubeId: string }> {
+    const track = await this.trackModel.findOne({ youtubeId, sourceType: 'upload' }).exec();
+    if (!track) {
+      throw new NotFoundException('Uploaded track not found');
+    }
+
+    if (track.gridFsFileId) {
+      try {
+        await this.getUploadBucket().delete(new ObjectId(track.gridFsFileId));
+      } catch (err: any) {
+        this.logger.warn(`GridFS delete warning for ${track.gridFsFileId}: ${err.message}`);
+      }
+    }
+
+    const affectedPlaylists = await this.playlistModel.find({ tracks: track._id }).exec();
+    if (affectedPlaylists.length > 0) {
+      await this.playlistModel.updateMany(
+        { tracks: track._id },
+        { $pull: { tracks: track._id } },
+      ).exec();
+      for (const pl of affectedPlaylists) {
+        const refreshed = await this.playlistModel.findById(pl._id).exec();
+        if (refreshed) {
+          refreshed.trackCount = refreshed.tracks.length;
+          await refreshed.save();
+        }
+      }
+      await this.redis.del('playlists:all');
+    }
+
+    await this.trackModel.deleteOne({ _id: track._id }).exec();
+    return { deleted: true, youtubeId };
   }
 }

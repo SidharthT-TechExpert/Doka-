@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { TrackData, MusicApi } from '../api/client';
+import { TrackData, MusicApi, isUploadedTrack, getUploadedTrackMediaUrl } from '../api/client';
 import { AudioService } from '../services/audioService';
 import { NotificationService } from '../services/notificationService';
 import { DownloadService } from '../services/downloadService';
@@ -135,7 +135,7 @@ const prefetchNextTrack = (queue: TrackData[], currentTrackId: string) => {
     if (curIdx >= 0 && curIdx < queue.length - 1) {
       const next = queue[curIdx + 1];
       const nextId = next.youtubeId || (next as any).id;
-      if (nextId && !DownloadService.isDownloaded(nextId)) {
+      if (nextId && !isUploadedTrack(next) && !DownloadService.isDownloaded(nextId)) {
         // Pre-warm client direct YouTube URL into memory first (guarantees authentic audio)
         MusicApi.getDirectAudioUrl(nextId).catch(() => {
           MusicApi.getStreamUrl(nextId, next.duration).catch(() => {});
@@ -367,6 +367,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           if (requestId !== activePlaybackRequestId) return;
           console.log('[Player] Playing from offline local storage:', localUri);
           await AudioService.playStream(localUri, track, upcomingTrack, state.repeatMode, resumeMs);
+          if (requestId !== activePlaybackRequestId) return;
+          markTrackStarted();
+          return;
+        }
+
+        // Tier 0b: Direct database media streaming for uploaded audio/video tracks
+        if (isUploadedTrack(track)) {
+          if (requestId !== activePlaybackRequestId) return;
+          const uploadedUrl = getUploadedTrackMediaUrl(track);
+          console.log('[Player] Playing uploaded track from database:', uploadedUrl);
+          await AudioService.playStream(uploadedUrl, track, upcomingTrack, state.repeatMode, resumeMs);
           if (requestId !== activePlaybackRequestId) return;
           markTrackStarted();
           return;
