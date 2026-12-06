@@ -3,20 +3,24 @@ import { View, StyleSheet } from 'react-native';
 import { DesktopSidebar } from './DesktopSidebar';
 import { DesktopPlayerBar } from './DesktopPlayerBar';
 import { ImportPlaylistModal } from '../ImportPlaylistModal';
+import { MusicApi, PlaylistData } from '../../api/client';
 import { colors } from '../../theme/theme';
 
 interface DesktopShellProps {
   children: React.ReactNode;
   activeRoute?: string;
   activePlaylistId?: string;
+  onImportSuccess?: (playlist: PlaylistData) => void;
 }
 
 export const DesktopShell: React.FC<DesktopShellProps> = ({
   children,
   activeRoute,
   activePlaylistId,
+  onImportSuccess,
 }) => {
   const [showImportModal, setShowImportModal] = useState(false);
+  const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
   return (
     <View style={styles.shell}>
@@ -24,6 +28,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         <DesktopSidebar
           activeRoute={activeRoute}
           activePlaylistId={activePlaylistId}
+          refreshKey={sidebarRefreshKey}
           onImportPress={() => setShowImportModal(true)}
         />
         <View style={styles.contentContainer}>
@@ -38,7 +43,12 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
       <ImportPlaylistModal
         visible={showImportModal}
         onClose={() => setShowImportModal(false)}
-        onSuccess={() => setShowImportModal(false)}
+        onSuccess={(newPlaylist) => {
+          setShowImportModal(false);
+          MusicApi.invalidatePlaylistsCache();
+          setSidebarRefreshKey((k) => k + 1);
+          onImportSuccess?.(newPlaylist);
+        }}
       />
     </View>
   );

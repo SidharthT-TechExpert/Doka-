@@ -243,7 +243,9 @@ export const MusicApi = {
 
   // Import a YouTube / YouTube Music playlist into MongoDB
   importPlaylist: async (urlOrId: string): Promise<PlaylistData> => {
-    const res = await api.post('/playlists/import', { urlOrId });
+    const res = await api.post('/playlists/import', { urlOrId }, { timeout: 60000 });
+    clearPlaylistsCacheAll();
+    playlistDetailCache.clear();
     return res.data;
   },
 

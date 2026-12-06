@@ -33,12 +33,14 @@ import { APK_DOWNLOAD_URL } from '../../constants/appConfig';
 interface DesktopSidebarProps {
   activeRoute?: string;
   activePlaylistId?: string;
+  refreshKey?: number;
   onImportPress: () => void;
 }
 
 export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   activeRoute = 'Home',
   activePlaylistId,
+  refreshKey = 0,
   onImportPress,
 }) => {
   const navigation = useNavigation<any>();
@@ -46,20 +48,20 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   const [downloadedCount, setDownloadedCount] = useState(() => DownloadService.getAllDownloadedTracks().length);
   const likedTrackIds = usePlayerStore((s) => s.likedTrackIds);
 
-  const loadPlaylists = useCallback(async () => {
+  const loadPlaylists = useCallback(async (forceFresh = false) => {
     try {
-      const data = await MusicApi.getPlaylists();
+      const data = await MusicApi.getPlaylists(forceFresh);
       setPlaylists(data);
     } catch {}
   }, []);
 
   useEffect(() => {
-    loadPlaylists();
+    loadPlaylists(refreshKey > 0);
     const unsub = DownloadService.subscribe(() => {
       setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     });
     return unsub;
-  }, [loadPlaylists]);
+  }, [loadPlaylists, refreshKey]);
 
   const navTo = (tabName: string, screenName?: string, params?: any) => {
     try {

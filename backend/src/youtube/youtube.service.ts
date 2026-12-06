@@ -85,20 +85,22 @@ export class YoutubeService implements OnModuleInit {
 
   private cleanText(str: string): string {
     return (str || '')
+      .normalize('NFC')
       .toLowerCase()
       .replace(/&quot;|&amp;|&#039;|&apos;/g, ' ')
-      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
 
   private normalizeSongText(str: string): string {
     return (str || '')
+      .normalize('NFC')
       .toLowerCase()
       .replace(/&quot;|&amp;|&#039;|&apos;/g, ' ')
       .replace(/\((?:from|official|music|video|audio|lyrics|visualizer|hd|4k|remastered|ost)[^)]*\)/gi, '')
       .replace(/\[(?:from|official|music|video|audio|lyrics|visualizer|hd|4k|remastered|ost)[^\]]*\]/gi, '')
-      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -131,11 +133,22 @@ export class YoutubeService implements OnModuleInit {
     'star pravah': 'marathi',
   };
 
+  private static readonly GENERIC_DESCRIPTOR_WORDS = new Set([
+    'video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'lyrics', 'full', 'official',
+    'remastered', 'version', 'track', '8k', '4k', 'hd', 'malayalam', 'tamil', 'telugu',
+    'hindi', 'kannada', 'punjabi', 'bengali', 'marathi', 'bhojpuri', 'english',
+    'motivational', 'emotional', 'success', 'anthem', 'powerful', 'goosebumps', 'bgm',
+    'status', 'whatsapp', 'reels', 'mashup', 'jukebox', 'nonstop', 'collection',
+    'playlist', 'hits', 'superhit', 'latest', 'trending', 'special', 'music',
+    '2023', '2024', '2025', '2026', '2027',
+  ]);
+
   private cleanArtistText(str: string): string {
     return (str || '')
+      .normalize('NFC')
       .toLowerCase()
       .replace(/- topic|topic|vevo|records|music|company|series|films|entertainment|official|release/gi, ' ')
-      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -244,7 +257,8 @@ export class YoutubeService implements OnModuleInit {
     const normPrimaryTarget = this.normalizeSongText(primaryTargetSegment);
     const primaryTargetTokens = normPrimaryTarget
       .split(' ')
-      .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track', '8k', '4k', 'hd'].includes(w));
+      .filter((w) => w.length >= 2 && !YoutubeService.GENERIC_DESCRIPTOR_WORDS.has(w));
+    const hasNonAsciiPrimary = /[^\x00-\x7F]/.test(primaryTargetSegment);
 
     const cleanCand = (candidateTitle || '')
       .replace(/\([^)]*\)/g, '')
@@ -285,10 +299,11 @@ export class YoutubeService implements OnModuleInit {
       const normSeg = this.normalizeSongText(seg);
       const segTokens = normSeg
         .split(' ')
-        .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track', '8k', '4k', 'hd', 'malayalam', 'tamil', 'telugu', 'hindi'].includes(w));
-      const strippedSeg = normSeg.replace(/\s+/g, '');
+        .filter((w) => w.length >= 2 && !YoutubeService.GENERIC_DESCRIPTOR_WORDS.has(w));
+      if (segTokens.length === 0) return false;
+      const strippedSeg = segTokens.join('');
       const strippedCand = normCandTitle.replace(/\s+/g, '');
-      if (strippedCand && (strippedCand === strippedSeg || strippedCand.includes(strippedSeg) || strippedSeg.includes(strippedCand))) {
+      if (strippedSeg.length >= 4 && strippedCand && (strippedCand === strippedSeg || strippedCand.includes(strippedSeg) || strippedSeg.includes(strippedCand))) {
         return true;
       }
       return candTokens.some((t) => segTokens.includes(t));
@@ -301,16 +316,22 @@ export class YoutubeService implements OnModuleInit {
     });
 
     // If target has primary song tokens, candidate MUST overlap with at least one primary song token OR match stripped OR match segment!
+    // When segment 0 is non-Latin (e.g., Tamil/Hindi script), require direct primary overlap so English descriptor segments never cause false matches.
     if (primaryTargetTokens.length > 0) {
-      const hasPrimaryOverlap =
+      const hasDirectPrimaryOverlap =
         isStrippedPrimaryMatch ||
         candTokens.some((t) => primaryTargetTokens.includes(t)) ||
-        primaryTargetTokens.some((pt) => stripCand.includes(pt)) ||
-        (hasAnySegmentOverlap && (albumMatchesMovie || !normCandSingers.includes('various artists')));
+        primaryTargetTokens.some((pt) => stripCand.includes(pt));
+      const hasPrimaryOverlap =
+        hasDirectPrimaryOverlap ||
+        (!hasNonAsciiPrimary && hasAnySegmentOverlap && (albumMatchesMovie || !normCandSingers.includes('various artists')));
       if (!hasPrimaryOverlap) {
         // Candidate does not match the actual song name (e.g. matched movie title track "Beast" instead of song "Arabic Kuthu")
         return false;
       }
+    } else if (normPrimaryTarget.length > 0) {
+      // Primary segment was purely generic descriptor words — avoid blindly matching unrelated songs
+      return false;
     }
 
     // Overlap ratio: check against full candidate tokens AND primary candidate tokens
@@ -335,11 +356,11 @@ export class YoutubeService implements OnModuleInit {
       const normSeg = this.normalizeSongText(seg);
       const segTokens = normSeg
         .split(' ')
-        .filter((w) => w.length >= 2 && !['video', 'song', 'songs', 'audio', 'lyric', 'lyrical', 'full', 'official', 'remastered', 'version', 'track', '8k', '4k', 'hd', 'malayalam', 'tamil', 'telugu', 'hindi'].includes(w));
+        .filter((w) => w.length >= 2 && !YoutubeService.GENERIC_DESCRIPTOR_WORDS.has(w));
       if (segTokens.length === 0) return false;
-      const strippedSeg = normSeg.replace(/\s+/g, '');
+      const strippedSeg = segTokens.join('');
       const strippedCand = normCandTitle.replace(/\s+/g, '');
-      if (strippedCand && (strippedCand === strippedSeg || strippedCand.includes(strippedSeg) || strippedSeg.includes(strippedCand))) {
+      if (strippedSeg.length >= 4 && strippedCand && (strippedCand === strippedSeg || strippedCand.includes(strippedSeg) || strippedSeg.includes(strippedCand))) {
         return true;
       }
       return segTokens.some((tok) => normCandTitle.includes(tok) || cleanCandText.includes(tok));
@@ -462,7 +483,10 @@ export class YoutubeService implements OnModuleInit {
       for (const noise of NOISE_WORDS) {
         p = p.replace(new RegExp(`\\b${noise}\\b`, 'gi'), ' ');
       }
-      p = p.replace(/\b(?:video|song|songs|audio)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+      const tokens = p
+        .split(/\s+/)
+        .filter((w) => w.length >= 2 && !YoutubeService.GENERIC_DESCRIPTOR_WORDS.has(w));
+      p = tokens.join(' ').trim();
       if (p.length > 1) {
         validParts.push(p);
       }
@@ -667,6 +691,29 @@ export class YoutubeService implements OnModuleInit {
     } catch (err: any) {
       this.logger.warn(`YouTube direct stream resolution fallback for ${videoId}: ${err.message}`);
     }
+
+    // Secondary server fallback: VisionOS Innertube client + decipher
+    try {
+      const info = await this.ytVision.getBasicInfo(videoId);
+      const audioFormats = (info.streaming_data?.adaptive_formats || []).filter((f: any) => f.has_audio);
+      if (audioFormats.length > 0) {
+        audioFormats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+        const best = audioFormats[0];
+        const url = await best.decipher(this.ytVision.session.player);
+        if (url) {
+          return {
+            url,
+            bitrate: best.bitrate || 128000,
+            mimeType: best.mime_type || 'audio/mp4',
+            duration: info.basic_info?.duration || 210,
+            contentLength: best.content_length || 10000000,
+            expiresAt: new Date(Date.now() + 5 * 3600 * 1000),
+          };
+        }
+      }
+    } catch (visionErr: any) {
+      this.logger.warn(`YouTube VisionOS fallback notice for ${videoId}: ${visionErr.message}`);
+    }
     return null;
   }
 
@@ -676,7 +723,7 @@ export class YoutubeService implements OnModuleInit {
    * If not on CDN, resolves direct unthrottled YouTube stream.
    */
   async getAudioStream(videoId: string, targetDuration?: number): Promise<AudioStreamResult> {
-    const cacheKey = `stream:${videoId}`;
+    const cacheKey = `stream:v2:${videoId}`;
     const cached = await this.redis.get<AudioStreamResult>(cacheKey);
     if (cached) {
       if (targetDuration && targetDuration > 0 && cached.duration) {
@@ -909,6 +956,43 @@ export class YoutubeService implements OnModuleInit {
               duration: this.parseDurationText(durText),
               durationFormatted: durText,
             });
+          }
+        }
+
+        // Ensure a single YouTube song link always includes the requested track at index 0
+        // and never fails with 404 when YouTube omits an RD auto-mix panel.
+        if (videoId && !tracks.some((t) => t.id === videoId)) {
+          try {
+            let singleTitle = 'YouTube Track';
+            let singleArtist = 'YouTube Artist';
+            let singleDuration = 210;
+            const oembedRes = await fetch(
+              `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
+              { signal: AbortSignal.timeout(5000) },
+            );
+            if (oembedRes.ok) {
+              const oembedData: any = await oembedRes.json();
+              if (oembedData.title) singleTitle = oembedData.title.trim();
+              if (oembedData.author_name) singleArtist = oembedData.author_name.trim();
+            }
+            const basicInfo = await this.yt.getBasicInfo(videoId).catch(() => null);
+            if (basicInfo?.basic_info?.title) singleTitle = basicInfo.basic_info.title;
+            if (basicInfo?.basic_info?.author) singleArtist = basicInfo.basic_info.author;
+            if (basicInfo?.basic_info?.duration) singleDuration = basicInfo.basic_info.duration;
+
+            if (singleTitle !== 'YouTube Track' || tracks.length === 0) {
+              if (tracks.length === 0) title = singleTitle;
+              tracks.unshift({
+                id: videoId,
+                title: singleTitle,
+                artist: singleArtist,
+                thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+                duration: singleDuration,
+                durationFormatted: this.formatSeconds(singleDuration),
+              });
+            }
+          } catch (singleErr: any) {
+            this.logger.warn(`Single video fallback notice for ${videoId}: ${singleErr.message}`);
           }
         }
 

@@ -258,6 +258,14 @@ export const AppNavigator: React.FC = () => {
           <DesktopShell
             activeRoute={currentRoute}
             activePlaylistId={currentPlaylistId}
+            onImportSuccess={(newPlaylist) => {
+              try {
+                navigationRef.current?.navigate('Home', {
+                  screen: 'PlaylistDetail',
+                  params: { playlistId: newPlaylist._id },
+                });
+              } catch {}
+            }}
           >
             <TabNavigator />
           </DesktopShell>

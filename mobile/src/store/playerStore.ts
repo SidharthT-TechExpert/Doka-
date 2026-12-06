@@ -381,43 +381,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           console.warn('[Player] Backend stream resolution with duration failed, retrying without duration:', streamWithDurErr);
         }
 
-        // Tier 1b: Retry without duration restriction (handles YouTube teasers / clips)
-        if (!streamInfo?.url) {
+        // Tier 1b: Retry without duration restriction ONLY for short teasers / clips (<= 90s)
+        // Never bypass duration checks for full tracks, or unrelated CDN songs can match!
+        if (!streamInfo?.url && (!track.duration || track.duration <= 90)) {
           try {
             if (requestId !== activePlaybackRequestId) return;
             streamInfo = await MusicApi.getStreamUrl(trackId);
           } catch (streamNoDurErr) {
             console.warn('[Player] Backend stream resolution without duration failed:', streamNoDurErr);
-          }
-        }
-
-        // Tier 1c: Smart Matcher for video edits, promos, teasers
-        // If trackId was a short promo or custom edit, extract clean song title and resolve official audio track
-        if (!streamInfo?.url && track.title) {
-          try {
-            if (requestId !== activePlaybackRequestId) return;
-            const cleanTitle = track.title.split(/\||\s*[\u2013\u2014-]\s*|:\s*|•/)[0].trim();
-            if (cleanTitle && cleanTitle.length >= 2) {
-              console.log(`[Player] Attempting smart match for "${cleanTitle}"...`);
-              const searchResults = await MusicApi.search(cleanTitle);
-              if (searchResults && searchResults.length > 0) {
-                const normClean = cleanTitle.toLowerCase();
-                const matched = searchResults.find(
-                  (t) =>
-                    (t.youtubeId || (t as any).id) !== trackId &&
-                    (t.title || '').toLowerCase().includes(normClean),
-                );
-                if (matched) {
-                  const altId = matched.youtubeId || (matched as any).id;
-                  if (altId) {
-                    console.log(`[Player] Smart match found official track ${altId} (${matched.title})`);
-                    streamInfo = await MusicApi.getStreamUrl(altId);
-                  }
-                }
-              }
-            }
-          } catch (smartErr) {
-            console.warn('[Player] Smart match fallback error:', smartErr);
           }
         }
 
@@ -466,7 +437,42 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             }
           }
         } catch (directErr) {
-          console.warn('[Player] Client direct stream resolution failed, attempting proxy fallback:', directErr);
+          console.warn('[Player] Client direct stream resolution failed, attempting smart/proxy fallback:', directErr);
+        }
+
+        // Tier 2b: Smart Matcher fallback for short video edits/promos/teasers only (<= 90s)
+        if ((!track.duration || track.duration <= 90) && track.title) {
+          try {
+            if (requestId !== activePlaybackRequestId) return;
+            const cleanTitle = track.title.split(/\||\s*[\u2013\u2014-]\s*|:\s*|•/)[0].trim();
+            if (cleanTitle && cleanTitle.length >= 2) {
+              console.log(`[Player] Attempting smart match for "${cleanTitle}"...`);
+              const searchResults = await MusicApi.search(cleanTitle);
+              if (searchResults && searchResults.length > 0) {
+                const normClean = cleanTitle.toLowerCase();
+                const matched = searchResults.find(
+                  (t) =>
+                    (t.youtubeId || (t as any).id) !== trackId &&
+                    (t.title || '').toLowerCase().includes(normClean),
+                );
+                if (matched) {
+                  const altId = matched.youtubeId || (matched as any).id;
+                  if (altId) {
+                    console.log(`[Player] Smart match found official track ${altId} (${matched.title})`);
+                    const altStream = await MusicApi.getStreamUrl(altId);
+                    if (altStream?.url && requestId === activePlaybackRequestId) {
+                      await AudioService.playStream(altStream.url, track, upcomingTrack, state.repeatMode, resumeMs);
+                      if (requestId !== activePlaybackRequestId) return;
+                      markTrackStarted();
+                      return;
+                    }
+                  }
+                }
+              }
+            }
+          } catch (smartErr) {
+            console.warn('[Player] Smart match fallback error:', smartErr);
+          }
         }
 
         // Tier 3: High-speed authentic stream proxy
