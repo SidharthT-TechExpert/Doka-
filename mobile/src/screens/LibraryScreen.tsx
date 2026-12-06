@@ -60,8 +60,14 @@ export const LibraryScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
       setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
       setPinRevision((r) => r + 1);
     });
+    const unsubPlaylists = MusicApi.subscribePlaylistsChanged(() => {
+      loadPlaylists(true);
+    });
 
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      unsubPlaylists();
+    };
   }, [loadPlaylists]);
 
   const onRefresh = async () => {

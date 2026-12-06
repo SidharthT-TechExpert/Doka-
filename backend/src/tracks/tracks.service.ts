@@ -119,7 +119,7 @@ export class TracksService {
   }
 
   /**
-   * Batch upsert tracks from an imported playlist.
+   * Batch upsert tracks from an imported playlist, refreshing metadata and clearing stale stream caches.
    */
   async upsertMany(tracks: Array<{
     id: string;
@@ -135,7 +135,7 @@ export class TracksService {
       const doc = await this.trackModel.findOneAndUpdate(
         { youtubeId: t.id },
         {
-          $setOnInsert: {
+          $set: {
             title: t.title,
             artist: t.artist,
             album: t.album,
@@ -143,12 +143,41 @@ export class TracksService {
             durationFormatted: t.durationFormatted,
             thumbnailUrl: t.thumbnailUrl,
           },
+          $unset: {
+            cachedAudioUrl: '',
+            audioUrlExpiresAt: '',
+          },
         },
         { upsert: true, new: true },
       ).exec();
+      await Promise.all([
+        this.redis.del(`stream:${t.id}`),
+        this.redis.del(`stream:v2:${t.id}`),
+      ]);
       documents.push(doc);
     }
     return documents;
+  }
+
+  /**
+   * Clear cached stream/lyrics entries for a list of YouTube IDs (e.g. when deleting a playlist).
+   */
+  async clearCachesForYoutubeIds(youtubeIds: string[]): Promise<void> {
+    const uniqueIds = Array.from(new Set(youtubeIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+
+    await this.trackModel.updateMany(
+      { youtubeId: { $in: uniqueIds } },
+      { $unset: { cachedAudioUrl: '', audioUrlExpiresAt: '' } },
+    ).exec();
+
+    await Promise.all(
+      uniqueIds.flatMap((ytId) => [
+        this.redis.del(`stream:${ytId}`),
+        this.redis.del(`stream:v2:${ytId}`),
+        this.redis.del(`lyrics:${ytId}`),
+      ]),
+    );
   }
 
   /**

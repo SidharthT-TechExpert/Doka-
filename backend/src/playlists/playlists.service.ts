@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import axios from 'axios';
 import { Playlist, PlaylistDocument } from './schemas/playlist.schema';
+import { Track, TrackDocument } from '../tracks/schemas/track.schema';
 import { TracksService } from '../tracks/tracks.service';
 import { YoutubeService } from '../youtube/youtube.service';
 import { RedisService } from '../redis/redis.service';
@@ -13,6 +14,7 @@ export class PlaylistsService {
 
   constructor(
     @InjectModel(Playlist.name) private playlistModel: Model<PlaylistDocument>,
+    @InjectModel(Track.name) private trackModel: Model<TrackDocument>,
     private readonly tracksService: TracksService,
     private readonly youtubeService: YoutubeService,
     private readonly redis: RedisService,
@@ -26,7 +28,7 @@ export class PlaylistsService {
       return this.importFromSpotify(urlOrId);
     }
 
-    const data = await this.youtubeService.getPlaylist(urlOrId);
+    const data = await this.youtubeService.getPlaylist(urlOrId, true);
 
     // Upsert tracks to MongoDB
     const trackDocs = await this.tracksService.upsertMany(data.tracks);
@@ -410,10 +412,10 @@ export class PlaylistsService {
   }
 
   /**
-   * Delete playlist by Mongo ObjectId or YouTube Playlist ID
+   * Delete playlist by Mongo ObjectId or YouTube Playlist ID and purge all associated caches
    */
   async deletePlaylist(idOrYtId: string): Promise<{ success: boolean; message: string }> {
-    let result = null;
+    let result: PlaylistDocument | null = null;
     if (Types.ObjectId.isValid(idOrYtId)) {
       result = await this.playlistModel.findByIdAndDelete(idOrYtId).exec();
     }
@@ -423,8 +425,26 @@ export class PlaylistsService {
     if (!result) {
       throw new NotFoundException(`Playlist not found: ${idOrYtId}`);
     }
-    await this.redis.del('playlists:all');
-    this.logger.log(`Playlist deleted: ${idOrYtId}`);
+
+    const trackObjectIds = result.tracks || [];
+    if (trackObjectIds.length > 0) {
+      const trackDocs = await this.trackModel
+        .find({ _id: { $in: trackObjectIds } })
+        .select('youtubeId')
+        .exec();
+      const youtubeIds = trackDocs.map((t) => t.youtubeId).filter(Boolean);
+      await this.tracksService.clearCachesForYoutubeIds(youtubeIds);
+    }
+
+    await Promise.all([
+      this.redis.del('playlists:all'),
+      this.redis.del(`playlist:${idOrYtId}`),
+      this.redis.del(`playlist:${result._id.toString()}`),
+      result.youtubePlaylistId ? this.redis.del(`playlist:${result.youtubePlaylistId}`) : Promise.resolve(),
+      this.redis.delByPattern('playlist:*'),
+    ]);
+
+    this.logger.log(`Playlist and caches deleted: ${idOrYtId}`);
     return { success: true, message: 'Playlist deleted successfully' };
   }
 }

@@ -100,6 +100,16 @@ let topTracksInFlight: Promise<TrackData[]> | null = null;
 let historyInFlight: Promise<TrackData[]> | null = null;
 const searchInFlight = new Map<string, Promise<TrackData[]>>();
 
+const playlistChangeListeners = new Set<() => void>();
+
+const notifyPlaylistsChanged = () => {
+  playlistChangeListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {}
+  });
+};
+
 const clearPlaylistsCacheAll = () => {
   playlistsCache = null;
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
@@ -109,7 +119,44 @@ const clearPlaylistsCacheAll = () => {
   }
 };
 
+const clearAllPlaybackAndPlaylistCaches = () => {
+  clearPlaylistsCacheAll();
+  playlistDetailCache.clear();
+  streamUrlCache.clear();
+  directAudioCache.clear();
+  relatedTracksCache.clear();
+  topTracksCache = null;
+  recentHistoryCache = null;
+  searchCache.clear();
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(CACHE_KEY_TOP_TRACKS);
+      window.localStorage.removeItem(CACHE_KEY_RECENT_HISTORY);
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith(CACHE_KEY_SEARCH_PREFIX)) {
+          window.localStorage.removeItem(k);
+        }
+      }
+    } catch {}
+  }
+};
+
+const isStreamDurationMismatch = (targetDuration?: number, resolvedDuration?: number): boolean => {
+  if (!targetDuration || targetDuration <= 0 || !resolvedDuration || resolvedDuration <= 0) {
+    return false;
+  }
+  const diff = targetDuration - resolvedDuration;
+  return diff > 95 || diff < -120;
+};
+
 export const MusicApi = {
+  subscribePlaylistsChanged: (listener: () => void): (() => void) => {
+    playlistChangeListeners.add(listener);
+    return () => {
+      playlistChangeListeners.delete(listener);
+    };
+  },
   // Instant synchronous cache readers for 0ms initial UI render
   getCachedPlaylistsSync: (): PlaylistData[] => playlistsCache?.data || [],
   getCachedTopTracksSync: (): TrackData[] => topTracksCache?.data || [],
@@ -158,12 +205,18 @@ export const MusicApi = {
   getStreamUrl: async (videoId: string, duration?: number): Promise<{ url: string; bitrate: number; duration: number }> => {
     const cached = streamUrlCache.get(videoId);
     if (cached && Date.now() - cached.timestamp < 1800000) {
-      return cached.data;
+      if (!isStreamDurationMismatch(duration, cached.data?.duration)) {
+        return cached.data;
+      }
+      streamUrlCache.delete(videoId);
     }
     const res = await api.get(`/youtube/stream/${videoId}`, {
       params: duration ? { d: duration } : undefined,
       timeout: 8000,
     });
+    if (isStreamDurationMismatch(duration, res.data?.duration)) {
+      throw new Error(`Stream duration mismatch (${res.data?.duration}s vs expected ${duration}s)`);
+    }
     if (res.data?.url) {
       streamUrlCache.set(videoId, { data: res.data, timestamp: Date.now() });
     }
@@ -244,8 +297,8 @@ export const MusicApi = {
   // Import a YouTube / YouTube Music playlist into MongoDB
   importPlaylist: async (urlOrId: string): Promise<PlaylistData> => {
     const res = await api.post('/playlists/import', { urlOrId }, { timeout: 60000 });
-    clearPlaylistsCacheAll();
-    playlistDetailCache.clear();
+    clearAllPlaybackAndPlaylistCaches();
+    notifyPlaylistsChanged();
     return res.data;
   },
 
@@ -298,6 +351,7 @@ export const MusicApi = {
   createPlaylist: async (title: string, description?: string, coverUrl?: string): Promise<PlaylistData> => {
     clearPlaylistsCacheAll();
     const res = await api.post('/playlists', { title, description, coverUrl });
+    notifyPlaylistsChanged();
     return res.data;
   },
 
@@ -310,6 +364,7 @@ export const MusicApi = {
     clearPlaylistsCacheAll();
     playlistDetailCache.delete(playlistId);
     const res = await api.post(`/playlists/${playlistId}/tracks`, { youtubeId, ...details });
+    notifyPlaylistsChanged();
     return res.data;
   },
 
@@ -318,6 +373,7 @@ export const MusicApi = {
     clearPlaylistsCacheAll();
     playlistDetailCache.delete(playlistId);
     const res = await api.delete(`/playlists/${playlistId}/tracks/${trackIdOrYtId}`);
+    notifyPlaylistsChanged();
     return res.data;
   },
 
@@ -326,14 +382,15 @@ export const MusicApi = {
     clearPlaylistsCacheAll();
     playlistDetailCache.delete(playlistId);
     const res = await api.put(`/playlists/${playlistId}/reorder`, { trackIds });
+    notifyPlaylistsChanged();
     return res.data;
   },
 
-  // Delete playlist
+  // Delete playlist & purge all client caches so stale songs/playlists are never reused
   deletePlaylist: async (playlistId: string): Promise<any> => {
-    clearPlaylistsCacheAll();
-    playlistDetailCache.delete(playlistId);
     const res = await api.delete(`/playlists/${playlistId}`);
+    clearAllPlaybackAndPlaylistCaches();
+    notifyPlaylistsChanged();
     return res.data;
   },
 
@@ -342,6 +399,7 @@ export const MusicApi = {
     clearPlaylistsCacheAll();
     playlistDetailCache.delete(playlistId);
     const res = await api.patch(`/playlists/${playlistId}/favorite`);
+    notifyPlaylistsChanged();
     return res.data;
   },
 

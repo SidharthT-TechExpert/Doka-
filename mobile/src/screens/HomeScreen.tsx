@@ -438,6 +438,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   useEffect(() => {
     loadData(false);
+    const unsubPlaylists = MusicApi.subscribePlaylistsChanged(() => {
+      MusicApi.getPlaylists(true)
+        .then((plist) => {
+          if (Array.isArray(plist)) setPlaylists(plist);
+        })
+        .catch(() => {});
+    });
+    return unsubPlaylists;
   }, [loadData]);
 
   const onRefresh = useCallback(async () => {

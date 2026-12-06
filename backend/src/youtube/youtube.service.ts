@@ -838,13 +838,17 @@ export class YoutubeService implements OnModuleInit {
    * 3. Album playlists (OLAK5uy_...)
    * 4. Single video links (generates instant auto-mix)
    */
-  async getPlaylist(input: string): Promise<ExtractedPlaylist> {
+  async getPlaylist(input: string, forceFresh: boolean = false): Promise<ExtractedPlaylist> {
     const norm = input.trim();
     const cacheKey = `playlist:${norm}`;
-    const cached = await this.redis.get<ExtractedPlaylist>(cacheKey);
-    if (cached) {
-      this.logger.log(`[Redis HIT] Playlist ${norm} retrieved in 0ms`);
-      return cached;
+    if (!forceFresh) {
+      const cached = await this.redis.get<ExtractedPlaylist>(cacheKey);
+      if (cached) {
+        this.logger.log(`[Redis HIT] Playlist ${norm} retrieved in 0ms`);
+        return cached;
+      }
+    } else {
+      await this.redis.del(cacheKey);
     }
 
     try {

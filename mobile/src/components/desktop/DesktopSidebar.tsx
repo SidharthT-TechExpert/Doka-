@@ -57,10 +57,16 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
   useEffect(() => {
     loadPlaylists(refreshKey > 0);
-    const unsub = DownloadService.subscribe(() => {
+    const unsubDownloads = DownloadService.subscribe(() => {
       setDownloadedCount(DownloadService.getAllDownloadedTracks().length);
     });
-    return unsub;
+    const unsubPlaylists = MusicApi.subscribePlaylistsChanged(() => {
+      loadPlaylists(true);
+    });
+    return () => {
+      unsubDownloads();
+      unsubPlaylists();
+    };
   }, [loadPlaylists, refreshKey]);
 
   const navTo = (tabName: string, screenName?: string, params?: any) => {

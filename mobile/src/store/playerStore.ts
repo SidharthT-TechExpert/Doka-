@@ -376,9 +376,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         let streamInfo: { url: string; bitrate?: number; duration?: number } | null = null;
         try {
           if (requestId !== activePlaybackRequestId) return;
-          streamInfo = await MusicApi.getStreamUrl(trackId, track.duration);
+          const candidate = await MusicApi.getStreamUrl(trackId, track.duration);
+          const durDiff =
+            track.duration && track.duration > 0 && candidate?.duration && candidate.duration > 0
+              ? track.duration - candidate.duration
+              : 0;
+          if (durDiff <= 95 && durDiff >= -120) {
+            streamInfo = candidate;
+          } else {
+            console.warn(
+              `[Player] Rejected mismatched backend stream (${candidate?.duration}s vs track ${track.duration}s)`,
+            );
+          }
         } catch (streamWithDurErr) {
-          console.warn('[Player] Backend stream resolution with duration failed, retrying without duration:', streamWithDurErr);
+          console.warn('[Player] Backend stream resolution with duration failed:', streamWithDurErr);
         }
 
         // Tier 1b: Retry without duration restriction ONLY for short teasers / clips (<= 90s)
