@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Body, Param, Query, Req, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { Throttle, SkipThrottle } from '@nestjs/throttler';
 import { YoutubeService } from './youtube.service';
 import { SearchQueryDto } from './dto/search-query.dto';
 import { PlaylistImportDto } from './dto/playlist-import.dto';
@@ -34,14 +34,23 @@ export class YoutubeController {
   }
 
   @Get('proxy/:videoId')
+  @SkipThrottle()
   @ApiOperation({ summary: 'Stream audio via backend proxy with HTTP Range request support' })
   @ApiParam({ name: 'videoId', example: 'xYwCwdIbUmg' })
+  @ApiQuery({ name: 'd', required: false, description: 'Expected track duration in seconds' })
   async proxyStream(
     @Param('videoId', ValidateVideoIdPipe) videoId: string,
     @Req() req: Request,
     @Res() res: Response,
+    @Query('d') duration?: string,
   ) {
-    return this.youtubeService.proxyAudioStream(videoId, req, res);
+    const targetDuration = duration ? parseInt(duration, 10) : undefined;
+    return this.youtubeService.proxyAudioStream(
+      videoId,
+      req,
+      res,
+      isNaN(targetDuration!) ? undefined : targetDuration,
+    );
   }
 
   @Get('playlist/:playlistId')

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { TrackData, MusicApi, isUploadedTrack, getUploadedTrackMediaUrl } from '../api/client';
 import { AudioService } from '../services/audioService';
@@ -202,7 +203,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   // Auto-recovery for playback errors (ExoPlayer 403, broken streams, network drops)
   AudioService.setOnPlaybackError(async (error) => {
     console.warn('[PlayerStore] Playback error encountered, initiating auto-recovery:', error);
-    const { currentTrack, repeatMode } = get();
+    const { currentTrack, repeatMode, positionMs } = get();
     if (!currentTrack) return;
     const trackId = getTrackIdentifier(currentTrack);
     if (!trackId) return;
@@ -214,31 +215,44 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       delete recoveryAttempts[Object.keys(recoveryAttempts)[0]];
     }
 
+    const resumePosMs = positionMs > 0 ? positionMs : 0;
+
     if (count === 1) {
-      // 1. First fallback: attempt backend proxy stream
+      // 1. First fallback on native: direct fresh YouTube audio stream via expo-av (resumes from current position)
       try {
-        const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
-        console.log('[PlayerStore] Auto-recovery attempt 1 via backend proxy:', proxyUrl);
-        await AudioService.playStream(proxyUrl, currentTrack, undefined, repeatMode);
+        const directUrl = await MusicApi.getDirectAudioUrl(trackId, true, currentTrack.duration);
+        if (directUrl) {
+          console.log('[PlayerStore] Auto-recovery attempt 1 via expo-av with direct stream');
+          await AudioService.playWithExpoAv(directUrl, currentTrack, undefined, repeatMode, resumePosMs);
+          set({ isPlaying: true, isLoading: false });
+          return;
+        }
+      } catch (expoErr) {
+        console.warn('[PlayerStore] Auto-recovery direct attempt failed:', expoErr);
+      }
+    }
+
+    if (count <= 2) {
+      // 2. Second fallback: backend proxy stream with explicit track duration
+      try {
+        const proxyUrl = MusicApi.getProxyStreamUrl(trackId, currentTrack.duration);
+        console.log('[PlayerStore] Auto-recovery attempt 2 via backend proxy:', proxyUrl);
+        await AudioService.playStream(proxyUrl, currentTrack, undefined, repeatMode, resumePosMs);
         set({ isPlaying: true, isLoading: false });
         return;
       } catch (proxyErr) {
         console.warn('[PlayerStore] Auto-recovery proxy attempt failed:', proxyErr);
       }
-    }
 
-    if (count <= 2) {
-      // 2. Second fallback: attempt expo-av with fresh direct stream
-      try {
-        const directUrl = await MusicApi.getDirectAudioUrl(trackId, true);
-        if (directUrl) {
-          console.log('[PlayerStore] Auto-recovery attempt 2 via expo-av with direct stream:', directUrl);
-          await AudioService.playWithExpoAv(directUrl, currentTrack, undefined, repeatMode);
+      // 3. Web fallback: official YouTube embed player
+      if (Platform.OS === 'web' && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
+        try {
+          await AudioService.playYouTubeWebFallback(trackId, repeatMode, resumePosMs);
           set({ isPlaying: true, isLoading: false });
           return;
+        } catch (webYtErr) {
+          console.warn('[PlayerStore] Auto-recovery YouTube web fallback failed:', webYtErr);
         }
-      } catch (expoErr) {
-        console.warn('[PlayerStore] Auto-recovery expo-av attempt failed:', expoErr);
       }
     }
 
@@ -361,8 +375,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       try {
-        // Tier 0: Direct offline local storage playback (zero latency, offline support)
-        const localUri = DownloadService.getLocalUri(trackId);
+        // Tier 0: Direct offline local storage playback (self-heals incomplete/corrupt long-track downloads)
+        const localUri = await DownloadService.verifyOrPurgeCorruptLocal(trackId, track.duration);
         if (localUri) {
           if (requestId !== activePlaybackRequestId) return;
           console.log('[Player] Playing from offline local storage:', localUri);
@@ -381,6 +395,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           if (requestId !== activePlaybackRequestId) return;
           markTrackStarted();
           return;
+        }
+
+        // Tier 0c: For long (>15m) study sessions / mixes on native, try direct YouTube stream immediately
+        // before querying backend CDN (which skips >15m tracks anyway and avoids 8s wait)
+        const isLongMix = Boolean(track.duration && track.duration > 900);
+        let triedDirectFirst = false;
+        if (isLongMix && Platform.OS !== 'web') {
+          triedDirectFirst = true;
+          try {
+            if (requestId !== activePlaybackRequestId) return;
+            const fastDirectUrl = await MusicApi.getDirectAudioUrl(trackId, false, track.duration);
+            if (fastDirectUrl && requestId === activePlaybackRequestId) {
+              console.log('[Player] Fast-path direct YouTube stream for long track:', trackId);
+              await AudioService.playStream(fastDirectUrl, track, upcomingTrack, state.repeatMode, resumeMs);
+              if (requestId !== activePlaybackRequestId) return;
+              markTrackStarted();
+              return;
+            }
+          } catch (fastDirectErr) {
+            console.warn('[Player] Long-track fast direct stream failed, falling back:', fastDirectErr);
+          }
         }
 
         // Tier 1: Verified High-Speed CDN Stream (with multi-tier fallback & smart matcher)
@@ -436,30 +471,32 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
 
         // Tier 2: Client Direct Resolution (100% authentic original YouTube audio directly on device, zero bot block on mobile IP)
-        try {
-          if (requestId !== activePlaybackRequestId) return;
-          const directUrl = await MusicApi.getDirectAudioUrl(trackId);
-          if (directUrl) {
+        if (!triedDirectFirst && Platform.OS !== 'web') {
+          try {
             if (requestId !== activePlaybackRequestId) return;
-            console.log('[Player] Playing authentic client direct stream:', directUrl);
-            try {
-              await AudioService.playStream(directUrl, track, upcomingTrack, state.repeatMode, resumeMs);
+            const directUrl = await MusicApi.getDirectAudioUrl(trackId, false, track.duration);
+            if (directUrl) {
               if (requestId !== activePlaybackRequestId) return;
-              markTrackStarted();
-              return;
-            } catch (playErr) {
-              console.warn('[Player] Direct stream playback failed, retrying with fresh token:', playErr);
-              const freshUrl = await MusicApi.getDirectAudioUrl(trackId, true);
-              if (freshUrl && requestId === activePlaybackRequestId) {
-                await AudioService.playStream(freshUrl, track, upcomingTrack, state.repeatMode, resumeMs);
+              console.log('[Player] Playing authentic client direct stream:', directUrl);
+              try {
+                await AudioService.playStream(directUrl, track, upcomingTrack, state.repeatMode, resumeMs);
                 if (requestId !== activePlaybackRequestId) return;
                 markTrackStarted();
                 return;
+              } catch (playErr) {
+                console.warn('[Player] Direct stream playback failed, retrying with fresh token:', playErr);
+                const freshUrl = await MusicApi.getDirectAudioUrl(trackId, true, track.duration);
+                if (freshUrl && requestId === activePlaybackRequestId) {
+                  await AudioService.playStream(freshUrl, track, upcomingTrack, state.repeatMode, resumeMs);
+                  if (requestId !== activePlaybackRequestId) return;
+                  markTrackStarted();
+                  return;
+                }
               }
             }
+          } catch (directErr) {
+            console.warn('[Player] Client direct stream resolution failed, attempting smart/proxy fallback:', directErr);
           }
-        } catch (directErr) {
-          console.warn('[Player] Client direct stream resolution failed, attempting smart/proxy fallback:', directErr);
         }
 
         // Tier 2b: Smart Matcher fallback for short video edits/promos/teasers only (<= 90s)
@@ -500,7 +537,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Tier 3: High-speed authentic stream proxy
         try {
           if (requestId !== activePlaybackRequestId) return;
-          const proxyUrl = MusicApi.getProxyStreamUrl(trackId);
+          const proxyUrl = MusicApi.getProxyStreamUrl(trackId, track.duration);
           console.log('[Player] Playing via proxy stream:', proxyUrl);
           await AudioService.playStream(proxyUrl, track, upcomingTrack, state.repeatMode, resumeMs);
           if (requestId !== activePlaybackRequestId) return;
@@ -508,6 +545,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         } catch (proxyErr) {
           console.warn('[Player] Proxy streaming failed:', proxyErr);
+          if (Platform.OS === 'web' && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
+            if (requestId !== activePlaybackRequestId) return;
+            console.log('[Player] Falling back to YouTube Web Player for long/non-CDN track:', trackId);
+            await AudioService.playYouTubeWebFallback(trackId, state.repeatMode, resumeMs);
+            if (requestId !== activePlaybackRequestId) return;
+            markTrackStarted();
+            return;
+          }
           throw proxyErr;
         }
       } catch (err: any) {

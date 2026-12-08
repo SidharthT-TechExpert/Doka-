@@ -191,7 +191,7 @@ export const SearchScreen: React.FC = () => {
       </View>
 
       {/* High performance virtualized list with instant item layout */}
-        <FlatList
+      <FlatList
         style={styles.list}
         data={query.length > 0 ? results : []}
         keyExtractor={(item, index) => item.youtubeId || (item as any).id || String(index)}

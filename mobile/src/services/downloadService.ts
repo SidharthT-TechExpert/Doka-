@@ -108,6 +108,35 @@ class OfflineDownloadEngine {
     return item ? item.localAudioUri : null;
   }
 
+  /**
+   * Verify a local offline file exists and isn't a truncated chunk or mismatched short song
+   * (e.g., 256KB proxy chunk or wrong 2-min match saved under a 1-hour track).
+   */
+  async verifyOrPurgeCorruptLocal(trackId: string, expectedDuration?: number): Promise<string | null> {
+    const item = this.downloadedMap.get(trackId);
+    if (!item?.localAudioUri) return null;
+
+    try {
+      const info = await FileSystem.getInfoAsync(item.localAudioUri);
+      const fileSize = info.exists ? ((info as any).size || 0) : 0;
+      const minExpectedBytes =
+        expectedDuration && expectedDuration > 300
+          ? Math.max(250000, Math.round(expectedDuration * 2000))
+          : 1024;
+
+      if (!info.exists || fileSize < minExpectedBytes) {
+        console.warn(
+          `[DownloadService] Purging corrupt/incomplete offline track ${trackId} (size=${fileSize}, minExpected=${minExpectedBytes})`,
+        );
+        await this.removeDownloadedTrack(trackId);
+        return null;
+      }
+      return item.localAudioUri;
+    } catch {
+      return item.localAudioUri;
+    }
+  }
+
   getLocalArtworkUri(trackId: string): string | null {
     const item = this.downloadedMap.get(trackId);
     return item?.localArtworkUri || null;
@@ -188,21 +217,26 @@ class OfflineDownloadEngine {
       // Helper to build download headers based on stream URL host
       const buildOptions = (url: string): FileSystem.DownloadOptions => {
         const isGVideo = url.includes('googlevideo.com');
-        return isGVideo
-          ? {
-              headers: {
-                'User-Agent':
-                  'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
-                'Accept': '*/*',
-              },
-            }
-          : {};
+        if (!isGVideo) return {};
+        const ua = url.includes('c=ANDROID')
+          ? 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip'
+          : 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)';
+        return {
+          headers: {
+            'User-Agent': ua,
+            'Accept': '*/*',
+          },
+        };
       };
 
+      const isLongTrack = Boolean(track.duration && track.duration > 900);
+      const minValidBytes =
+        track.duration && track.duration > 300
+          ? Math.max(250000, Math.round(track.duration * 2000))
+          : 1024;
+
       // 2. Cascade Resolution:
-      // Tier 1: High-Speed 320kbps CDN Stream (0ms latency, Saavn Akamai CDN, zero 403 blocks)
-      // Tier 2: Dedicated Server Audio Stream Proxy (handles redirects and residential routing)
-      // Tier 3: Client Direct Audio Stream (YouTube player fallback)
+      // For long (>15m) tracks, skip JioSaavn CDN and prioritize full direct YouTube stream before proxy
       const candidateResolvers: Array<{ name: string; resolve: () => Promise<string | null> }> = isUploadedTrack(track)
         ? [
             {
@@ -210,53 +244,85 @@ class OfflineDownloadEngine {
               resolve: async () => getUploadedTrackMediaUrl(track),
             },
           ]
+        : isLongTrack
+        ? [
+            {
+              name: 'Tier 1 Direct YouTube Stream',
+              resolve: async () => {
+                try {
+                  return (await MusicApi.getDirectAudioUrl(trackId, true, track.duration)) || null;
+                } catch {
+                  return null;
+                }
+              },
+            },
+            {
+              name: 'Tier 2 Backend Stream URL',
+              resolve: async () => {
+                try {
+                  const info = await MusicApi.getStreamUrl(trackId, track.duration);
+                  return info?.url || null;
+                } catch {
+                  return null;
+                }
+              },
+            },
+            {
+              name: 'Tier 3 Proxy Stream',
+              resolve: async () => {
+                try {
+                  return MusicApi.getProxyStreamUrl(trackId, track.duration);
+                } catch {
+                  return null;
+                }
+              },
+            },
+          ]
         : [
             {
               name: 'Tier 1 CDN Stream (160kbps optimized)',
-          resolve: async () => {
-            try {
-              const info = await MusicApi.getStreamUrl(trackId, track.duration);
-              if (!info?.url) return null;
-              // Use 160kbps for downloads to save ~50% storage (~4-6MB vs 10-15MB)
-              return info.url.replace('_320.mp4', '_160.mp4').replace('_320.m4a', '_160.m4a');
-            } catch {
-              return null;
-            }
-          },
-        },
-        {
-          name: 'Tier 1 CDN Stream (320kbps fallback)',
-          resolve: async () => {
-            try {
-              const info = await MusicApi.getStreamUrl(trackId, track.duration);
-              return info?.url || null;
-            } catch {
-              return null;
-            }
-          },
-        },
-        {
-          name: 'Tier 2 Proxy Stream',
-          resolve: async () => {
-            try {
-              return MusicApi.getProxyStreamUrl(trackId);
-            } catch {
-              return null;
-            }
-          },
-        },
-        {
-          name: 'Tier 3 Direct YouTube Stream',
-          resolve: async () => {
-            try {
-              const directUrl = await MusicApi.getDirectAudioUrl(trackId, true);
-              return directUrl || null;
-            } catch {
-              return null;
-            }
-          },
-        },
-      ];
+              resolve: async () => {
+                try {
+                  const info = await MusicApi.getStreamUrl(trackId, track.duration);
+                  if (!info?.url) return null;
+                  return info.url.replace('_320.mp4', '_160.mp4').replace('_320.m4a', '_160.m4a');
+                } catch {
+                  return null;
+                }
+              },
+            },
+            {
+              name: 'Tier 1 CDN Stream (320kbps fallback)',
+              resolve: async () => {
+                try {
+                  const info = await MusicApi.getStreamUrl(trackId, track.duration);
+                  return info?.url || null;
+                } catch {
+                  return null;
+                }
+              },
+            },
+            {
+              name: 'Tier 2 Direct YouTube Stream',
+              resolve: async () => {
+                try {
+                  return (await MusicApi.getDirectAudioUrl(trackId, true, track.duration)) || null;
+                } catch {
+                  return null;
+                }
+              },
+            },
+            {
+              name: 'Tier 3 Proxy Stream',
+              resolve: async () => {
+                try {
+                  return MusicApi.getProxyStreamUrl(trackId, track.duration);
+                } catch {
+                  return null;
+                }
+              },
+            },
+          ];
 
       let successfulUri: string | null = null;
 
@@ -274,11 +340,15 @@ class OfflineDownloadEngine {
 
           if (downloadRes.status === 200 || downloadRes.status === 206) {
             const fileInfo = await FileSystem.getInfoAsync(targetUri);
-            if (fileInfo.exists && (fileInfo as any).size > 1024) {
+            const actualSize = fileInfo.exists ? ((fileInfo as any).size || 0) : 0;
+            if (fileInfo.exists && actualSize >= minValidBytes) {
               successfulUri = downloadRes.uri;
-              console.log(`[DownloadService] Successfully downloaded ${trackId} via ${candidate.name} (${(fileInfo as any).size} bytes)`);
+              console.log(`[DownloadService] Successfully downloaded ${trackId} via ${candidate.name} (${actualSize} bytes)`);
               break;
             }
+            console.warn(
+              `[DownloadService] Rejected incomplete download from ${candidate.name} (${actualSize} bytes < min ${minValidBytes})`,
+            );
           } else {
             console.warn(`[DownloadService] ${candidate.name} returned status ${downloadRes.status}, trying next tier`);
           }

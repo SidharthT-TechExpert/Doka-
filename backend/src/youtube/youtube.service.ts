@@ -1,4 +1,6 @@
-import { Injectable, OnModuleInit, Logger, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, OnModuleInit, Logger, HttpException, HttpStatus, Optional } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import * as vm from 'node:vm';
 import * as forge from 'node-forge';
 import { Innertube, ClientType, Platform, Utils } from 'youtubei.js';
@@ -6,6 +8,7 @@ import { Response, Request } from 'express';
 import axios from 'axios';
 import { RedisService } from '../redis/redis.service';
 import { applyProxyCorsHeaders } from '../common/utils/cors.util';
+import { Track, TrackDocument } from '../tracks/schemas/track.schema';
 
 export interface AudioStreamResult {
   url: string;
@@ -41,7 +44,27 @@ export class YoutubeService implements OnModuleInit {
   private yt: Innertube;
   private ytVision: Innertube;
 
-  constructor(private readonly redis: RedisService) {}
+  constructor(
+    private readonly redis: RedisService,
+    @Optional() @InjectModel(Track.name) private readonly trackModel?: Model<TrackDocument>,
+  ) {}
+
+  private async resolveEffectiveDuration(videoId: string, targetDuration?: number): Promise<number | undefined> {
+    if (targetDuration && targetDuration > 0 && targetDuration !== 210) {
+      return targetDuration;
+    }
+    try {
+      const dbTrack = await this.trackModel
+        ?.findOne({ youtubeId: videoId })
+        .select('duration')
+        .lean()
+        .exec();
+      if (dbTrack?.duration && dbTrack.duration > 0) {
+        return dbTrack.duration;
+      }
+    } catch {}
+    return targetDuration;
+  }
 
   async onModuleInit() {
     this.setupPlatformShim();
@@ -540,6 +563,12 @@ export class YoutubeService implements OnModuleInit {
 
   async resolveCdnAudioStream(videoId: string, targetDuration?: number): Promise<AudioStreamResult | null> {
     try {
+      const effectiveTarget = await this.resolveEffectiveDuration(videoId, targetDuration);
+      // Long mixes, study sessions, podcasts, and sets (>15 min) never exist as single JioSaavn tracks
+      if (effectiveTarget && effectiveTarget > 900) {
+        return null;
+      }
+
       const oembedRes = await fetch(
         `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
       );
@@ -604,8 +633,8 @@ export class YoutubeService implements OnModuleInit {
                 if (duration > 600 && (!targetDuration || targetDuration <= 600)) {
                   continue;
                 }
-                if (targetDuration && targetDuration > 0) {
-                  const diff = targetDuration - duration;
+                if (effectiveTarget && effectiveTarget > 0) {
+                  const diff = effectiveTarget - duration;
                   if (diff > 95 || diff < -120) {
                     continue;
                   }
@@ -723,14 +752,15 @@ export class YoutubeService implements OnModuleInit {
    * If not on CDN, resolves direct unthrottled YouTube stream.
    */
   async getAudioStream(videoId: string, targetDuration?: number): Promise<AudioStreamResult> {
+    const effectiveTarget = await this.resolveEffectiveDuration(videoId, targetDuration);
     const cacheKey = `stream:v2:${videoId}`;
     const cached = await this.redis.get<AudioStreamResult>(cacheKey);
     if (cached) {
-      if (targetDuration && targetDuration > 0 && cached.duration) {
-        const diff = targetDuration - cached.duration;
+      if (effectiveTarget && effectiveTarget > 0 && cached.duration) {
+        const diff = effectiveTarget - cached.duration;
         if (diff > 95 || diff < -65) {
           this.logger.warn(
-            `[Redis EVICT] Stream cache for ${videoId} rejected due to duration mismatch (${cached.duration}s vs target ${targetDuration}s). Evicting corrupted cache.`,
+            `[Redis EVICT] Stream cache for ${videoId} rejected due to duration mismatch (${cached.duration}s vs target ${effectiveTarget}s). Evicting corrupted cache.`,
           );
           await this.redis.del(cacheKey);
         } else {
@@ -744,7 +774,7 @@ export class YoutubeService implements OnModuleInit {
     }
 
     // Tier 1: High-Speed Akamai CDN Stream (strictly matching original song, language, movie & duration)
-    const cdnStream = await this.resolveCdnAudioStream(videoId, targetDuration);
+    const cdnStream = await this.resolveCdnAudioStream(videoId, effectiveTarget);
     if (cdnStream) {
       await this.redis.set(cacheKey, cdnStream, 86400 * 7); // Cache for 7 days
       return cdnStream;
@@ -764,9 +794,9 @@ export class YoutubeService implements OnModuleInit {
    * High-performance audio streaming proxy supporting HTTP 206 Partial Content
    * Streams chunk by chunk to prevent GoogleVideo throttling and allow instant seeking.
    */
-  async proxyAudioStream(videoId: string, req: Request, res: Response) {
+  async proxyAudioStream(videoId: string, req: Request, res: Response, targetDuration?: number) {
     try {
-      const streamInfo = await this.getAudioStream(videoId);
+      const streamInfo = await this.getAudioStream(videoId, targetDuration);
 
       // Direct CDN URL: Redirect with HTTP 302 for instant gigabit Akamai streaming
       if (streamInfo.url.includes('saavncdn.com')) {
@@ -792,7 +822,11 @@ export class YoutubeService implements OnModuleInit {
         }
       }
 
-      const CHUNK_SIZE = 256 * 1024;
+      if (start < 0 || start >= totalLength || end < start) {
+        return res.status(416).set('Content-Range', `bytes */${totalLength}`).end();
+      }
+
+      const CHUNK_SIZE = 1024 * 1024;
       const chunkEnd = Math.min(start + CHUNK_SIZE - 1, end, totalLength - 1);
       const contentLength = chunkEnd - start + 1;
 
@@ -1251,7 +1285,7 @@ export class YoutubeService implements OnModuleInit {
           }
 
           const duration = item.duration?.seconds || 0;
-          if (duration > 900) continue;
+          if (duration > 14400) continue;
 
           let thumb = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
           const rawThumb = item.thumbnail?.contents?.[0]?.url;
@@ -1284,7 +1318,7 @@ export class YoutubeService implements OnModuleInit {
           }
 
           const duration = v.duration?.seconds || 0;
-          if (duration > 900 || (duration > 0 && duration < 30)) continue;
+          if (duration > 14400 || (duration > 0 && duration < 30)) continue;
 
           seenIds.add(id);
           results.push({
@@ -1372,8 +1406,13 @@ export class YoutubeService implements OnModuleInit {
   }
 
   private formatSeconds(sec: number): string {
-    const mins = Math.floor(sec / 60);
-    const remainder = Math.floor(sec % 60);
+    const safe = Math.max(0, Math.floor(sec || 0));
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const remainder = safe % 60;
+    if (hrs > 0) {
+      return `${hrs}:${mins.toString().padStart(2, '0')}:${remainder.toString().padStart(2, '0')}`;
+    }
     return `${mins}:${remainder.toString().padStart(2, '0')}`;
   }
 }

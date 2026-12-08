@@ -245,7 +245,7 @@ export const MusicApi = {
     }
     const res = await api.get(`/youtube/stream/${videoId}`, {
       params: duration ? { d: duration } : undefined,
-      timeout: 8000,
+      timeout: duration && duration > 900 ? 12000 : 8000,
     });
     if (isStreamDurationMismatch(duration, res.data?.duration)) {
       throw new Error(`Stream duration mismatch (${res.data?.duration}s vs expected ${duration}s)`);
@@ -257,13 +257,22 @@ export const MusicApi = {
   },
 
   // Get stream proxy URL (for streaming directly through backend)
-  getProxyStreamUrl: (videoId: string): string => {
-    return `${BASE_URL}/api/youtube/proxy/${videoId}`;
+  getProxyStreamUrl: (videoId: string, duration?: number): string => {
+    const query = duration && duration > 0 ? `?d=${Math.round(duration)}` : '';
+    return `${BASE_URL}/api/youtube/proxy/${videoId}${query}`;
   },
 
   // Resolve direct unthrottled audio stream URL directly on client device
   // (Bypasses datacenter bot blocks by streaming directly through client's residential/mobile network)
-  getDirectAudioUrl: async (videoId: string, forceFresh = false): Promise<string | null> => {
+  getDirectAudioUrl: async (
+    videoId: string,
+    forceFresh = false,
+    expectedDuration?: number,
+  ): Promise<string | null> => {
+    if (Platform.OS === 'web') {
+      return null;
+    }
+
     if (!forceFresh) {
       const cached = directAudioCache.get(videoId);
       if (cached && cached.expiresAt > Date.now()) {
@@ -273,55 +282,85 @@ export const MusicApi = {
       directAudioCache.delete(videoId);
     }
 
-    try {
-      const payload = {
-        context: {
-          client: {
-            clientName: 'IOS',
-            clientVersion: '20.11.6',
-            deviceModel: 'iPhone10,4',
-            osName: 'iOS',
-            osVersion: '16.7.7.20H330',
-            hl: 'en',
-            gl: 'IN',
-            utcOffsetMinutes: 330,
-          },
+    const clients = [
+      {
+        client: {
+          clientName: 'IOS',
+          clientVersion: '20.11.6',
+          deviceModel: 'iPhone10,4',
+          osName: 'iOS',
+          osVersion: '16.7.7.20H330',
+          hl: 'en',
+          gl: 'IN',
+          utcOffsetMinutes: 330,
         },
-        videoId,
-      };
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
-
-      const response = await fetch(
-        'https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'User-Agent': 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
-          },
-          body: JSON.stringify(payload),
-          signal: controller.signal,
+        userAgent: 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+      },
+      {
+        client: {
+          clientName: 'ANDROID_VR',
+          clientVersion: '1.60.19',
+          deviceModel: 'Quest 3',
+          osName: 'Android',
+          osVersion: '12L',
+          androidSdkVersion: 32,
+          hl: 'en',
+          gl: 'IN',
+          utcOffsetMinutes: 330,
         },
-      );
-      clearTimeout(timer);
+        userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      },
+    ];
 
-      if (response.ok) {
-        const data = await response.json();
-        const formats = data?.streamingData?.adaptiveFormats?.filter(
-          (f: any) => f.mimeType?.includes('audio') && f.url,
+    for (const cfg of clients) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+
+        const response = await fetch(
+          'https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': cfg.userAgent,
+            },
+            body: JSON.stringify({
+              context: { client: cfg.client },
+              videoId,
+            }),
+            signal: controller.signal,
+          },
         );
+        clearTimeout(timer);
 
-        if (formats && formats.length > 0) {
-          formats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
-          const directUrl = formats[0].url;
-          directAudioCache.set(videoId, { url: directUrl, expiresAt: Date.now() + 5 * 3600 * 1000 });
-          return directUrl;
+        if (response.ok) {
+          const data = await response.json();
+          const parsedDuration = parseInt(data?.videoDetails?.lengthSeconds || '0', 10);
+          if (isStreamDurationMismatch(expectedDuration, parsedDuration)) {
+            continue;
+          }
+
+          const formats = data?.streamingData?.adaptiveFormats?.filter(
+            (f: any) => f.mimeType?.includes('audio') && f.url,
+          );
+
+          if (formats && formats.length > 0) {
+            // Prefer AAC MP4 (audio/mp4) for universal Android/iOS seeking & offline playback compatibility
+            formats.sort((a: any, b: any) => {
+              const aMp4 = (a.mimeType || '').includes('audio/mp4') ? 1 : 0;
+              const bMp4 = (b.mimeType || '').includes('audio/mp4') ? 1 : 0;
+              if (aMp4 !== bMp4) return bMp4 - aMp4;
+              return (b.bitrate || 0) - (a.bitrate || 0);
+            });
+            const directUrl = formats[0].url;
+            directAudioCache.set(videoId, { url: directUrl, expiresAt: Date.now() + 5 * 3600 * 1000 });
+            return directUrl;
+          }
         }
+      } catch (err: any) {
+        console.warn(`Direct stream (${cfg.client.clientName}) resolution fallback:`, err?.message);
       }
-    } catch (err: any) {
-      console.warn('Direct stream resolution fallback:', err?.message);
     }
 
     return null;

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import TrackPlayer, {
   Capability,
   AppKilledPlaybackBehavior,
@@ -9,10 +10,56 @@ import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 import { TrackData } from '../api/client';
 import { DownloadService } from './downloadService';
 
+declare global {
+  interface Window {
+    YT?: any;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+let ytApiPromise: Promise<any> | null = null;
+function loadYouTubeIframeApi(): Promise<any> {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error('YouTube IFrame API is only available on web'));
+  }
+  if (window.YT?.Player) {
+    return Promise.resolve(window.YT);
+  }
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise((resolve, reject) => {
+    const prevReady = window.onYouTubeIframeAPIReady;
+    const timeout = setTimeout(() => reject(new Error('Timed out loading YouTube IFrame API')), 12000);
+    window.onYouTubeIframeAPIReady = () => {
+      clearTimeout(timeout);
+      try {
+        prevReady?.();
+      } catch {}
+      resolve(window.YT);
+    };
+    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = () => {
+        clearTimeout(timeout);
+        ytApiPromise = null;
+        reject(new Error('Failed to load YouTube IFrame API'));
+      };
+      document.head.appendChild(script);
+    }
+  });
+  return ytApiPromise;
+}
+
 class AudioEngine {
   private isInitialized: boolean = false;
   private useNativeTrackPlayer: boolean = true;
   private sound: Audio.Sound | null = null;
+  private ytPlayer: any = null;
+  private ytPollTimer: any = null;
+  private ytRepeatOne: boolean = false;
+  private ytVolumePct: number = 100;
   private hasLoadedAudio: boolean = false;
   private onStatusUpdateCallback: ((status: any) => void) | null = null;
   private onPlaybackErrorCallback: ((error: any) => void) | null = null;
@@ -202,7 +249,211 @@ class AudioEngine {
     }
   }
 
+  private destroyWebYouTubePlayer() {
+    if (this.ytPollTimer) {
+      clearInterval(this.ytPollTimer);
+      this.ytPollTimer = null;
+    }
+    if (this.ytPlayer) {
+      try {
+        this.ytPlayer.stopVideo?.();
+        this.ytPlayer.destroy?.();
+      } catch {}
+      this.ytPlayer = null;
+    }
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const existing = document.getElementById('doga-yt-fallback-host');
+      if (existing) {
+        existing.innerHTML = '';
+      }
+    }
+  }
+
+  /**
+   * Official YouTube IFrame Player fallback for Web when long (1-2hr+) mixes or non-CDN tracks
+   * are blocked by YouTube datacenter checks on the backend proxy.
+   */
+  async playYouTubeWebFallback(
+    videoId: string,
+    repeatMode: 'off' | 'all' | 'one' = 'off',
+    startPositionMs: number = 0,
+  ): Promise<void> {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      throw new Error('YouTube Web fallback only runs on web');
+    }
+
+    const operationId = ++this.currentOperationId;
+    await this.init();
+    if (operationId !== this.currentOperationId) return;
+
+    if (this.sound) {
+      const prevSound = this.sound;
+      this.sound = null;
+      try {
+        await prevSound.stopAsync();
+        await prevSound.unloadAsync();
+      } catch {}
+    }
+    this.destroyWebYouTubePlayer();
+    this.ytRepeatOne = repeatMode === 'one';
+
+    const YT = await loadYouTubeIframeApi();
+    if (operationId !== this.currentOperationId) return;
+
+    let host = document.getElementById('doga-yt-fallback-host');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'doga-yt-fallback-host';
+      Object.assign(host.style, {
+        position: 'fixed',
+        width: '1px',
+        height: '1px',
+        left: '-9999px',
+        top: '-9999px',
+        opacity: '0',
+        pointerEvents: 'none',
+      });
+      document.body.appendChild(host);
+    }
+    const target = document.createElement('div');
+    host.innerHTML = '';
+    host.appendChild(target);
+
+    const startSeconds = startPositionMs > 0 ? Math.floor(startPositionMs / 1000) : 0;
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const failTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          this.destroyWebYouTubePlayer();
+          reject(new Error('YouTube embed timed out before playback started'));
+        }
+      }, 15000);
+
+      const player = new YT.Player(target, {
+        width: '200',
+        height: '200',
+        videoId,
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          playsinline: 1,
+          rel: 0,
+          start: startSeconds,
+          origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+        },
+        events: {
+          onReady: (e: any) => {
+            if (operationId !== this.currentOperationId) {
+              try {
+                e.target.destroy();
+              } catch {}
+              return;
+            }
+            try {
+              e.target.setVolume?.(this.ytVolumePct);
+              e.target.unMute?.();
+              if (startSeconds > 0) e.target.seekTo?.(startSeconds, true);
+              e.target.playVideo?.();
+              this.hasLoadedAudio = true;
+              this.isPlaying = true;
+              if (!settled) {
+                settled = true;
+                clearTimeout(failTimer);
+                resolve();
+              }
+            } catch (readyErr) {
+              if (!settled) {
+                settled = true;
+                clearTimeout(failTimer);
+                reject(readyErr);
+              }
+            }
+          },
+          onStateChange: (e: any) => {
+            if (operationId !== this.currentOperationId) return;
+            const YTState = window.YT?.PlayerState || {};
+            if (e.data === YTState.ENDED) {
+              if (this.ytRepeatOne) {
+                try {
+                  e.target.seekTo?.(0, true);
+                  e.target.playVideo?.();
+                  return;
+                } catch {}
+              }
+              this.isPlaying = false;
+              const dur = Math.round((e.target.getDuration?.() || 0) * 1000);
+              this.onStatusUpdateCallback?.({
+                isLoaded: true,
+                positionMillis: dur,
+                durationMillis: dur,
+                isPlaying: false,
+                didJustFinish: true,
+              });
+              return;
+            }
+            const playingNow = e.data === YTState.PLAYING || e.data === YTState.BUFFERING;
+            this.isPlaying = e.data === YTState.PLAYING;
+            const pos = Math.round((e.target.getCurrentTime?.() || 0) * 1000);
+            const dur = Math.round((e.target.getDuration?.() || 0) * 1000);
+            if (playingNow || e.data === YTState.PAUSED) {
+              this.onStatusUpdateCallback?.({
+                isLoaded: true,
+                positionMillis: Math.max(0, pos),
+                durationMillis: Math.max(0, dur),
+                isPlaying: this.isPlaying,
+                didJustFinish: false,
+              });
+            }
+          },
+          onError: (e: any) => {
+            if (operationId !== this.currentOperationId) return;
+            if (!settled) {
+              settled = true;
+              clearTimeout(failTimer);
+              this.destroyWebYouTubePlayer();
+              reject(new Error(`YouTube embed player error (${e?.data})`));
+            } else {
+              this.isPlaying = false;
+              this.onPlaybackErrorCallback?.(new Error(`YouTube embed error (${e?.data})`));
+            }
+          },
+        },
+      });
+
+      this.ytPlayer = player;
+    });
+
+    if (operationId !== this.currentOperationId) {
+      this.destroyWebYouTubePlayer();
+      return;
+    }
+
+    this.ytPollTimer = setInterval(() => {
+      if (operationId !== this.currentOperationId || !this.ytPlayer) return;
+      try {
+        const pos = Math.round((this.ytPlayer.getCurrentTime?.() || 0) * 1000);
+        const dur = Math.round((this.ytPlayer.getDuration?.() || 0) * 1000);
+        const stateCode = this.ytPlayer.getPlayerState?.();
+        const playingNow = stateCode === 1;
+        this.isPlaying = playingNow;
+        if (dur > 0 || pos > 0) {
+          this.onStatusUpdateCallback?.({
+            isLoaded: true,
+            positionMillis: Math.max(0, pos),
+            durationMillis: Math.max(0, dur),
+            isPlaying: playingNow,
+            didJustFinish: false,
+          });
+        }
+      } catch {}
+    }, 500);
+  }
+
   async setRepeatMode(mode: 'off' | 'all' | 'one') {
+    this.ytRepeatOne = mode === 'one';
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         const tpMode =
@@ -234,6 +485,8 @@ class AudioEngine {
     await this.init();
     if (operationId !== this.currentOperationId) return;
 
+    this.destroyWebYouTubePlayer();
+
     if (this.sound) {
       const prevSound = this.sound;
       this.sound = null;
@@ -247,8 +500,9 @@ class AudioEngine {
     const isGoogleVideo = audioUrl.includes('googlevideo.com');
     const headers = isGoogleVideo
       ? {
-          'User-Agent':
-            'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+          'User-Agent': audioUrl.includes('c=ANDROID')
+            ? 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip'
+            : 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
         }
       : undefined;
 
@@ -354,6 +608,8 @@ class AudioEngine {
     await this.init();
     if (operationId !== this.currentOperationId) return;
 
+    this.destroyWebYouTubePlayer();
+
     const isGoogleVideo = audioUrl.includes('googlevideo.com');
     if (isGoogleVideo) {
       // Direct GoogleVideo links require strict iOS User-Agent headers which ExoPlayer/RNTP strips on Android.
@@ -430,6 +686,13 @@ class AudioEngine {
   }
 
   async resume() {
+    if (this.ytPlayer) {
+      try {
+        this.ytPlayer.playVideo?.();
+        this.isPlaying = true;
+        return;
+      } catch {}
+    }
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.play();
@@ -448,6 +711,13 @@ class AudioEngine {
   }
 
   async pause() {
+    if (this.ytPlayer) {
+      try {
+        this.ytPlayer.pauseVideo?.();
+        this.isPlaying = false;
+        return;
+      } catch {}
+    }
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.pause();
@@ -466,6 +736,12 @@ class AudioEngine {
   }
 
   async seekTo(positionMillis: number) {
+    if (this.ytPlayer) {
+      try {
+        this.ytPlayer.seekTo?.(Math.max(0, positionMillis / 1000), true);
+        return;
+      } catch {}
+    }
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.seekTo(positionMillis / 1000);
@@ -483,6 +759,12 @@ class AudioEngine {
 
   async setVolume(volume: number) {
     const clamped = Math.max(0, Math.min(1, volume));
+    this.ytVolumePct = Math.round(clamped * 100);
+    if (this.ytPlayer) {
+      try {
+        this.ytPlayer.setVolume?.(this.ytVolumePct);
+      } catch {}
+    }
     if (this.sound) {
       try {
         await this.sound.setVolumeAsync(clamped);
@@ -503,6 +785,7 @@ class AudioEngine {
     this.currentOperationId++;
     this.isPlaying = false;
     this.hasLoadedAudio = false;
+    this.destroyWebYouTubePlayer();
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.pause();
