@@ -52,6 +52,12 @@ function loadYouTubeIframeApi(): Promise<any> {
   return ytApiPromise;
 }
 
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  setTimeout(() => {
+    loadYouTubeIframeApi().catch(() => {});
+  }, 500);
+}
+
 class AudioEngine {
   private isInitialized: boolean = false;
   private useNativeTrackPlayer: boolean = true;
@@ -306,11 +312,12 @@ class AudioEngine {
       host.id = 'doga-yt-fallback-host';
       Object.assign(host.style, {
         position: 'fixed',
-        width: '1px',
-        height: '1px',
-        left: '-9999px',
-        top: '-9999px',
-        opacity: '0',
+        width: '240px',
+        height: '135px',
+        right: '0px',
+        bottom: '0px',
+        opacity: '0.001',
+        zIndex: '-1',
         pointerEvents: 'none',
       });
       document.body.appendChild(host);
@@ -511,6 +518,7 @@ class AudioEngine {
       source.headers = headers;
     }
 
+    let isSettingUp = true;
     const safeStatusUpdate = (status: any) => {
       if (this.currentOperationId === operationId) {
         if (status.isLoaded) {
@@ -522,7 +530,7 @@ class AudioEngine {
             isPlaying: status.isPlaying,
             didJustFinish: status.didJustFinish || false,
           });
-        } else if (status.error) {
+        } else if (status.error && !isSettingUp) {
           console.warn('[AudioEngine] Playback error reported by native player:', status.error);
           this.isPlaying = false;
           this.onPlaybackErrorCallback?.(status.error);
@@ -544,6 +552,7 @@ class AudioEngine {
         } catch {}
         return;
       }
+      isSettingUp = false;
       this.sound = sound;
       this.hasLoadedAudio = true;
       this.isPlaying = true;
@@ -573,6 +582,7 @@ class AudioEngine {
             } catch {}
             return;
           }
+          isSettingUp = false;
           this.sound = sound;
           this.hasLoadedAudio = true;
           this.isPlaying = true;
@@ -586,13 +596,13 @@ class AudioEngine {
           }
           return;
         } catch (secErr) {
+          isSettingUp = false;
           console.warn('[AudioEngine] Secondary expo-av audio create failed:', secErr);
-          this.onPlaybackErrorCallback?.(secErr);
           throw secErr;
         }
       }
+      isSettingUp = false;
       console.warn('[AudioEngine] Primary audio create failed:', primaryErr);
-      this.onPlaybackErrorCallback?.(primaryErr);
       throw primaryErr;
     }
   }

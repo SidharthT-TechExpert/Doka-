@@ -397,9 +397,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
 
-        // Tier 0c: For long (>15m) study sessions / mixes on native, try direct YouTube stream immediately
-        // before querying backend CDN (which skips >15m tracks anyway and avoids 8s wait)
+        // Tier 0c: For long (>15m) study sessions / mixes:
+        // - On Web: immediately launch preloaded YouTube Web Player inside user-gesture window
+        // - On Native: immediately resolve device-direct YouTube audio URL before EC2 CDN
         const isLongMix = Boolean(track.duration && track.duration > 900);
+        if (isLongMix && Platform.OS === 'web' && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
+          try {
+            if (requestId !== activePlaybackRequestId) return;
+            console.log('[Player] Fast-path YouTube Web Player for long study/mix track:', trackId);
+            await AudioService.playYouTubeWebFallback(trackId, state.repeatMode, resumeMs);
+            if (requestId !== activePlaybackRequestId) return;
+            markTrackStarted();
+            return;
+          } catch (webLongErr) {
+            console.warn('[Player] Fast-path YouTube Web Player failed, trying stream tiers:', webLongErr);
+          }
+        }
+
         let triedDirectFirst = false;
         if (isLongMix && Platform.OS !== 'web') {
           triedDirectFirst = true;
@@ -427,7 +441,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             track.duration && track.duration > 0 && candidate?.duration && candidate.duration > 0
               ? track.duration - candidate.duration
               : 0;
-          if (durDiff <= 95 && durDiff >= -120) {
+          if (candidate?.url?.includes('googlevideo.com')) {
+            console.warn('[Player] Skipping EC2 IP-locked GoogleVideo URL from Tier 1');
+          } else if (durDiff <= 95 && durDiff >= -120) {
             streamInfo = candidate;
           } else {
             console.warn(
@@ -534,7 +550,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           }
         }
 
-        // Tier 3: High-speed authentic stream proxy
+        // Tier 3: High-speed authentic stream proxy (skip proxy on Web after Tier 1 failed if not needed; fall back to YouTube Web Player)
+        if (Platform.OS === 'web' && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
+          try {
+            if (requestId !== activePlaybackRequestId) return;
+            console.log('[Player] Using YouTube Web Player for non-CDN track:', trackId);
+            await AudioService.playYouTubeWebFallback(trackId, state.repeatMode, resumeMs);
+            if (requestId !== activePlaybackRequestId) return;
+            markTrackStarted();
+            return;
+          } catch (webErr) {
+            console.warn('[Player] YouTube Web Player fallback failed, trying proxy:', webErr);
+          }
+        }
+
         try {
           if (requestId !== activePlaybackRequestId) return;
           const proxyUrl = MusicApi.getProxyStreamUrl(trackId, track.duration);
@@ -545,14 +574,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         } catch (proxyErr) {
           console.warn('[Player] Proxy streaming failed:', proxyErr);
-          if (Platform.OS === 'web' && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
-            if (requestId !== activePlaybackRequestId) return;
-            console.log('[Player] Falling back to YouTube Web Player for long/non-CDN track:', trackId);
-            await AudioService.playYouTubeWebFallback(trackId, state.repeatMode, resumeMs);
-            if (requestId !== activePlaybackRequestId) return;
-            markTrackStarted();
-            return;
-          }
           throw proxyErr;
         }
       } catch (err: any) {

@@ -662,6 +662,22 @@ export class YoutubeService implements OnModuleInit {
    * Resolves direct, unthrottled YouTube audio stream using iOS client endpoint
    * Guarantees 100% streaming availability for tracks not found on JioSaavn CDN.
    */
+  private async verifyStreamReachable(url: string, userAgent?: string): Promise<boolean> {
+    try {
+      const probe = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Range: 'bytes=0-63',
+          ...(userAgent ? { 'User-Agent': userAgent } : {}),
+        },
+        signal: AbortSignal.timeout(4000),
+      });
+      return probe.ok || probe.status === 206;
+    } catch {
+      return false;
+    }
+  }
+
   async resolveYouTubeAudioStream(videoId: string): Promise<AudioStreamResult | null> {
     try {
       const payload = {
@@ -706,15 +722,19 @@ export class YoutubeService implements OnModuleInit {
         if (formats && formats.length > 0) {
           formats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
           const bestFormat = formats[0];
-          const duration = parseInt(data?.videoDetails?.lengthSeconds || '210', 10);
-          return {
-            url: bestFormat.url,
-            bitrate: bestFormat.bitrate || 128000,
-            mimeType: bestFormat.mimeType || 'audio/mp4',
-            duration,
-            contentLength: parseInt(bestFormat.contentLength || '10000000', 10),
-            expiresAt: new Date(Date.now() + 5 * 3600 * 1000),
-          };
+          const ua = 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)';
+          if (await this.verifyStreamReachable(bestFormat.url, ua)) {
+            const duration = parseInt(data?.videoDetails?.lengthSeconds || '210', 10);
+            return {
+              url: bestFormat.url,
+              bitrate: bestFormat.bitrate || 128000,
+              mimeType: bestFormat.mimeType || 'audio/mp4',
+              duration,
+              contentLength: parseInt(bestFormat.contentLength || '10000000', 10),
+              expiresAt: new Date(Date.now() + 5 * 3600 * 1000),
+            };
+          }
+          this.logger.warn(`EC2 IOS stream probe failed 403/timeout for ${videoId}; refusing to cache broken GoogleVideo URL`);
         }
       }
     } catch (err: any) {
@@ -729,7 +749,7 @@ export class YoutubeService implements OnModuleInit {
         audioFormats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
         const best = audioFormats[0];
         const url = await best.decipher(this.ytVision.session.player);
-        if (url) {
+        if (url && (await this.verifyStreamReachable(url))) {
           return {
             url,
             bitrate: best.bitrate || 128000,
