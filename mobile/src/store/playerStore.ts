@@ -244,7 +244,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         console.warn('[PlayerStore] Auto-recovery proxy attempt failed:', proxyErr);
       }
 
-      // 3. Web fallback: official YouTube embed player
+      // 3. Web / Native WebView fallback: official YouTube embed player
       if (Platform.OS === 'web' && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
         try {
           await AudioService.playYouTubeWebFallback(trackId, repeatMode, resumePosMs);
@@ -252,6 +252,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         } catch (webYtErr) {
           console.warn('[PlayerStore] Auto-recovery YouTube web fallback failed:', webYtErr);
+        }
+      } else if (Platform.OS !== 'web' && AudioService.hasNativeYouTubeFallback() && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
+        try {
+          await AudioService.playNativeYouTubeFallback(trackId, repeatMode, resumePosMs);
+          set({ isPlaying: true, isLoading: false });
+          return;
+        } catch (nativeYtErr) {
+          console.warn('[PlayerStore] Auto-recovery native YouTube fallback failed:', nativeYtErr);
         }
       }
     }
@@ -416,6 +424,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
         let triedDirectFirst = false;
         if (isLongMix && Platform.OS !== 'web') {
+          if (AudioService.hasNativeYouTubeFallback() && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
+            try {
+              if (requestId !== activePlaybackRequestId) return;
+              console.log('[Player] Fast-path Native YouTube Player for long track:', trackId);
+              await AudioService.playNativeYouTubeFallback(trackId, state.repeatMode, resumeMs);
+              if (requestId !== activePlaybackRequestId) return;
+              markTrackStarted();
+              return;
+            } catch (nativeLongErr) {
+              console.warn('[Player] Native YouTube fallback failed, trying stream tiers:', nativeLongErr);
+            }
+          }
+
           triedDirectFirst = true;
           try {
             if (requestId !== activePlaybackRequestId) return;
@@ -574,6 +595,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         } catch (proxyErr) {
           console.warn('[Player] Proxy streaming failed:', proxyErr);
+          if (Platform.OS !== 'web' && AudioService.hasNativeYouTubeFallback() && /^[a-zA-Z0-9_-]{11}$/.test(trackId)) {
+            if (requestId !== activePlaybackRequestId) return;
+            console.log('[Player] Falling back to Native YouTube WebView Player:', trackId);
+            await AudioService.playNativeYouTubeFallback(trackId, state.repeatMode, resumeMs);
+            if (requestId !== activePlaybackRequestId) return;
+            markTrackStarted();
+            return;
+          }
           throw proxyErr;
         }
       } catch (err: any) {

@@ -58,6 +58,21 @@ if (Platform.OS === 'web' && typeof window !== 'undefined') {
   }, 500);
 }
 
+export interface NativeYtBridge {
+  startVideo: (
+    videoId: string,
+    startSeconds: number,
+    volumePct: number,
+    repeatOne: boolean,
+  ) => Promise<void>;
+  play: () => void;
+  pause: () => void;
+  seekTo: (seconds: number) => void;
+  setVolume: (volumePct: number) => void;
+  setRepeatOne: (repeatOne: boolean) => void;
+  stop: () => void;
+}
+
 class AudioEngine {
   private isInitialized: boolean = false;
   private useNativeTrackPlayer: boolean = true;
@@ -66,6 +81,9 @@ class AudioEngine {
   private ytPollTimer: any = null;
   private ytRepeatOne: boolean = false;
   private ytVolumePct: number = 100;
+  private nativeYtBridge: NativeYtBridge | null = null;
+  private usingNativeYtWebView: boolean = false;
+  private nativeYtOperationId: number = 0;
   private hasLoadedAudio: boolean = false;
   private onStatusUpdateCallback: ((status: any) => void) | null = null;
   private onPlaybackErrorCallback: ((error: any) => void) | null = null;
@@ -89,6 +107,98 @@ class AudioEngine {
 
   setOnPlaybackError(callback: (error: any) => void) {
     this.onPlaybackErrorCallback = callback;
+  }
+
+  registerNativeYouTubeBridge(bridge: NativeYtBridge | null) {
+    this.nativeYtBridge = bridge;
+  }
+
+  hasNativeYouTubeFallback(): boolean {
+    return Platform.OS !== 'web' && this.nativeYtBridge !== null;
+  }
+
+  handleNativeYouTubeEvent(msg: {
+    type?: string;
+    isPlaying?: boolean;
+    positionMs?: number;
+    durationMs?: number;
+    code?: any;
+  }) {
+    if (!this.usingNativeYtWebView || this.nativeYtOperationId !== this.currentOperationId) {
+      return;
+    }
+    if (msg.type === 'ended') {
+      this.isPlaying = false;
+      const dur = msg.durationMs || 0;
+      this.onStatusUpdateCallback?.({
+        isLoaded: true,
+        positionMillis: dur,
+        durationMillis: dur,
+        isPlaying: false,
+        didJustFinish: true,
+      });
+      return;
+    }
+    if (msg.type === 'progress' || msg.type === 'state') {
+      if (typeof msg.isPlaying === 'boolean') {
+        this.isPlaying = msg.isPlaying;
+      }
+      this.onStatusUpdateCallback?.({
+        isLoaded: true,
+        positionMillis: Math.max(0, msg.positionMs || 0),
+        durationMillis: Math.max(0, msg.durationMs || 0),
+        isPlaying: this.isPlaying,
+        didJustFinish: false,
+      });
+      return;
+    }
+    if (msg.type === 'error') {
+      this.isPlaying = false;
+      this.onPlaybackErrorCallback?.(new Error(`Native YouTube embed error (${msg.code})`));
+    }
+  }
+
+  async playNativeYouTubeFallback(
+    videoId: string,
+    repeatMode: 'off' | 'all' | 'one' = 'off',
+    startPositionMs: number = 0,
+  ): Promise<void> {
+    if (!this.nativeYtBridge) {
+      throw new Error('Native WebView YouTube player is not available in this APK build');
+    }
+
+    const operationId = ++this.currentOperationId;
+    await this.init();
+    if (operationId !== this.currentOperationId) return;
+
+    if (this.useNativeTrackPlayer && this.isInitialized) {
+      try {
+        await TrackPlayer.pause();
+        await TrackPlayer.reset();
+      } catch {}
+    }
+    if (this.sound) {
+      const prevSound = this.sound;
+      this.sound = null;
+      try {
+        await prevSound.stopAsync();
+        await prevSound.unloadAsync();
+      } catch {}
+    }
+
+    this.usingNativeYtWebView = true;
+    this.nativeYtOperationId = operationId;
+    this.ytRepeatOne = repeatMode === 'one';
+    const startSeconds = startPositionMs > 0 ? Math.floor(startPositionMs / 1000) : 0;
+
+    await this.nativeYtBridge.startVideo(videoId, startSeconds, this.ytVolumePct, this.ytRepeatOne);
+    if (operationId !== this.currentOperationId) {
+      this.usingNativeYtWebView = false;
+      this.nativeYtBridge?.stop();
+      return;
+    }
+    this.hasLoadedAudio = true;
+    this.isPlaying = true;
   }
 
   hasLoadedTrack(): boolean {
@@ -461,6 +571,9 @@ class AudioEngine {
 
   async setRepeatMode(mode: 'off' | 'all' | 'one') {
     this.ytRepeatOne = mode === 'one';
+    if (this.usingNativeYtWebView) {
+      this.nativeYtBridge?.setRepeatOne(this.ytRepeatOne);
+    }
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         const tpMode =
@@ -493,6 +606,10 @@ class AudioEngine {
     if (operationId !== this.currentOperationId) return;
 
     this.destroyWebYouTubePlayer();
+    if (this.usingNativeYtWebView) {
+      this.usingNativeYtWebView = false;
+      this.nativeYtBridge?.stop();
+    }
 
     if (this.sound) {
       const prevSound = this.sound;
@@ -619,6 +736,10 @@ class AudioEngine {
     if (operationId !== this.currentOperationId) return;
 
     this.destroyWebYouTubePlayer();
+    if (this.usingNativeYtWebView) {
+      this.usingNativeYtWebView = false;
+      this.nativeYtBridge?.stop();
+    }
 
     const isGoogleVideo = audioUrl.includes('googlevideo.com');
     if (isGoogleVideo) {
@@ -696,6 +817,11 @@ class AudioEngine {
   }
 
   async resume() {
+    if (this.usingNativeYtWebView && this.nativeYtBridge) {
+      this.nativeYtBridge.play();
+      this.isPlaying = true;
+      return;
+    }
     if (this.ytPlayer) {
       try {
         this.ytPlayer.playVideo?.();
@@ -721,6 +847,11 @@ class AudioEngine {
   }
 
   async pause() {
+    if (this.usingNativeYtWebView && this.nativeYtBridge) {
+      this.nativeYtBridge.pause();
+      this.isPlaying = false;
+      return;
+    }
     if (this.ytPlayer) {
       try {
         this.ytPlayer.pauseVideo?.();
@@ -746,6 +877,10 @@ class AudioEngine {
   }
 
   async seekTo(positionMillis: number) {
+    if (this.usingNativeYtWebView && this.nativeYtBridge) {
+      this.nativeYtBridge.seekTo(positionMillis / 1000);
+      return;
+    }
     if (this.ytPlayer) {
       try {
         this.ytPlayer.seekTo?.(Math.max(0, positionMillis / 1000), true);
@@ -770,6 +905,9 @@ class AudioEngine {
   async setVolume(volume: number) {
     const clamped = Math.max(0, Math.min(1, volume));
     this.ytVolumePct = Math.round(clamped * 100);
+    if (this.usingNativeYtWebView && this.nativeYtBridge) {
+      this.nativeYtBridge.setVolume(this.ytVolumePct);
+    }
     if (this.ytPlayer) {
       try {
         this.ytPlayer.setVolume?.(this.ytVolumePct);
@@ -796,6 +934,10 @@ class AudioEngine {
     this.isPlaying = false;
     this.hasLoadedAudio = false;
     this.destroyWebYouTubePlayer();
+    if (this.usingNativeYtWebView) {
+      this.usingNativeYtWebView = false;
+      this.nativeYtBridge?.stop();
+    }
     if (this.useNativeTrackPlayer && this.isInitialized) {
       try {
         await TrackPlayer.pause();

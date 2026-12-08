@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { UpdateGate } from './src/components/UpdateGate';
+import { NativeYouTubePlayerHost } from './src/components/NativeYouTubePlayerHost';
 import { usePlayerStore } from './src/store/playerStore';
 import { OrientationService } from './src/services/orientationService';
 
@@ -45,6 +46,7 @@ export default function App() {
       <UpdateGate>
         <AppNavigator />
       </UpdateGate>
+      {Platform.OS !== 'web' && <NativeYouTubePlayerHost />}
     </SafeAreaProvider>
   );
 }
